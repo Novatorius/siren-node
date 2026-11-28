@@ -44,14 +44,15 @@ describe('siren apps pull', () => {
     expect(h.out()).toContain('already matches siren.app.json');
   });
 
-  it('prints a ✓ report with the app, its features and the url it wrote, and never the url itself', async () => {
-    const h = harness([reply(200, appRecord())]);
+  // Review round 2, C2-15 (Source 16956): the whole address, so a wrong path shows, and never a query, which may hold a secret.
+  it('prints a ✓ report with the app, its features and the address it wrote, path and all', async () => {
+    const h = harness([reply(200, appRecord({ url: `${URL}?token=abc` }))]);
     h.signedIn();
     expect(await h.run(['apps', 'pull', KEY]), h.err()).toBe(0);
     expect(h.out()).toContain(`Wrote siren.app.json from ${KEY}`);
     expect(h.out()).toMatch(/Features +notify-crm, acme-ledger/);
-    expect(h.out()).toMatch(/URL +acme\.example, written in the file/);
-    expect(h.out()).not.toContain(URL);
+    expect(h.out()).toMatch(/URL +https:\/\/acme\.example\/siren, written in the file/);
+    expect(h.printed()).not.toContain('token=abc');
     // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error, so standard output holds the result alone.
     expect(h.err()).toContain('siren apps diff');
   });
