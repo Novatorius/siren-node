@@ -138,3 +138,32 @@ describe('the transport answers a create the tool sends whole', () => {
     expect(JSON.parse(h.http.requests[0]!.body!)).toEqual({ name: 'Referral program', status: 'inactive' });
   });
 });
+
+describe('a word where an id goes is refused before sending (C2-21)', () => {
+  it('refuses conversions get abc in good words, and sends nothing', async () => {
+    const h = signedIn();
+    expect(await h.run(['conversions', 'get', 'abc'])).toBe(2);
+    expect(h.err()).toContain('"abc" isn\'t a conversion id. Ids are whole numbers, such as 12. siren conversions list shows them.');
+    expect(h.err()).not.toContain('lists the fields');
+    expect(h.http.requests).toHaveLength(0);
+    for (const op of ['update', 'delete']) {
+      const other = signedIn();
+      expect(await other.run(['programs', op, 'abc', ...(op === 'update' ? ['-d', 'name=x'] : [])])).toBe(2);
+      expect(other.http.requests).toHaveLength(0);
+    }
+  });
+
+  it('keeps a key that is not a number where the route names a record by one, such as a currency', async () => {
+    const h = signedIn([reply(200, { currency: 'USD', method: 'paypal' })]);
+    expect(await h.run(['autofulfillers', 'get', 'USD', '--json']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['GET /autofulfillers/USD']);
+  });
+});
+
+describe('an operation typo names the one it was near (C2-22)', () => {
+  it('asks "Did you mean siren collaborators list?" for lsit', async () => {
+    const h = signedIn();
+    expect(await h.run(['collaborators', 'lsit'])).toBe(2);
+    expect(h.err()).toContain('siren collaborators has no lsit. It has list, get, create, update, delete and bulk. Did you mean siren collaborators list?');
+  });
+});

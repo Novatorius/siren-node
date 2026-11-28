@@ -319,7 +319,10 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
   const op = second as ResourceOp;
   const route = resource.ops[op];
   if (route === undefined) {
-    throw new CliUsageError(`siren ${resource.name} has no ${second}. It has ${ops.join(', ')}.`);
+    // A typo names the operation it was near, as a command typo does (review round 2, C2-22).
+    const have = [...ops, ...(resource.bulk === undefined ? [] : ['bulk']), ...(MEMBER_ADD[resource.name] === undefined ? [] : ['add'])];
+    const meant = nearest(second, have);
+    throw new CliUsageError(`siren ${resource.name} has no ${second}. It has ${have.length < 2 ? have.join('') : `${have.slice(0, -1).join(', ')} and ${have.at(-1)}`}.${meant === undefined ? '' : ` Did you mean siren ${resource.name} ${meant}?`}`);
   }
 
   const takesId = route.param !== undefined;
@@ -642,6 +645,12 @@ export function recordIdOf(path: string): string {
 async function sendResource(input: CommandInput, resource: ResourceCommand, op: ResourceOp, route: ResourceRoute): Promise<number> {
   const id = input.args[0];
   if (id !== undefined && /^\.{1,2}$/.test(fullyDecoded(id))) throw new CliUsageError(`${JSON.stringify(id)} is not a record id. Give the id Siren lists, such as 7.`);
+  // Every record Siren names by id names it by a whole number, so a word is refused here, before
+  // anything is sent, in explain's words (review round 2, C2-21).
+  if (id !== undefined && (route.param === 'id' || route.param === 'collaboratorId') && !/^\d+$/.test(id)) {
+    const list = resource.ops.list === undefined ? '' : ` siren ${resource.name} list shows them.`;
+    throw new CliUsageError(`${JSON.stringify(id)} isn't ${/^[aeiou]/.test(singular(resource.name)) ? 'an' : 'a'} ${singular(resource.name).replace(/-/g, ' ')} id. Ids are whole numbers, such as 12.${list}`);
+  }
   const path = route.param !== undefined && id !== undefined ? route.path.replace(`{${route.param}}`, encodeURIComponent(id)) : route.path;
   const fields = op === 'list' ? fieldsOf(input.values.fields) : undefined;
   const base: Record<string, string> = {};
@@ -1177,7 +1186,8 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
       why: fieldsLine(problems),
       problems,
       problemsAs: 'rows',
-      ...(plan.resource === undefined ? { fixText: `Fix ${them} and run again.` } : { fixLead: `Fix ${them} and run again.`, fix: `siren ${plan.words} --help`, fixWords: 'lists the fields' }),
+      // Only a write's help lists fields, so a read or a delete never says it does (review round 2, C2-21).
+      ...(plan.resource === undefined || (op !== 'create' && op !== 'update') ? { fixText: `Fix ${them} and run again.` } : { fixLead: `Fix ${them} and run again.`, fix: `siren ${plan.words} --help`, fixWords: 'lists the fields' }),
       detail: [`HTTP status: ${error.statusCode ?? 400}`, ...(error.code === undefined ? [] : [`Error code: ${error.code}`])],
     });
   }

@@ -119,7 +119,8 @@ describe('the generated resource commands', () => {
   it('refuses an operation the resource lacks, naming the ones it has', async () => {
     const h = signedIn([]);
     expect(await h.run(['programs', 'frobnicate'])).toBe(2);
-    expect(h.err()).toContain('siren programs has no frobnicate. It has list, get, create, update, delete.');
+    // The list ends with "and" now that a typo also gets "Did you mean" (review round 2, C2-22, Source 16956).
+    expect(h.err()).toContain('siren programs has no frobnicate. It has list, get, create, update, delete and bulk.');
     expect(h.paths()).toEqual([]);
   });
 
