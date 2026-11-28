@@ -43,7 +43,7 @@ const DATE_KEYS = ['dateCreated', 'createdDate', 'createdAt', 'happenedAt', 'dat
  * by name, and the date. Relation ids such as `engagementId` are left out.
  * A record with none of these keeps every scalar field, `id` first.
  */
-export function defaultColumns(keys: readonly string[]): string[] {
+export function defaultColumns(keys: readonly string[], ids = true): string[] {
   const first = (candidates: readonly string[]) => candidates.find((key) => keys.includes(key));
   const id = first(['id', 'key']);
   const named = first(NAME_KEYS);
@@ -51,10 +51,12 @@ export function defaultColumns(keys: readonly string[]): string[] {
   const email = named !== undefined && named !== 'email' && keys.includes('email') ? 'email' : undefined;
   // Each related record by name, with its id before it where the row has one, such as COLLABORATOR ID
   // and COLLABORATOR, so a piped row carries every id (review round 2, C2-3). Separate columns split
-  // on a tab, where "Ana Ferreira (174)" would need a pattern to read.
-  const related = keys.filter((key) => /[a-z]Name$/.test(key) && key !== named).flatMap((key) => {
+  // on a tab, where "Ana Ferreira (174)" would need a pattern to read. A terminal shows the first related
+  // name alone, so the date still fits in 80 columns, and the record's own id leads to the rest.
+  const names = keys.filter((key) => /[a-z]Name$/.test(key) && key !== named);
+  const related = (ids ? names : names.slice(0, 1)).flatMap((key) => {
     const idKey = key.replace(/Name$/, 'Id');
-    return keys.includes(idKey) ? [idKey, key] : [key];
+    return ids && keys.includes(idKey) ? [idKey, key] : [key];
   });
   const chosen = [id, named, email, keys.includes('status') ? 'status' : undefined, ...MONEY_KEYS.filter((key) => keys.includes(key)), ...related, first(DATE_KEYS)].filter((key): key is string => key !== undefined);
   if (chosen.length - (id === undefined ? 0 : 1) < 1) return keys.includes('id') ? ['id', ...keys.filter((key) => key !== 'id')] : [...keys];
@@ -65,11 +67,11 @@ export function defaultColumns(keys: readonly string[]): string[] {
  * The columns a list shows: {@link defaultColumns} of the fields every row
  * holds as a scalar, dropped from the right until they fit in `width`.
  */
-export function columns(rows: readonly Record<string, unknown>[], width: number = WIDTH): string[] {
+export function columns(rows: readonly Record<string, unknown>[], width: number = WIDTH, ids = true): string[] {
   if (rows.length === 0) return [];
   const keys = Object.keys(rows[0]!).filter((key) => rows.every((row) => scalar(row[key])));
   // An amount left as Siren stores it, with no registry to draw it, keeps its currency beside it, so 1840 never shows without a unit.
-  const ordered = defaultColumns(keys).flatMap((key) => {
+  const ordered = defaultColumns(keys, ids).flatMap((key) => {
     const unit = MONEY_KEYS.includes(key) && rows.some((row) => typeof row[key] === 'number') ? (key === 'orderTotal' ? ['orderCurrency'] : CURRENCY_KEYS).find((candidate) => keys.includes(candidate)) : undefined;
     return unit === undefined ? [key] : [key, unit];
   });
@@ -145,7 +147,7 @@ function tableCell(value: unknown, options: TableOptions, rich: boolean): string
 /** A list as an aligned table, the header dim, indented two spaces unless told otherwise. */
 export function table(style: Style, rows: readonly Record<string, unknown>[], options: TableOptions = {}): string[] {
   const width = style.rich ? style.width : Number.POSITIVE_INFINITY;
-  const keys = options.keys ?? columns(rows, width);
+  const keys = options.keys ?? columns(rows, width, !style.rich);
   if (keys.length === 0) return [];
   const indent = options.indent ?? true;
   const lines = style.table(

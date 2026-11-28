@@ -234,3 +234,14 @@ describe('a single Next step carries no number (C2-18)', () => {
     expect(h.err()).toContain('Next\n  siren programs list\n');
   });
 });
+
+describe('a terminal shows related records by name alone (C2-3)', () => {
+  it('keeps the date within 80 columns, where a pipe adds every related record and its id', async () => {
+    const row = { id: 5695, collaboratorId: 174, collaboratorName: 'Ana Ferreira', amount: 216, obligationAwardType: 'USD', status: 'pending', programId: 11, programName: 'Standard Affiliate', dateCreated: '2026-11-28T16:33:10+00:00' };
+    const h = signedIn([reply(200, envelope([row])), reply(200, USD)]);
+    expect(await runCli(['conversions', 'list'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TZ: 'UTC' } })).toBe(0);
+    const shown = h.out().replace(/\u001b\[[\d;]*m/g, '');
+    expect(shown).toMatch(/ID +STATUS +REWARD +COLLABORATOR +CREATED \(UTC\)/);
+    expect(shown).not.toContain('COLLABORATOR ID');
+  });
+});
