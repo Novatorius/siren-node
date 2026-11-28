@@ -40,7 +40,7 @@ const SALE_NOTES = {
 const REQUEST = { id: 'apr_1a2b3c4d5e6f708192a3b4c5d6e7f809', appId: 4, feature: 'app:11', kind: 'postConversionAction', mode: 'tell', subject: { type: 'conversion', id: '5640' }, status: 'delivered', sendCount: 1, answerBy: null, answeredBy: null, answeredAt: null, lastError: null, createdAt: '2026-11-26T15:24:00+00:00' };
 const OTHER = { ...REQUEST, id: 'apr_ffff3c4d5e6f708192a3b4c5d6e7f809', subject: { type: 'conversion', id: '1' } };
 /** Every read explain makes for conversion 5640, in the order it sends them. */
-const full = () => [reply(200, recorded.chainApprovedConversion5640), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, SALE_NOTES), reply(200, [REQUEST, OTHER]), reply(200, [{ id: 4, key: 'acme-payouts' }])];
+const full = () => [reply(200, recorded.chainApprovedConversion5640), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, SALE_NOTES), reply(200, { requests: [REQUEST, OTHER] }), reply(200, [{ id: 4, key: 'acme-payouts' }])];
 
 describe('siren explain', () => {
   it('says an approved conversion is owed and not paid, step by step, with the rule, the sale\'s notes and the app requests it caused', async () => {
@@ -167,12 +167,42 @@ describe('siren explain', () => {
     const h = signedIn([reply(200, recorded.chainApprovedConversion5640), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, SALE_NOTES), reply(403, { error: { message: 'Forbidden.' } }), reply(200, [])]);
     expect(await h.run(['explain', 'conversion', '5640']), h.err()).toBe(0);
     expect(h.out()).toContain('pays 18% of each sale');
-    expect(h.out()).not.toContain('Apps');
+    // Review round 2, C2-1: it says it couldn't read them, instead of staying silent or saying none were sent.
+    expect(h.out().replace(/\s+/g, ' ')).toContain("The tool couldn't read Siren's app requests, so it can't say whether an app was told about this sale.");
     expect(h.out()).not.toContain('sent no app');
   });
 
+  /*
+   * Review round 2, C2-1 (Source 16956): explain read GET /apps/requests as a
+   * bare array or {items}, while Siren answers {"requests": [...]}, so it said
+   * "Siren sent no app a request" on every Siren, even for conversion 29,
+   * whose request needs attention. These answers are recorded from PR 1254's
+   * preview, so a change in Siren's shape, or in what explain reads, fails here.
+   */
+  it("finds the app request Siren's real answer holds for conversion 29", async () => {
+    const real = JSON.parse(readFileSync(new URL('./fixtures/records/explain-conversion-29.json', import.meta.url), 'utf8')) as Record<string, any>;
+    const replies = () => [reply(200, real.chain), reply(200, real.currencies), reply(200, real.program5), reply(200, real.notes), reply(200, real.requests), reply(200, real.apps)];
+    const h = signedIn(replies());
+    expect(await h.run(['explain', 'conversion', '29']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['GET /notes/chain', 'GET /registries/currencies', 'GET /programs/5', 'GET /notes', 'GET /apps/requests', 'GET /apps']);
+    expect(h.out()).not.toContain('sent no app');
+    expect(h.out()).toContain('ec16a240  acme-crm · Post-conversion action · needs attention · about conversion 29');
+    const json = signedIn(replies());
+    expect(await json.run(['explain', 'conversion', '29', '--json']), json.err()).toBe(0);
+    expect(JSON.parse(json.out()).requests).toEqual([
+      { id: 'apr_ec16a240198d5bc956c9a55c01103dd4', app: 'acme-crm', feature: 'app:1', kind: 'postConversionAction', status: 'needs_attention', about: { type: 'conversion', id: '29' } },
+    ]);
+  });
+
+  it('says it could not read the requests when Siren answers them in a shape it does not know', async () => {
+    const h = signedIn([reply(200, recorded.chainApprovedConversion5640), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, SALE_NOTES), reply(200, [REQUEST]), reply(200, [])]);
+    expect(await h.run(['explain', 'conversion', '5640']), h.err()).toBe(0);
+    expect(h.out()).not.toContain('sent no app');
+    expect(h.out().replace(/\s+/g, ' ')).toContain("couldn't read Siren's app requests");
+  });
+
   it('says a pending conversion waits for approval before a post-conversion action fires', async () => {
-    const h = signedIn([reply(200, recorded.chainPendingConversion5514), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, { items: [] }), reply(200, []), reply(200, [])]);
+    const h = signedIn([reply(200, recorded.chainPendingConversion5514), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, { items: [] }), reply(200, { requests: [] }), reply(200, [])]);
     expect(await h.run(['explain', 'conversion', '5514']), h.err()).toBe(0);
     expect(h.out().replace(/\s+/g, ' ')).toContain('Siren sent no app a request about this sale. A post-conversion action waits until the conversion is approved.');
   });

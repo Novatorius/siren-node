@@ -390,7 +390,9 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
   // Siren's notes from the sale itself, such as a distributor that left it out. The conversion and reward notes repeat the steps.
   const noted = noteRows.filter((note) => note.creationSource === 'transaction' && typeof note.renderedContent === 'string' && note.renderedContent !== '').map((note) => ({ id: Number(note.id), text: clean(String(note.renderedContent)) }));
   const appKeys = new Map(rows(Array.isArray(apps) ? apps : object(apps)?.items).map((app) => [String(app.id), text(app.key)]));
-  const listed = requests === undefined ? null : Array.isArray(requests) ? rows(requests) : rows(object(requests)?.items);
+  // Siren answers GET /apps/requests as {"requests": [...]} (review round 2, C2-1). Any other shape, or a failed
+  // read, is null, so explain says it couldn't read them rather than that none were sent.
+  const listed = requestsIn(requests);
   const found =
     listed === null
       ? null
@@ -404,6 +406,16 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
             return { id: text(request.id), app: appKeys.get(String(request.appId)) ?? null, feature: text(request.feature), kind: text(request.kind), status: text(request.status), about: { type: text(subject.type), id: text(subject.id) } };
           });
   return { rules, noted, requests: found };
+}
+
+/**
+ * The requests in Siren's answer to `GET /apps/requests`, which is
+ * `{"requests": [...]}` (AppRequestsController, the same shape the SDK's
+ * apps.requests.list() checks). Null for any other shape, or a failed read.
+ */
+export function requestsIn(answer: unknown): Row[] | null {
+  const list = object(answer)?.requests;
+  return Array.isArray(list) && list.every((one) => object(one) !== undefined) ? rows(list) : null;
 }
 
 const CHAIN = { name: 'sale chains', route: '/notes/chain' };
@@ -479,7 +491,10 @@ export async function explainRecord(input: CommandInput): Promise<number> {
     for (const note of extras.noted) lines.push(...para(note.text));
   }
   // Review round 1: the app requests the sale caused, with the ids siren apps requests takes.
-  if (extras.requests !== null) {
+  if (extras.requests === null) {
+    // Review round 2, C2-1: a read that failed, or came back in a shape the tool doesn't know, never reads as "none were sent".
+    lines.push('', out.bold('Apps'), ...para(`The tool couldn't read Siren's app requests, so it can't say whether an app was told about this sale. ${run.command('apps requests')} lists them.`));
+  } else {
     lines.push('', out.bold('Apps'));
     if (extras.requests.length === 0) {
       const pending = explained.steps.some((one) => one.type === 'conversion' && one.status === 'pending');
