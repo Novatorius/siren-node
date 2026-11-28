@@ -1,3 +1,4 @@
+import { withIsoTimes } from '../src/cli/times';
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -373,7 +374,8 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
     expect(h.out()).toContain('.env.sandbox');
     expect(h.out()).toContain('app:12');
     expect(h.out()).toContain('SIREN_APP_URL');
-    expect(h.printed()).not.toContain(appEnv.SIREN_APP_URL);
+    // Review round 2, C2-15 (Source 16956): the plan shows the whole address Siren sends to, path and all.
+    expect(h.out()).toContain(`sends its requests to ${appEnv.SIREN_APP_URL}`);
     expect(h.credentials().sessions[SANDBOX_BASE_URL]?.envFiles).toEqual({ [KEY]: join(h.cwd, '.env.sandbox') });
   });
 
@@ -512,7 +514,8 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
     expect(bodyOf(h.http.requests[1])).toEqual({ status: 'active' });
     expect(h.out()).toContain(KEY);
     expect(h.out()).toContain('app:11');
-    expect(JSON.parse(h.out().slice(before))).toEqual([app]);
+    // Review round 2, C2-11 (Source 16956): Siren's record, with each time as ISO 8601 and its offset.
+    expect(JSON.parse(h.out().slice(before))).toEqual([withIsoTimes(app)]);
   });
 
   it('deletes only with --yes, and explains an app that records still use', async () => {

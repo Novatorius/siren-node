@@ -51,3 +51,46 @@ export function unpickedLine(item: AppFeature): string | undefined {
   const recipe = pick.field !== undefined && pick.value !== undefined ? `, or in a recipe with "${pick.field}":${pick.value(item.ref)}` : '';
   return `No ${who} picks ${item.key} yet, so Siren never sends it. Pick it on ${pick.on} in the dashboard${recipe}.`;
 }
+
+/** One record that picks a feature, with its name and status when the tool could read them. */
+export interface PickingRecord {
+  record: string;
+  id: number | string;
+  name?: string;
+  status?: string;
+}
+
+/**
+ * A record that picks a feature in words, such as `program 26 · CLI review
+ * r2` or `program 26 · CLI review r2, deleted`, so a view says where a pick
+ * is and not only how many there are (review round 2, C2-4). An
+ * autofulfiller is named by its currency, as Siren names it.
+ */
+export function pickingWords(use: PickingRecord): string {
+  const named = use.name === undefined || use.name === '' ? '' : ` · ${use.name}`;
+  const status = use.status === 'deleted' ? ', deleted' : '';
+  return `${use.record} ${String(use.id)}${named}${status}`;
+}
+
+/**
+ * The command that takes feature `ref` off `use`, as a sentence, or
+ * undefined when this build has no command for that record. feat/apps has
+ * no record commands, so it answers undefined. pkt/cli-lean, which adds
+ * `siren programs update` and the other record commands, fills this in.
+ * `command` turns words into a command line with the flags that reach the
+ * same Siren.
+ */
+export function unpickLine(use: PickingRecord, ref: string, command: (words: string) => string): string | undefined {
+  void use;
+  void ref;
+  void command;
+  return undefined;
+}
+
+/** The records that pick `item`, from `usedBy` as `GET /apps/{key}` answers it. */
+export function pickingRecords(item: AppFeature | undefined): PickingRecord[] {
+  if (item === undefined || !Array.isArray(item.usedBy)) return [];
+  return (item.usedBy as Array<{ record?: unknown; id?: unknown }>)
+    .filter((use) => typeof use.record === 'string' && (typeof use.id === 'number' || typeof use.id === 'string'))
+    .map((use) => ({ record: use.record as string, id: use.id as number | string }));
+}

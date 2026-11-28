@@ -141,8 +141,9 @@ describe('apps-sdk-followups-1: how many of an app\'s requests need attention', 
     const h = harness([renamedReply('apps-list-200-count-1')]);
     h.signedIn();
     expect(await h.run(['apps', 'list', '--sandbox']), h.err()).toBe(0);
-    expect(h.out()).toMatch(/^acme-payouts\ton\t\d+\t1 request\t/m);
-    expect(h.out()).toMatch(/\nledger-sync\t\S+\t\d+\t–\t/);
+    // Review round 2, C2-34 (Source 16956): through a pipe ATTENTION is a number a script reads, 0 when none.
+    expect(h.out()).toMatch(/^acme-payouts\ton\t\d+\t1\t/m);
+    expect(h.out()).toMatch(/\nledger-sync\t\S+\t\d+\t0\t/);
     expect(h.err()).toContain('siren apps requests --app acme-payouts --attention --sandbox lists the 1 that needs you.\n');
   });
 

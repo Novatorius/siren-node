@@ -11,8 +11,10 @@ import { appChanges, droppedLine, storedScopes } from '../app-changes';
 import { kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
 import { askOrg, findOrg, membershipsOf, orgList } from '../org';
-import { recordsPicking, unpickedLine } from '../feature-picks';
+import { pickingRecords, pickingWords, recordsPicking, unpickLine, unpickedLine } from '../feature-picks';
+import type { PickingRecord } from '../feature-picks';
 import { clean, printReport, styleFor, unbroken, visibleLength, wrapWords } from '../style';
+import { isoTime, withIsoTimes } from '../times';
 import type { Style } from '../style';
 import type { CommandContext, CommandInput } from '../context';
 import type { StoredSession } from '../credentials';
@@ -287,10 +289,15 @@ async function appVariablesIn(folder: string): Promise<Record<string, string>> {
   return found;
 }
 
-/** The scheme and host of an app's url, which a plan may show, since the path or query may hold a secret. */
-function originOf(url: string): string | undefined {
+/**
+ * An app's url as the tool shows it: the scheme, host and path, so a wrong
+ * path shows (review round 2, C2-15). A query, a fragment and a user name
+ * or password in the url are left out, since they may hold a secret.
+ */
+export function shownUrl(url: string): string | undefined {
   try {
-    return new URL(url).origin;
+    const parsed = new URL(url);
+    return `${parsed.origin}${parsed.pathname === '/' ? '' : parsed.pathname}`;
   } catch {
     return undefined;
   }
@@ -594,8 +601,8 @@ function printPlan(run: CommandContext, out: Style, plan: Plan): void {
     run.print(`  ${planMarker(out, line)} ${first}`);
     for (const more of rest) run.print(`    ${more}`);
   }
-  const origin = plan.params.url == null ? undefined : originOf(plan.params.url);
-  if (plan.changes.isNew && origin !== undefined) run.print(`  ${out.dim('→')} sends its requests to ${origin}`);
+  const address = plan.params.url == null ? undefined : shownUrl(plan.params.url);
+  if (plan.changes.isNew && address !== undefined) run.print(`  ${out.dim('→')} sends its requests to ${address}`);
   run.print('');
   offNote(run, out, plan);
 }
@@ -612,7 +619,7 @@ function offNote(run: CommandContext, out: Style, plan: Plan): void {
 
 /** The plan as data, for `--json`: the app, the organization, whether it is new or matches, and each change as add, remove or change. */
 function planData(plan: Plan): Record<string, unknown> {
-  const origin = plan.params.url == null ? null : (originOf(plan.params.url) ?? null);
+  const origin = plan.params.url == null ? null : (shownUrl(plan.params.url) ?? null);
   return {
     app: plan.key,
     org: { id: plan.session.orgId, name: plan.session.orgName, slug: plan.session.orgSlug ?? null },
@@ -748,9 +755,11 @@ export async function appsEvents(input: CommandInput): Promise<number> {
 export async function appsList(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const session = await run.signedIn();
-  const apps = await run.siren().apps.list();
+  // Review round 2, C2-34: newest first, as every other list prints, in the table and in --json.
+  const apps = newestFirst(await run.siren().apps.list());
   if (input.values.json === true) {
-    run.print(JSON.stringify(apps, null, 2));
+    // Review round 2, C2-11: every time in --json is ISO 8601 with its offset.
+    run.print(JSON.stringify(withIsoTimes(apps), null, 2));
     return 0;
   }
   const out = styleFor(input.io, 'stdout', {});
@@ -778,7 +787,8 @@ export async function appsList(input: CommandInput): Promise<number> {
       clean(app.key),
       stateCell(out, app),
       String(app.features.length),
-      count === 0 ? out.dim('–') : out.bold(out.amber(`${count} ${count === 1 ? 'request' : 'requests'}`)),
+      // Review round 2, C2-34: through a pipe the column holds a number a script can read, 0 when none.
+      !out.rich ? String(count) : count === 0 ? out.dim('–') : out.bold(out.amber(`${count} ${count === 1 ? 'request' : 'requests'}`)),
       addressCell(out, app),
     ];
   });
@@ -825,7 +835,8 @@ export async function appsShow(input: CommandInput): Promise<number> {
   await run.signedIn();
   const app = await run.siren().apps.retrieve(key);
   if (input.values.json === true) {
-    run.print(JSON.stringify(app, null, 2));
+    // Review round 2, C2-11: every time in --json is ISO 8601 with its offset.
+    run.print(JSON.stringify(withIsoTimes(app), null, 2));
     return 0;
   }
   const out = styleFor(input.io, 'stdout', {});
@@ -842,9 +853,15 @@ export async function appsShow(input: CommandInput): Promise<number> {
   const width = widthOf(input, out);
   // Review round 1, C3: how many records pick each feature, when Siren says, since one no record picks never fires.
   const counted = app.features.some((item) => Array.isArray(item.usedBy) || typeof item.uses === 'number');
+  // Review round 2, C2-4: PICKED BY names each record, such as program 26 · CLI review r2, and not only how many.
+  const names = await namedPicks(run, app.features.flatMap(pickingRecords));
   const pickedCell = (item: AppFeature) => {
     const count = recordsPicking(item);
-    return count === 0 ? (out.rich ? out.dim('none') : 'none') : String(count);
+    if (count === 0) return out.rich ? out.dim('none') : 'none';
+    const records = pickingRecords(item).map((use) => names.get(`${use.record} ${String(use.id)}`) ?? use);
+    if (records.length === 0) return String(count);
+    const shown = records.slice(0, 3).map((use) => clean(pickingWords(use)));
+    return `${shown.join(', ')}${records.length > 3 ? ` and ${records.length - 3} more` : ''}`;
   };
   const featureRows = (label: (kind: string) => string) =>
     app.features.map((item) => [
@@ -875,6 +892,46 @@ export async function appsShow(input: CommandInput): Promise<number> {
 }
 
 /** How many of the app's requests need a person, or 0 when Siren sends no count. */
+/** The apps newest first, by when Siren made them, then by id, as the other lists print. */
+function newestFirst(apps: readonly App[]): App[] {
+  const made = (app: App) => (typeof app.dateCreated === 'string' ? (isoTime(app.dateCreated) ?? app.dateCreated) : '');
+  return [...apps].sort((a, b) => (made(a) === made(b) ? Number(b.id) - Number(a.id) : made(a) < made(b) ? 1 : -1));
+}
+
+/** The most records a view reads names for, so a feature picked by many costs a few reads at most. */
+const NAMED_PICKS = 10;
+
+/**
+ * `uses` with each program's, distributor's, program group's or
+ * collaborator group's name and status, read from Siren for the first
+ * {@link NAMED_PICKS}. A read that fails leaves the record unnamed, so a
+ * view never fails for want of a name (review round 2, C2-4).
+ */
+async function namedPicks(run: CommandContext, uses: readonly PickingRecord[]): Promise<Map<string, PickingRecord>> {
+  const siren = run.siren();
+  const readers: Record<string, ((id: number) => Promise<{ name?: unknown; status?: unknown }>) | undefined> = {
+    program: (id) => siren.programs.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
+    distributor: (id) => siren.distributors.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
+    program_group: (id) => siren.programGroups.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
+    collaborator_group: (id) => siren.collaboratorGroups.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
+  };
+  const unique = [...new Map(uses.map((use) => [`${use.record} ${String(use.id)}`, use])).values()];
+  const named = await Promise.all(
+    unique.map(async (use, at) => {
+      const read = readers[use.record];
+      const id = Number(use.id);
+      if (at >= NAMED_PICKS || read === undefined || !Number.isInteger(id)) return use;
+      try {
+        const record = await read(id);
+        return { ...use, ...(typeof record.name === 'string' ? { name: clean(record.name) } : {}), ...(typeof record.status === 'string' ? { status: record.status } : {}) };
+      } catch {
+        return use;
+      }
+    }),
+  );
+  return new Map(named.map((use) => [`${use.record} ${String(use.id)}`, use]));
+}
+
 function attentionCount(app: App): number {
   return typeof app.needsAttention === 'number' && app.needsAttention > 0 ? app.needsAttention : 0;
 }
@@ -888,11 +945,9 @@ function stateCell(style: Style, app: App): string {
 /** The host Siren sends the app's requests to, or `key only` for an app with no address. Never the whole url. */
 function addressCell(style: Style, app: App): string {
   if (typeof app.url !== 'string' || app.url === '') return style.dim('key only');
-  try {
-    return new URL(app.url).host;
-  } catch {
-    return style.dim('an address');
-  }
+  // Review round 2, C2-15: the whole address Siren sends to, path and all, so a wrong path shows.
+  const shown = shownUrl(app.url);
+  return shown === undefined ? style.dim('an address') : clean(shown);
 }
 
 /** The widest a table may be: the terminal's columns, 80 in a terminal of unknown size, and no limit in a pipe. */
@@ -1182,10 +1237,20 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
   if (uses.length === 0) {
     return new CliRefusal(headline, { why: why.join(' '), fixLead: 'Answer its open asks, or wait for them to end, then run', fix: run.command(`apps delete ${key} --yes`) });
   }
-  const status = await run
+  // Review round 2, C2-4: the refusal names each record that still picks a feature, and the line that unpicks it where this build has one.
+  const app = await run
     .siren()
     .apps.retrieve(key)
-    .then((app) => app.status, () => undefined);
+    .catch(() => undefined);
+  const status = app?.status;
+  const picks = (app?.features ?? []).flatMap((item) => pickingRecords(item).map((use) => ({ use, ref: item.ref })));
+  if (picks.length > 0) {
+    const names = await namedPicks(run, picks.map(({ use }) => use));
+    const named = picks.map(({ use, ref }) => ({ use: names.get(`${use.record} ${String(use.id)}`) ?? use, ref }));
+    why.splice(0, 1, `Records still select its features: ${named.map(({ use, ref }) => `${ref} by ${clean(pickingWords(use))}`).join(', ')}.`);
+    const unpicks = named.map(({ use, ref }) => unpickLine(use, ref, (words) => run.command(words))).filter((line): line is string => line !== undefined);
+    if (unpicks.length > 0) why.push(...unpicks);
+  }
   const change = 'change each record that selects those features to another choice, then run';
   if (status === 'active' || status === undefined) {
     return new CliRefusal(headline, {

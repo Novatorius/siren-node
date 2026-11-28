@@ -135,7 +135,8 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
         '',
         '  + makes the app with a key, an address and 1 feature',
         '  + adds feature notify, Post-conversion action (postConversionAction), named Tell my service about each approved conversion',
-        '  → sends its requests to https://acme.example',
+        // Review round 2, C2-15: the whole address, path and all.
+        '  → sends its requests to https://acme.example/siren',
         '',
         'Made acme-payouts in Acme',
         '',
@@ -197,7 +198,8 @@ describe('siren apps list and show: tables (catalog mockup 2)', () => {
     const h = harness([reply(200, [appRecord({ needsAttention: 2 }), second])]);
     h.signedIn();
     expect(await h.run(['apps', 'list']), h.err()).toBe(0);
-    expect(h.out()).toBe(['APP\tSTATE\tFEATURES\tATTENTION\tADDRESS', 'acme-payouts\ton\t2\t2 requests\tacme.example', 'ledger-sync\toff\t0\t–\tkey only', ''].join('\n'));
+    // Review round 2, C2-15 and C2-34: the whole address, and ATTENTION as a number through a pipe.
+    expect(h.out()).toBe(['APP\tSTATE\tFEATURES\tATTENTION\tADDRESS', 'acme-payouts\ton\t2\t2\thttps://acme.example/siren', 'ledger-sync\toff\t0\t0\tkey only', ''].join('\n'));
     expect(h.err()).toBe(['2 apps in Acme (3), sandbox', 'siren apps requests --app acme-payouts --attention lists the 2 that need you.', ''].join('\n'));
   });
 
@@ -211,7 +213,7 @@ describe('siren apps list and show: tables (catalog mockup 2)', () => {
         'acme-payouts  Acme',
         '',
         '  State     on',
-        '  Address   acme.example',
+        '  Address   https://acme.example/siren',
         '  Key       sk_test_0a0a0a0a…',
         '',
         'ID\tKEY\tKIND\tNAME',

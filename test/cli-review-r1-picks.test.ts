@@ -19,11 +19,13 @@ const flat = (text: string) => text.replace(/\s+/g, ' ');
 
 describe('review round 1, C3: apps show says what picks each feature', () => {
   it('counts the records that pick each feature, and says how to pick one nothing picks', async () => {
-    const h = harness([reply(200, picked([{ record: 'program', id: 9, name: 'Partners' }]))]);
+    const h = harness([reply(200, picked([{ record: 'program', id: 9 }])), reply(200, { id: 9, name: 'Partners', status: 'active' })]);
     h.signedIn();
     expect(await h.run(['apps', 'show', APP_KEY]), h.err()).toBe(0);
     expect(h.out()).toMatch(/PICKED BY/);
-    expect(h.out()).toMatch(/notify-crm\t[^\n]*\t1\t/);
+    // Review round 2, C2-4 (Source 16956): PICKED BY names the record, read from Siren, not only a count.
+    expect(h.paths()).toEqual([`GET /apps/${APP_KEY}`, 'GET /programs/9']);
+    expect(h.out()).toMatch(/notify-crm\t[^\n]*\tprogram 9 · Partners\t/);
     expect(h.out()).toMatch(/acme-ledger\t[^\n]*\tnone\t/);
     // Piped, the advice goes to stderr, so stdout stays the table.
     expect(flat(h.err())).toContain('No autofulfiller picks acme-ledger yet, so Siren never sends it. Pick it on an autofulfiller in the dashboard, or in a recipe with "method":"app:12".');
