@@ -109,7 +109,7 @@ async function signupHeld(input: CommandInput): Promise<number> {
   run.report(out, {
     headline: made,
     rows: [['Signed in as', clean(session.email)], ['Siren', siren]],
-    next: [{ text: out.command(run.command('apps init')), aside: 'write siren.app.json in this folder' }],
+    next: [{ text: out.command(run.commandAfterSignIn('apps init')), aside: 'write siren.app.json in this folder' }],
   });
   const pending = confirmationLine(registered.emailConfirmation ?? registered.tokens.emailConfirmation, io.now());
   if (pending !== null) run.print(pending);
@@ -272,8 +272,8 @@ async function keepLogin(input: CommandInput, result: LoginResult, edition: Edit
   // CLI pass 3, should-fix 14: what comes next, as the bare screen says it. A folder with siren.app.json is one step further on.
   const hasFile = await access(join(io.cwd, APP_FILE_NAME)).then(() => true, () => false);
   const next = hasFile
-    ? { text: style.command(run.command('apps apply')), aside: 'declare the app on Siren and save its key' }
-    : { text: style.command(run.command('apps init')), aside: 'write siren.app.json in this folder' };
+    ? { text: style.command(run.commandAfterSignIn('apps apply')), aside: 'declare the app on Siren and save its key' }
+    : { text: style.command(run.commandAfterSignIn('apps init')), aside: 'write siren.app.json in this folder' };
   // Through a pipe the Next step goes to standard error with the other notes (review round 2, C2-17).
   if (style.rich) io.stdout(style.report({ headline: '', mark: false, next: [next] }).replace(/^\n/, ''));
   else io.stderr(style.report({ headline: '', mark: false, next: [next] }).replace(/^\n+/, ''));

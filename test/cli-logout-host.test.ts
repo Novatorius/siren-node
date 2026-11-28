@@ -74,3 +74,25 @@ describe('after a logout, every hint names the Siren the person was signed in to
     expect(h.err()).toContain('Run siren login to log in.');
   });
 });
+
+/*
+ * Review round 2, C2-31 (Source 16956): after login --base-url, the Next
+ * line repeated --base-url https://..., though the session remembers the
+ * Siren. It leaves the flag out, and the line it prints reaches the same Siren.
+ */
+describe('after login --base-url, the Next line leaves out the address the session remembers', () => {
+  it('prints siren apps init alone, and a later command finds the same Siren', async () => {
+    const h = harness([AuthAnswers.oneOrg(), AuthAnswers.memberships()], { stdin: PASSWORD });
+    expect(await h.run(['login', '--base-url', PREVIEW, '--email', EMAIL, '--password-stdin']), h.err()).toBe(0);
+    expect(h.err()).toMatch(/^Next\n {2}siren apps init +write siren\.app\.json in this folder\n/);
+    const sent = h.http.requests.length;
+    expect(await h.run(['orgs']), h.err()).toBe(0);
+    expect(h.http.requests.slice(sent).map((request) => hostOf(request.url))).toEqual([hostOf(PREVIEW)]);
+  });
+
+  it('keeps --base-url when SIREN_BASE_URL names another Siren, which a later command would reach instead', async () => {
+    const h = harness([AuthAnswers.oneOrg()], { stdin: PASSWORD, env: { SIREN_BASE_URL: 'https://other.example/siren/v1' } });
+    expect(await h.run(['login', '--base-url', PREVIEW, '--email', EMAIL, '--password-stdin']), h.err()).toBe(0);
+    expect(h.err()).toContain(`siren apps init --base-url ${PREVIEW}`);
+  });
+});

@@ -436,6 +436,19 @@ export class CommandContext {
     return commandLine({ ...this.target, live }, words);
   }
 
+  /**
+   * {@link command} after a sign-in kept this Siren as the one in use. A
+   * later command finds it without the --base-url or --sandbox typed here,
+   * unless SIREN_BASE_URL names another Siren, so the line leaves the flag
+   * out (CLI review round 2, C2-31).
+   */
+  commandAfterSignIn(words: string): string {
+    const fromEnv = this.io.env.SIREN_BASE_URL === '' ? undefined : this.io.env.SIREN_BASE_URL;
+    const remembered = fromEnv === undefined || fromEnv.replace(/\/+$/, '') === this.target.baseUrl;
+    const live = this.target.live || this.session?.edition === 'production';
+    return commandLine({ ...this.target, live, addressFlag: remembered ? '' : this.target.addressFlag }, words);
+  }
+
   /** Uses this session for the rest of the run, without the edition check. `logout` alone calls it directly. */
   adopt(session: StoredSession): void {
     this.session = session;
