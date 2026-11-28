@@ -68,3 +68,134 @@ export const WRITE_VALUES: Readonly<Record<string, Readonly<Record<string, reado
 export const WRITE_NOTES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   conversions: { status: 'Siren reads an approved conversion back as complete.' },
 };
+
+/**
+ * What a write's body field takes, where openapi.json can't say: the fields
+ * it marks unreadable, such as a program's units, and the lists and objects
+ * whose items it leaves untyped (review round 2, C2-4, C2-5 and C2-14).
+ * Each follows Siren's validator for the field, named beside it. `words` is
+ * what help prints, and `sample` a real value an example sends.
+ *
+ * Every hint names a command that runs as printed, such as siren get
+ * /incentives/types, which lists the incentive types.
+ */
+export interface FieldGuide {
+  readonly words: string;
+  readonly sample?: unknown;
+}
+
+/** Money: a whole number in the currency's smallest unit (Alex, 2026-11-27, Journal 34604). */
+export const MONEY_WORDS = "a whole number in the currency's smallest unit: 5000 is $50.00";
+
+const ID_LIST = (what: string, list: string): FieldGuide => ({ words: `A JSON list of ${what} ids, such as [12,14]. siren ${list} list shows them`, sample: [12] });
+const CURRENCY: FieldGuide = { words: 'A currency code, such as USD. siren get /registries/currencies lists them', sample: 'USD' };
+
+export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, FieldGuide>>>> = {
+  // ValidatesProgramFields and CreateNewProgram.
+  programs: {
+    // A live program must be ready to take sales, so an example makes an inactive one.
+    status: { words: 'One of active or inactive', sample: 'inactive' },
+    units: { words: 'The currency the program pays in, such as USD. siren get /programs/currency-types lists them', sample: 'USD' },
+    incentiveType: { words: 'How the program pays, such as saleTransactionPercentage. siren get /incentives/types lists them', sample: 'saleTransactionPercentage' },
+    incentiveResolverType: { words: 'Which engagement wins a sale, such as newestBindingWins. siren get /programs/incentive-types lists them', sample: 'newestBindingWins' },
+    engagementTypes: { words: 'A JSON list of the engagements the program counts, each with a score, such as [{"type":"referredSiteVisit","value":100}]. siren get /engagements/types lists the types', sample: [{ type: 'referredSiteVisit', value: 100 }] },
+    removedEngagementTypes: { words: 'A JSON list of engagement types to drop, such as ["manual"]', sample: ['manual'] },
+    incentiveTypeArgs: { words: 'A JSON object of the incentive\'s settings, such as {"transactionPercent":18}. Set one with -d incentiveTypeArgs[transactionPercent]=18' },
+    'incentiveTypeArgs.payoutPerTransaction': { words: `The fixed payout for each sale, ${MONEY_WORDS}, in the program's units`, sample: 500 },
+    'incentiveTypeArgs.payoutPerProduct': { words: `The fixed payout for each product sold, ${MONEY_WORDS}, in the program's units`, sample: 500 },
+    'incentiveTypeArgs.payoutPerLead': { words: `The fixed payout for each lead, ${MONEY_WORDS}, in the program's units`, sample: 500 },
+    'incentiveTypeArgs.activeConversionTypes': { words: 'A JSON list of the conversion types the program pays for, such as ["sale","renewal"]. siren get /conversions/types lists them', sample: ['sale', 'renewal'] },
+    collaboratorIds: ID_LIST('collaborator', 'collaborators'),
+    transactionCompilers: { words: 'A JSON list of transaction compilers, such as ["includeLineItems"]', sample: ['includeLineItems'] },
+    lineItemFilters: { words: 'A JSON object of line item filters, such as {"withTypes":["product"]}', sample: { withTypes: ['product'] } },
+    // ChosenPostConversionActions: a list of {type} objects or bare strings. The whole list is replaced on each save.
+    postConversionActions: {
+      words: `A JSON list of the post-conversion actions the program runs, each {"type":"<id>"}, such as [{"type":"app:6"}]. A save replaces the whole list, so name every action to keep. siren get /programs/post-conversion-action-types lists them`,
+      sample: [{ type: 'bindCollaboratorToOpportunity' }],
+    },
+    engagementFilters: { words: 'A JSON list of engagement filters', sample: [] },
+    setupProgress: { words: 'A JSON list of the setup steps done', sample: [] },
+  },
+  // ValidatesDistributorFields.
+  distributors: {
+    distributionResolver: { words: 'How the pool is shared, such as performanceSharedPool or evenlySharedPool', sample: 'evenlySharedPool' },
+    distributionPoolResolver: { words: 'Where the pool comes from, such as scoreTotal or revenueSinceLastDistribution', sample: 'scoreTotal' },
+    units: { words: 'The currency the distributor pays in, such as USD. siren get /registries/currencies lists them', sample: 'USD' },
+    schedule: { words: 'A JSON list of date phrases for when it pays, such as ["first day of next month"]', sample: ['first day of next month'] },
+    engagementTypes: { words: 'A JSON list of the metrics it counts, each with a score, such as [{"type":"referredSiteVisit","value":100}]. siren get /distributors/metric-types lists them', sample: [{ type: 'referredSiteVisit', value: 100 }] },
+    removedEngagementTypes: { words: 'A JSON list of metric types to drop, such as ["manual"]', sample: ['manual'] },
+    collaboratorIds: ID_LIST('collaborator', 'collaborators'),
+    transactionCompilers: { words: 'A JSON list of transaction compilers, such as ["includeLineItems"]', sample: ['includeLineItems'] },
+    lineItemFilters: { words: 'A JSON object of line item filters, such as {"withTypes":["product"]}', sample: { withTypes: ['product'] } },
+    postAllocationActions: { words: 'A JSON list of the post-allocation actions it runs, each {"type":"<id>"}. A save replaces the whole list. siren get /distributors/post-allocation-action-types lists them', sample: [] },
+    metricFilters: { words: 'A JSON list of metric filters', sample: [] },
+  },
+  obligations: {
+    collaboratorId: { words: 'The id of the collaborator it is owed to, a whole number. siren collaborators list shows them', sample: 12 },
+    awardType: { words: 'The currency of the reward, such as USD. siren get /registries/currencies lists them', sample: 'USD' },
+  },
+  collaborators: {
+    email: { words: 'An email address', sample: 'ana@example.com' },
+    programs: ID_LIST('program', 'programs'),
+    distributors: ID_LIST('distributor', 'distributors'),
+    groups: ID_LIST('collaborator group', 'collaborator-groups'),
+    trackingId: { words: 'Text, the code their links carry. Siren makes one when left out' },
+    fields: { words: 'A JSON object of custom field values, by field key' },
+  },
+  conversions: {
+    engagementId: { words: 'The id of the engagement it converts, a whole number. siren engagements list shows them', sample: 41287 },
+  },
+  'credit-holds': { currency: CURRENCY },
+  autofulfillers: {
+    currency: CURRENCY,
+    method: { words: 'The fulfillment method, such as paypal or credit', sample: 'paypal' },
+  },
+  'program-groups': {
+    sorter: { words: 'Which program wins inside the group, such as newestBindingWins or oldestBindingWins', sample: 'newestBindingWins' },
+    programs: ID_LIST('program', 'programs'),
+  },
+  'collaborator-groups': {
+    structure: { words: 'Text, the group\'s structure, such as flat', sample: 'flat' },
+    members: { words: 'A JSON list of members, each {"collaboratorId":<id>}, such as [{"collaboratorId":12}]', sample: [{ collaboratorId: 12 }] },
+  },
+  'application-forms': {
+    programIds: ID_LIST('program', 'programs'),
+    distributorIds: ID_LIST('distributor', 'distributors'),
+    groupIds: ID_LIST('collaborator group', 'collaborator-groups'),
+  },
+  'collaborator-signups': {
+    programIds: ID_LIST('program', 'programs'),
+    distributorIds: ID_LIST('distributor', 'distributors'),
+    groupIds: ID_LIST('collaborator group', 'collaborator-groups'),
+  },
+  webhooks: {
+    events: { words: 'A JSON list of event names, such as ["program.created"]. siren apps events lists them', sample: ['program.created'] },
+  },
+  // TransactionDetailChecks: each line has name, type and value, value in the smallest unit.
+  transactions: {
+    details: {
+      words: `A JSON list of the sale's lines, each with name, type, value (${MONEY_WORDS}), quantity and units, such as [{"name":"Tee","value":2500,"units":"USD"}]`,
+      sample: [{ value: 2500, units: 'USD' }],
+    },
+  },
+};
+
+/**
+ * The body fields of the routes whose openapi.json body is open, so their
+ * help still lists what Siren reads (review round 2, C2-14): coupons, from
+ * CreateCoupon. Each field is in FIELD_GUIDES's form.
+ */
+export const OPEN_BODY_FIELDS: Readonly<Record<string, ReadonlyArray<readonly [string, FieldGuide & { required?: boolean }]>>> = {
+  // AddCoupon: a code the store hasn't sent yet, at one of the organization's stores.
+  'coupons POST': [
+    ['code', { words: 'Text, the coupon code, up to 50 characters', sample: 'SPRING20', required: true }],
+    ['integration', { words: 'The store integration the code belongs to, such as woocommerce', sample: 'woocommerce', required: true }],
+    ['propertyId', { words: 'The id of the store, a whole number. siren properties list shows them', sample: 1, required: true }],
+    ['holderId', { words: 'The id of the collaborator the code credits, a whole number, or leave it out' }],
+  ],
+  // UpdateCoupon: who the coupon credits, or the code the merchant knows it by.
+  'coupons PATCH': [
+    ['holderId', { words: 'The id of the collaborator the code credits, a whole number, or null to unlink it', sample: 12 }],
+    ['code', { words: 'Text, the code the merchant knows it by' }],
+  ],
+};

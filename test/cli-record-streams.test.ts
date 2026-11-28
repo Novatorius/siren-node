@@ -38,7 +38,8 @@ describe('standard output holds data (C12)', () => {
 
   it('keeps a dry run note and a bulk dry run note off standard output', async () => {
     const h = signedIn([]);
-    expect(await h.run(['programs', 'create', '-d', 'name=X', '--dry-run'])).toBe(0);
+    // status is required, so the line names it (review round 2, C2-14, Source 16956).
+    expect(await h.run(['programs', 'create', '-d', 'name=X', '-d', 'status=inactive', '--dry-run'])).toBe(0);
     expect(h.out()).not.toContain('Nothing was sent');
     expect(await h.run(['conversions', 'bulk', 'approve', '4', '5', '--dry-run'])).toBe(0);
     expect(h.out()).not.toContain('Nothing was sent');

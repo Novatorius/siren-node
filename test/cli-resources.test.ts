@@ -80,16 +80,17 @@ describe('the generated resource commands', () => {
 
   it('creates with -d fields, coercing numbers and booleans', async () => {
     const h = signedIn([reply(201, { id: 9, name: 'New', units: 'usd' })]);
-    expect(await h.run(['programs', 'create', '-d', 'name=New', '-d', 'units=usd', '-d', 'limit=5', '-d', 'live=true'])).toBe(0);
+    // status is required, so the line names it (review round 2, C2-14, Source 16956).
+    expect(await h.run(['programs', 'create', '-d', 'name=New', '-d', 'status=inactive', '-d', 'units=usd', '-d', 'limit=5', '-d', 'live=true'])).toBe(0);
     expect(h.paths()).toEqual(['POST /programs']);
-    expect(JSON.parse(h.http.requests[0]!.body!)).toEqual({ name: 'New', units: 'usd', limit: 5, live: true });
+    expect(JSON.parse(h.http.requests[0]!.body!)).toEqual({ name: 'New', status: 'inactive', units: 'usd', limit: 5, live: true });
     expect(h.out()).toContain('program 9 saved in Acme (3), sandbox\n');
   });
 
   it("keeps -d text as text where openapi types the field a string, and reads numbers where it types one (review of PR 94)", async () => {
     const h = signedIn([]);
-    expect(await h.run(['programs', 'create', '-d', 'name=2026', '-d', 'expirationDays=30', '-d', 'incentiveTypeArgs[transactionPercent]=12.5', '--dry-run', '--json'])).toBe(0);
-    expect(JSON.parse(h.out()).body).toEqual({ name: '2026', expirationDays: 30, incentiveTypeArgs: { transactionPercent: 12.5 } });
+    expect(await h.run(['programs', 'create', '-d', 'name=2026', '-d', 'status=inactive', '-d', 'expirationDays=30', '-d', 'incentiveTypeArgs[transactionPercent]=12.5', '--dry-run', '--json'])).toBe(0);
+    expect(JSON.parse(h.out()).body).toEqual({ name: '2026', status: 'inactive', expirationDays: 30, incentiveTypeArgs: { transactionPercent: 12.5 } });
     const raw = signedIn([]);
     expect(await raw.run(['post', '/programs', '-d', 'name=2026', '--dry-run', '--json'])).toBe(0);
     expect(JSON.parse(raw.out()).body).toEqual({ name: '2026' });

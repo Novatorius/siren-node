@@ -16,7 +16,8 @@ import { clean, styleFor } from '../style';
 import { cell, recordRows, table } from './resource-output';
 import { recordView } from '../record-view';
 import { nearest } from '../suggest';
-import { READ_STATUSES, WRITE_NOTES, WRITE_VALUES } from '../record-values';
+import { FIELD_GUIDES, MONEY_WORDS, OPEN_BODY_FIELDS, READ_STATUSES, WRITE_NOTES, WRITE_VALUES } from '../record-values';
+import type { FieldGuide } from '../record-values';
 import { FORMATTED_SUFFIX, currenciesFor, holdsMoney, isAmountField, withMoney, withMoneyText } from '../money';
 
 /*
@@ -328,7 +329,7 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
   const options: Options = { ...shaped.options, ...Object.fromEntries(filters.map(({ flag }) => [flag, { type: 'string' as const }])) };
   const flags: Record<string, readonly [string, string]> = { ...shaped.flags, ...Object.fromEntries(filters.map(({ filter, flag, note }) => [flag, filterHelp(filter, flag, note)])) };
   const writes = op === 'create' || op === 'update';
-  const example = `siren ${resource.name} ${op}${takesId ? ' 12' : ''}${writes ? ` -d ${exampleField(resource, route)}` : ''}`;
+  const example = `siren ${resource.name} ${op}${takesId ? ' 12' : ''}${writes ? ` ${exampleBody(resource, route, op)}` : ''}`;
   return {
     name: `${resource.name} ${op}`,
     spec: {
@@ -339,7 +340,7 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
       options,
       flags,
       examples: [example],
-      ...(writes ? { fields: fieldRows(resource, route) } : {}),
+      ...(writes && bodyFields(resource, route).length > 0 ? { fields: fieldRows(resource, route) } : {}),
       positionals: takesId ? [1, 1] : [0, 0],
       readsOnly: route.method === 'GET',
       run: (input) => sendResource(input, resource, op, route),
@@ -353,42 +354,137 @@ function fieldValues(resource: ResourceCommand | undefined, route: ResourceRoute
 }
 
 /** A field's type in words, as help names it. */
-function typeWords(type: string | undefined): string | undefined {
+function typeWords(type: string | undefined, field = 'field'): string | undefined {
   const base = type?.replace(/\|null$/, '');
-  const words = base === 'integer' ? 'a whole number' : base === 'number' ? 'a number' : base === 'boolean' ? 'true or false' : base === 'string' ? 'text' : undefined;
+  const words =
+    base === 'integer'
+      ? 'a whole number'
+      : base === 'number'
+        ? 'a number'
+        : base === 'boolean'
+          ? 'true or false'
+          : base === 'string'
+            ? 'text'
+            : base === 'array'
+              ? `a JSON list, such as -d '${field}=["a","b"]'`
+              : base === 'object'
+                ? `a JSON object, such as -d '${field}={"key":"value"}'`
+                : undefined;
   return words === undefined ? undefined : `${words}${type?.endsWith('|null') ? ', or null to clear it' : ''}`;
 }
 
+/** The guide for a body field, from {@link FIELD_GUIDES} or a route whose open body {@link OPEN_BODY_FIELDS} describes. */
+function guideOf(resource: ResourceCommand, route: ResourceRoute, field: string): (FieldGuide & { required?: boolean }) | undefined {
+  return FIELD_GUIDES[resource.name]?.[field] ?? OPEN_BODY_FIELDS[`${resource.name} ${route.method}`]?.find(([name]) => name === field)?.[1];
+}
+
 /**
- * A write's body fields as help lists them, from openapi.json: each name,
- * then the values it takes or its type, and whether Siren requires it
- * (review round 1, C20). Nested fields, such as incentiveTypeArgs.x, keep
- * their dotted name, which -d takes as incentiveTypeArgs[x].
+ * The body field types -d reads by: openapi's, and for a field it leaves
+ * unreadable, the list or object its guide shows, so -d 'programIds=[12]'
+ * sends a list (review round 2, C2-4).
+ */
+function typesFor(resource: ResourceCommand, route: ResourceRoute): Readonly<Record<string, string>> {
+  const types: Record<string, string> = { ...(route.types ?? {}) };
+  for (const field of bodyFields(resource, route)) {
+    if (types[field] !== undefined) continue;
+    const sample = guideOf(resource, route, field)?.sample;
+    if (Array.isArray(sample)) types[field] = 'array';
+    else if (typeof sample === 'object' && sample !== null) types[field] = 'object';
+  }
+  return types;
+}
+
+/** A write's body fields: openapi's, or for an open body the ones {@link OPEN_BODY_FIELDS} names. */
+function bodyFields(resource: ResourceCommand, route: ResourceRoute): readonly string[] {
+  return route.fields ?? OPEN_BODY_FIELDS[`${resource.name} ${route.method}`]?.map(([name]) => name) ?? [];
+}
+
+/** The body fields Siren requires on a write. */
+function requiredFields(resource: ResourceCommand, route: ResourceRoute): readonly string[] {
+  return route.required ?? OPEN_BODY_FIELDS[`${resource.name} ${route.method}`]?.filter(([, guide]) => guide.required === true).map(([name]) => name) ?? [];
+}
+
+/**
+ * A write's body fields as help lists them: each name, then the values it
+ * takes, its shape or its type, and whether Siren requires it (review round
+ * 1, C20). Every field says what it takes (review round 2, C2-14), a list or
+ * an object shows its shape and an example (C2-4), and every money field
+ * says it takes the smallest unit (C2-5). Nested fields, such as
+ * incentiveTypeArgs.x, keep their dotted name, which -d takes as
+ * incentiveTypeArgs[x].
  */
 function fieldRows(resource: ResourceCommand, route: ResourceRoute): Array<readonly [string, string]> {
-  return (route.fields ?? []).map((field) => {
+  const fields = bodyFields(resource, route);
+  const required = requiredFields(resource, route);
+  return fields.map((field) => {
     const values = fieldValues(resource, route, field);
     // Money is a whole number in the currency's smallest unit, in every flag and field (Alex, 2026-11-27).
-    const money = isAmountField(field, route.fields ?? []) ? "a whole number in the currency's smallest unit: 5000 is $50.00" : undefined;
-    const parts = [values !== undefined ? `One of ${orList(values)}` : (money ?? typeWords(route.types?.[field])), route.required?.includes(field) ? 'required' : undefined, WRITE_NOTES[resource.name]?.[field]];
+    const money = isAmountField(field, fields) ? MONEY_WORDS : undefined;
+    const shown = field.includes('.') ? field.replace(/\.(.+)$/, '[$1]') : field;
+    const parts = [values !== undefined ? `One of ${orList(values)}` : (guideOf(resource, route, field)?.words ?? money ?? typeWords(route.types?.[field], shown)), required.includes(field) ? 'required' : undefined, WRITE_NOTES[resource.name]?.[field]];
     const said = parts.filter((part): part is string => part !== undefined && part !== '');
     const text = said.length === 0 ? 'Any value Siren takes' : said.map((part) => `${part[0]!.toUpperCase()}${part.slice(1)}`).join('. ');
-    return [field.includes('.') ? field.replace(/\.(.+)$/, '[$1]') : field, `${text}.`.replace(/\.\.$/, '.')] as const;
+    return [shown, `${text}.`.replace(/\.\.$/, '.')] as const;
   });
 }
 
-/** A real `-d key=value` for a write's example: a field with values, such as status=approved, else a required field with a value of its type. */
-function exampleField(resource: ResourceCommand, route: ResourceRoute): string {
-  const fields = route.fields ?? [];
-  const valued = fields.find((field) => fieldValues(resource, route, field) !== undefined);
-  if (valued !== undefined) {
-    const values = fieldValues(resource, route, valued)!;
-    return `${valued}=${values.includes('approved') ? 'approved' : values.includes('active') ? 'active' : values[0]}`;
-  }
-  const field = route.required?.[0] ?? fields.find((candidate) => !candidate.includes('.')) ?? 'name';
+/** Text for an example, by field name, where nothing else gives one. */
+const SAMPLE_TEXT: Readonly<Record<string, string>> = {
+  name: 'Referral program',
+  description: 'Pays a share of each referred sale',
+  nickname: 'ana',
+  email: 'ana@example.com',
+  type: 'sale',
+  submitMessage: 'Thanks, we will be in touch',
+  code: 'SPRING20',
+  token: 'checkout-1',
+  platformId: 'stripe',
+  structure: 'flat',
+  localType: 'collaborator',
+  externalId: 'cus_123',
+  externalType: 'customer',
+  source: 'api',
+  signingSecret: 'a-long-random-secret',
+  targetUrl: 'https://example.com/siren',
+};
+
+/** A real value for one field of an example: its guide's sample, a value it takes, or one of its type. */
+function sampleOf(resource: ResourceCommand, route: ResourceRoute, field: string): unknown {
+  const guide = guideOf(resource, route, field);
+  if (guide?.sample !== undefined) return guide.sample;
+  const values = fieldValues(resource, route, field);
+  if (values !== undefined) return values.includes('approved') ? 'approved' : values.includes('active') ? 'active' : values[0];
   const type = route.types?.[field]?.replace(/\|null$/, '');
-  const sample = type === 'integer' || type === 'number' ? '1' : type === 'boolean' ? 'true' : field === 'name' ? '"Referral program"' : field === 'email' ? 'ana@example.com' : 'value';
-  return `${field}=${sample}`;
+  if (isAmountField(field, bodyFields(resource, route))) return 5000;
+  if (type === 'integer' || type === 'number') return /Id$/.test(field) ? 12 : 1;
+  if (type === 'boolean') return true;
+  if (type === 'array') return [];
+  if (type === 'object') return {};
+  if (field === 'name' && resource.name !== 'programs') return `Example ${singular(resource.name).replace(/-/g, ' ')}`;
+  return SAMPLE_TEXT[field] ?? (/Id$/.test(field) ? 12 : 'example');
+}
+
+/** One `-d key=value` for a shell. */
+function dPair(key: string, value: unknown): string {
+  return `-d ${shellWord(`${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)}`;
+}
+
+/**
+ * The body part of a write's example (review round 2, C2-14). A create sends
+ * every field Siren requires, with real values, so it runs as printed. An
+ * update changes one field: one with values, such as status=approved, else
+ * the first plain one. A list or an object is JSON in its -d.
+ */
+function exampleBody(resource: ResourceCommand, route: ResourceRoute, op: ResourceOp): string {
+  const fields = bodyFields(resource, route);
+  const required = requiredFields(resource, route);
+  const top = fields.filter((field) => !field.includes('.'));
+  const chosen = op === 'create' && required.length > 0 ? [...required] : [top.find((field) => fieldValues(resource, route, field) !== undefined) ?? top.find((field) => typeof sampleOf(resource, route, field) !== 'object') ?? top[0] ?? 'name'];
+  const body = Object.fromEntries(chosen.map((field) => [field, sampleOf(resource, route, field)]));
+  // A list or an object goes as JSON in -d, which the tool parses for a field typed as one.
+  return Object.entries(body)
+    .map(([key, value]) => dPair(key, value))
+    .join(' ');
 }
 
 /** The global flags {@link commandLine} adds again, or that a hint leaves off. */
@@ -396,7 +492,8 @@ const HINT_DROPS = new Set(['sandbox', 'live', 'base-url', 'quiet', 'verbose', '
 
 /** One word of a command line, quoted for a shell when it holds anything but plain characters. */
 export function shellWord(word: string): string {
-  return /^[\w@%+=:,./[\]-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
+  // Brackets are quoted, since zsh and bash read [12] as a file pattern (review round 2, C2-14).
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
 }
 
 /**
@@ -553,7 +650,8 @@ async function sendResource(input: CommandInput, resource: ResourceCommand, op: 
     Object.assign(base, listDefaults(input, resource, route, base, fields));
   }
   if (route.method !== 'GET' && route.method !== 'DELETE') checkFieldValues(input, resource, route, `${resource.name} ${op}`);
-  const sent = await outgoingOf(input, route.method, path, base, route.types);
+  const sent = await outgoingOf(input, route.method, path, base, typesFor(resource, route));
+  if (op === 'create') refuseMissing(resource, route, sent.body ?? {});
   const paged = op === 'list' ? PAGED_BY_PAGE[resource.name] : undefined;
   const outgoing = paged === undefined ? sent : { ...sent, query: byPage(sent.query, paged.most) };
   return send(input, {
@@ -567,6 +665,21 @@ async function sendResource(input: CommandInput, resource: ResourceCommand, op: 
     resource,
     words: `${resource.name} ${op}`,
   });
+}
+
+/**
+ * Refuses a create that leaves out a field Siren requires, before anything
+ * is sent and in --dry-run too, naming each one and a line with them all
+ * (review round 2, C2-14). Siren would refuse the body, and --dry-run showed
+ * it as if it would go through.
+ */
+function refuseMissing(resource: ResourceCommand, route: ResourceRoute, body: Record<string, unknown>): void {
+  const missing = requiredFields(resource, route).filter((field) => !field.includes('.') && body[field] === undefined);
+  if (missing.length === 0) return;
+  const them = missing.length === 1 ? 'it' : 'them';
+  throw new CliUsageError(
+    `siren ${resource.name} create needs ${orList(missing)}, since Siren requires ${them}, so nothing was sent. For example: siren ${resource.name} create ${exampleBody(resource, route, 'create')}`,
+  );
 }
 
 /**
@@ -642,6 +755,18 @@ export function fieldValue(text: string, type?: string, key = 'The field'): unkn
     throw new CliUsageError(`${key} can't be cleared with null, since Siren's route takes a ${base === 'string' ? 'text' : base} value there. Give it a value.`);
   }
   if (base === 'string') return text;
+  // A list or an object takes JSON, so -d 'postConversionActions=[{"type":"app:6"}]' sends a list (review round 2, C2-4).
+  if (base === 'array' || base === 'object') {
+    const want = base === 'array' ? 'a JSON list, such as [1,2]' : 'a JSON object, such as {"key":"value"}';
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new CliUsageError(`${key} takes ${want}, and ${JSON.stringify(text)} isn't JSON.`);
+    }
+    if (base === 'array' ? !Array.isArray(parsed) : typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new CliUsageError(`${key} takes ${want}, and ${JSON.stringify(text)} isn't one.`);
+    return parsed;
+  }
   if ((base === 'integer' || base === 'number') && text.trim() !== '' && Number.isFinite(Number(text))) return Number(text);
   if (base === 'boolean' && (text === 'true' || text === 'false')) return text === 'true';
   if (text === 'true') return true;
@@ -709,13 +834,38 @@ export function setNested(target: Record<string, unknown>, key: string, value: u
   // A key that reaches an object's prototype would change every object in the tool (review of PR 94).
   const unsafe = parts.find((part) => part === '__proto__' || part === 'constructor' || part === 'prototype');
   if (unsafe !== undefined) throw new CliUsageError(`-d can't set ${unsafe}. Use --data with a JSON body for a field Siren really names that.`);
+  // a[]=x adds x to the list at a, so -d 'transactionCompilers[]=includeLineItems' sends a list (review round 2, C2-4).
+  const appends = /\[\]$/.test(key);
   let node = target;
   for (const part of parts.slice(0, -1)) {
     const next = node[part];
     if (typeof next !== 'object' || next === null || Array.isArray(next)) node[part] = {};
     node = node[part] as Record<string, unknown>;
   }
-  node[parts[parts.length - 1]!] = value;
+  const last = parts[parts.length - 1]!;
+  if (!appends) {
+    node[last] = value;
+    return;
+  }
+  const list = Array.isArray(node[last]) ? (node[last] as unknown[]) : [];
+  list.push(value);
+  node[last] = list;
+}
+
+/**
+ * The body with each field openapi types as a list made one, where -d gave
+ * it by position, as postConversionActions[0][type]=app:6 does (review
+ * round 2, C2-4). Without this the list went out as {"0": {...}}, which
+ * Siren doesn't read as a list.
+ */
+export function listsByPosition(body: Record<string, unknown>, types: Readonly<Record<string, string>>): Record<string, unknown> {
+  for (const [key, value] of Object.entries(body)) {
+    if (!types[key]?.startsWith('array') || typeof value !== 'object' || value === null || Array.isArray(value)) continue;
+    const keys = Object.keys(value);
+    if (keys.length === 0 || !keys.every((one) => /^\d+$/.test(one))) continue;
+    body[key] = keys.sort((a, b) => Number(a) - Number(b)).map((one) => (value as Record<string, unknown>)[one]);
+  }
+  return body;
 }
 
 /** A whole number of 0 or more from a flag, or `CliUsageError` naming it. */
@@ -755,8 +905,13 @@ async function outgoingOf(input: CommandInput, method: HttpMethod, given: string
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new CliUsageError('--data must be a JSON object, with the fields as its keys.');
     body = parsed as Record<string, unknown>;
   }
-  for (const [key, value] of fields) setNested(body, key, fieldValue(value, types[key.replace(/\[([^\]]*)\]/g, '.$1').replace(/^\./, '')], key));
-  return { method, path, query, body };
+  for (const [key, value] of fields) {
+    const field = key.replace(/\[\]$/, '').replace(/\[([^\]]*)\]/g, '.$1').replace(/^\./, '');
+    // An item added with a[]=x is one value, not the whole list.
+    const type = key.endsWith('[]') ? undefined : types[field];
+    setNested(body, key, fieldValue(value, type, key));
+  }
+  return { method, path, query, body: listsByPosition(body, types) };
 }
 
 /** The address a request goes to, with its query, as `--dry-run` prints it. */

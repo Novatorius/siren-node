@@ -1111,9 +1111,40 @@ function commandHelp(style: Style, spec: CommandSpec): string {
     ...(spec.fields !== undefined && spec.fields.length > 0 ? section(style, 'Fields', columns(spec.fields.map(([name, text]) => [`${name}=`, text] as const), 22, (text) => text, style.width)) : []),
     // CLI pass 3: the global flags once by name, since siren --help explains each.
     ...section(style, 'Global flags', wrap(`${globalFlagNames()} work with every command. siren --help explains them.`, style.width - 2).map((line) => `  ${line}`)),
-    ...section(style, 'Examples', spec.examples.map((example) => `  ${style.dim('$')} ${example}`)),
+    ...section(style, 'Examples', spec.examples.flatMap((example) => exampleLines(style, example))),
     ...section(style, 'Learn more', learnMore(style, false)),
   ].join('\n');
+}
+
+/**
+ * One example as help prints it. A line too long for the width breaks
+ * between shell words, each line but the last ending in a backslash, so it
+ * still pastes into a shell and runs as printed (review round 2, C2-14).
+ * A quoted word is never split.
+ */
+export function exampleLines(style: Style, example: string): string[] {
+  const lead = `  ${style.dim('$')} `;
+  const room = style.width - 4;
+  if (example.length <= room) return [`${lead}${example}`];
+  const tokens = example.match(/(?:[^\s'"]+|'[^']*'|"[^"]*")+/g) ?? [example];
+  // A flag stays on the line with its value.
+  const words: string[] = [];
+  for (const token of tokens) {
+    const before = words.at(-1);
+    if (before !== undefined && /^-[a-z]$|^--(?:data|org|base-url)$/.test(before)) words[words.length - 1] = `${before} ${token}`;
+    else words.push(token);
+  }
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const limit = (lines.length === 0 ? room : room - 4) - 2;
+    if (line !== '' && line.length + 1 + word.length > limit) {
+      lines.push(line);
+      line = word;
+    } else line = line === '' ? word : `${line} ${word}`;
+  }
+  lines.push(line);
+  return lines.map((text, at) => `${at === 0 ? lead : '      '}${text}${at < lines.length - 1 ? ' \\' : ''}`);
 }
 
 /** What `siren` alone shows beside the logo: where you stand, and the three commands that come next. */
