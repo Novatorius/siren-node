@@ -756,7 +756,10 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: C
     return new CliRefusal(`This organization has no app ${first}.`, { why: 'Siren found none with that key.', fix: typed.command('apps list'), fixWords: 'to list the apps', detail });
   }
   if (error.statusCode !== undefined && error.statusCode >= 500) {
-    return new CliRefusal(`${host} had a problem answering.`, { why: message, fixText: 'Try again in a minute. --verbose shows what Siren answered.', detail });
+    // Review round 2, C2-28: the why is a whole sentence, and --verbose promises only what it shows, the status and the host.
+    // It never shows the body, which may hold what the request sent.
+    const why = /[.!?]$/.test(message.trim()) ? message.trim() : `${message.trim()}.`;
+    return new CliRefusal(`${host} had a problem answering.`, { why, fixText: 'Try again in a minute. --verbose shows the status Siren answered with.', detail });
   }
   return new CliRefusal(message, { why: `${host} refused it, so nothing more was sent.`, fixText: 'Fix what it names, then run the command again. --verbose shows the code.', detail });
 }

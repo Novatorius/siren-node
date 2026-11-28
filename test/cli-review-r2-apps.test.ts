@@ -66,3 +66,18 @@ describe('review round 2, C2-34: apps list reads like the other lists', () => {
     expect(listed[0]!.dateCreated).toBe('2026-11-25T23:42:14+00:00');
   });
 });
+
+/*
+ * Review round 2, C2-28 (Source 16956): a 502 read "Request failed with
+ * status 502 Try again in a minute." with no full stop, and promised that
+ * --verbose shows what Siren answered, which it didn't.
+ */
+describe('review round 2, C2-28: a server error reads as sentences and keeps its promise', () => {
+  it('ends the why with a full stop, and --verbose adds the status and the host', async () => {
+    const h = harness([reply(502, ''), reply(502, ''), reply(502, ''), reply(502, '')]);
+    h.signedIn();
+    expect(await h.run(['apps', 'list', '--verbose'])).toBe(1);
+    expect(h.err()).toMatch(/had a problem answering\. Request failed with status 502\. Try again in a minute\. --verbose shows the status Siren answered with\.\n/);
+    expect(h.err()).toContain('HTTP 502 · sandbox.sirenaffiliates.com');
+  });
+});
