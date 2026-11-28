@@ -39,14 +39,16 @@ const SALE_NOTES = {
 };
 const REQUEST = { id: 'apr_1a2b3c4d5e6f708192a3b4c5d6e7f809', appId: 4, feature: 'app:11', kind: 'postConversionAction', mode: 'tell', subject: { type: 'conversion', id: '5640' }, status: 'delivered', sendCount: 1, answerBy: null, answeredBy: null, answeredAt: null, lastError: null, createdAt: '2026-11-26T15:24:00+00:00' };
 const OTHER = { ...REQUEST, id: 'apr_ffff3c4d5e6f708192a3b4c5d6e7f809', subject: { type: 'conversion', id: '1' } };
+/** GET /distributors as the preview answers it, for the ids its currency notes leave out. */
+const DISTRIBUTORS = { items: [{ id: 6, name: 'Team bonus' }, { id: 2, name: 'Monthly Bonus Pool' }, { id: 1, name: 'Partner Revenue Share' }], total: 3 };
 /** Every read explain makes for conversion 5640, in the order it sends them. */
-const full = () => [reply(200, recorded.chainApprovedConversion5640), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, SALE_NOTES), reply(200, { requests: [REQUEST, OTHER] }), reply(200, [{ id: 4, key: 'acme-payouts' }])];
+const full = () => [reply(200, recorded.chainApprovedConversion5640), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, SALE_NOTES), reply(200, { requests: [REQUEST, OTHER] }), reply(200, [{ id: 4, key: 'acme-payouts' }]), reply(200, DISTRIBUTORS)];
 
 describe('siren explain', () => {
   it('says an approved conversion is owed and not paid, step by step, with the rule, the sale\'s notes and the app requests it caused', async () => {
     const h = signedIn(full());
     expect(await h.run(['explain', 'conversion', '5640']), h.err()).toBe(0);
-    expect(h.paths()).toEqual(['GET /notes/chain', 'GET /registries/currencies', 'GET /programs/16', 'GET /notes', 'GET /apps/requests', 'GET /apps']);
+    expect(h.paths()).toEqual(['GET /notes/chain', 'GET /registries/currencies', 'GET /programs/16', 'GET /notes', 'GET /apps/requests', 'GET /apps', 'GET /distributors']);
     expect(queryOf(h, 0)).toEqual({ recordType: 'conversion', recordId: '5640' });
     expect(queryOf(h, 3)).toMatchObject({ sourceType: 'transaction', sourceId: '7517' });
     expect(h.out()).toBe(
@@ -63,7 +65,8 @@ describe('siren explain', () => {
         '',
         // Review round 1: Siren's own notes from the sale, and not the ones that repeat the steps.
         'Siren noted on the sale',
-        '  Sale (€109.00 EUR) is in a currency that distributor Team bonus does not pay in, so those lines were left out of its pool. Siren does not convert currencies.',
+        // Review round 2, C2-30: the distributor with its id, which Siren's note leaves out.
+        "  Sale (€109.00 EUR) is in a currency that distributor Team bonus (distributor 6) doesn't pay in, so Siren left those lines out of its pool. Siren doesn't convert currencies.",
         '',
         // Review round 1: the app requests about the sale's records, with the id siren apps requests takes.
         'Apps',
@@ -75,6 +78,34 @@ describe('siren explain', () => {
       ].join('\n'),
     );
     expect(h.err()).toContain('siren explain conversion 5640 --chain shows the whole chain');
+  });
+
+  // Review round 2, C2-30 (Source 16956): Siren writes one near-identical note per distributor, and names none by id.
+  it("folds Siren's currency notes for several distributors into one line, with each distributor's id", async () => {
+    const skip = (id: number, name: string) => ({ id, renderedContent: `Sale (€109.00 EUR) is in a currency that distributor ${name} does not pay in, so those lines were left out of its pool. Siren does not convert currencies.`, creationSource: 'transaction' });
+    const notes = { items: [skip(14302, 'Team bonus'), skip(14301, 'Monthly Bonus Pool'), skip(14300, 'Partner Revenue Share')], total: 3 };
+    const replies = () => [reply(200, recorded.chainApprovedConversion5640), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, notes), reply(200, { requests: [] }), reply(200, []), reply(200, DISTRIBUTORS)];
+    const h = signedIn(replies());
+    expect(await h.run(['explain', 'conversion', '5640']), h.err()).toBe(0);
+    expect(h.out()).toContain(
+      '  Sale (€109.00 EUR) is in a currency that 3 distributors don\'t pay in: Team bonus (distributor 6), Monthly Bonus Pool (distributor 2) and Partner Revenue Share (distributor 1). Siren left those lines out of their pools, since it doesn\'t convert currencies.',
+    );
+    expect(h.out().match(/convert currencies/g)).toHaveLength(1);
+    const json = signedIn(replies());
+    expect(await json.run(['explain', 'conversion', '5640', '--json']), json.err()).toBe(0);
+    expect(JSON.parse(json.out()).noted).toEqual([expect.objectContaining({ id: 14302, ids: [14302, 14301, 14300] })]);
+  });
+
+  // Review round 2, C2-29 (Source 16956): explain --json gave sums with no collaborator or obligation id.
+  it('names each reward in --json with its obligation, collaborator and program ids', async () => {
+    const h = signedIn(full());
+    expect(await h.run(['explain', 'conversion', '5640', '--json']), h.err()).toBe(0);
+    const body = JSON.parse(h.out());
+    expect(body.earned).toEqual([{ amount: 1962, currency: 'EUR', formatted: '€19.62 EUR', obligationIds: [5888] }]);
+    expect(body.rewards.owed).toEqual([{ amount: 1962, currency: 'EUR', formatted: '€19.62 EUR', obligationIds: [5888] }]);
+    expect(body.obligations).toEqual([
+      expect.objectContaining({ id: 5888, state: 'owed', amount: 1962, currency: 'EUR', formatted: '€19.62 EUR', collaborator: { id: 208, name: 'Paolo Ricci' }, program: { id: 16, name: 'EU Partner Program' }, conversionId: 5640 }),
+    ]);
   });
 
   it('never calls a pending conversion with a draft reward paid or owed', async () => {
@@ -99,13 +130,14 @@ describe('siren explain', () => {
     expect(await h.run(['explain', 'obligation', '3904', '--chain']), h.err()).toBe(0);
     const out = h.out().split('\n');
     expect(out[2]).toBe('  This sale paid €5.22 EUR to Paolo Ricci (collaborator 208).');
+    // Through a pipe a date is ISO 8601 with its offset, so a script can read it (review round 2, C2-11).
     expect(out.slice(4, 10)).toEqual([
-      '  1  opportunity 25624  active, opened Jul 7, 2026',
+      '  1  opportunity 25624  active, opened 2026-07-07T15:17:49+00:00',
       '  2  sale 4646          Kerze Zeder, €29.00 EUR, complete',
       '  3  engagement 27143   Paolo Ricci (collaborator 208) on EU Partner Program (program 16), won the sale',
       '  4  conversion 3740    sale conversion, complete',
       '  5  reward 3904        €5.22 EUR to Paolo Ricci (collaborator 208): paid in payout 464',
-      '  6  payout 464         €83.34 EUR, paid, in fulfillment 30, paid Aug 1, 2026',
+      '  6  payout 464         €83.34 EUR, paid, in fulfillment 30, paid 2026-08-01T12:00:00+00:00',
     ]);
     expect(h.err()).not.toContain('--chain');
   });

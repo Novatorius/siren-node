@@ -8,6 +8,7 @@ import type { CurrencyDefinitions } from '../money';
 import { orgScope } from '../org';
 import { day } from '../record-view';
 import { clean, hanging, styleFor, wrapWords } from '../style';
+import { isoTime } from '../times';
 import { CliRefusal } from '../targets';
 import { gated } from './condition-sets';
 import { recordArgs } from './open';
@@ -118,6 +119,18 @@ function money(amount: unknown, currency: unknown, definitions: CurrencyDefiniti
   return moneyText(amount, code, definitions) ?? `${text(amount)}${code === null ? '' : ` ${clean(code)}`}`;
 }
 
+/** One reward, with its collaborator and program by id, so a script never has to match names. */
+export interface ExplainReward {
+  id: number;
+  state: RewardState;
+  amount: number | null;
+  currency: string | null;
+  collaborator: { id: number; name: string } | null;
+  program: { id: number; name: string } | null;
+  conversionId: number | null;
+  payoutId: number | null;
+}
+
 /** What one chain answer says, worked out once for the text and for --json. */
 export interface Explanation {
   sale: { id: number; name: string | null; amount: number | null; currency: string | null; status: string | null } | null;
@@ -125,16 +138,23 @@ export interface Explanation {
   summary: string;
   earned: Array<{ amount: number; currency: string }>;
   rewards: Record<Exclude<RewardState, 'rejected'>, Array<{ amount: number; currency: string }>>;
+  /** Each reward on its own, with the ids behind it (review round 2, C2-29). */
+  obligations: ExplainReward[];
   steps: ExplainStep[];
   capped: boolean;
 }
 
 /** The explanation of Siren's chain answer. `link` builds a record's address in the app. */
-export function explain(chain: unknown, definitions: CurrencyDefinitions, link: (type: string, id: unknown, extra?: { fulfillmentId?: unknown }) => string, zone: string | undefined): Explanation {
+export function explain(chain: unknown, definitions: CurrencyDefinitions, link: (type: string, id: unknown, extra?: { fulfillmentId?: unknown }) => string, zone: string | undefined, plain = false): Explanation {
+  // Through a pipe and in --json a date is ISO 8601 with its offset (review round 2, C2-11). People read Jul 7, 2026.
+  const dated = (value: string) => (plain ? isoTime(value) ?? clean(value) : day(value, zone));
   const answer = object(chain) ?? {};
   const steps: ExplainStep[] = [];
   const by: Record<RewardState, Map<string, number>> = { paid: new Map(), inPayout: new Map(), owed: new Map(), draft: new Map(), rejected: new Map() };
   const earners: string[] = [];
+  const obligations: ExplainReward[] = [];
+  const idOf = (value: unknown): number | null => (value != null && /^\d+$/.test(String(value)) ? Number(value) : null);
+  const who2 = (record: Row | undefined, nameKey: string) => (record === undefined || idOf(record.id) === null ? null : { id: idOf(record.id)!, name: text(record[nameKey]) || text(record.name) });
   const winners: string[] = [];
   let sale: Explanation['sale'] = null;
   const step = (type: string | null, id: unknown, status: string | null, words: string, chainOnly: boolean, extra: { fulfillmentId?: unknown } = {}) => {
@@ -162,7 +182,7 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
   for (const c of rows(answer.chains)) {
     const payouts = new Map(rows(c.payouts).map((p) => [String(p.id), p]));
     const opportunity = object(c.opportunity);
-    if (opportunity !== undefined && opportunity.id != null) step('opportunity', opportunity.id, typeof opportunity.status === 'string' ? opportunity.status : null, `${text(opportunity.status)}${typeof opportunity.dateCreated === 'string' ? `, opened ${day(opportunity.dateCreated, zone)}` : ''}`, true);
+    if (opportunity !== undefined && opportunity.id != null) step('opportunity', opportunity.id, typeof opportunity.status === 'string' ? opportunity.status : null, `${text(opportunity.status)}${typeof opportunity.dateCreated === 'string' ? `, opened ${dated(opportunity.dateCreated)}` : ''}`, true);
     for (const t of rows(c.transactions)) {
       sale ??= { id: Number(t.id), name: typeof t.name === 'string' ? t.name : null, amount: typeof t.amount === 'number' ? t.amount : null, currency: typeof t.currency === 'string' ? t.currency : null, status: typeof t.status === 'string' ? t.status : null };
       step('transaction', t.id, typeof t.status === 'string' ? t.status : null, saleWords(t), true);
@@ -208,6 +228,9 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
           by[rewardIs].set(currency, (by[rewardIs].get(currency) ?? 0) + amount);
           if (rewardIs !== 'rejected') earners.push(who);
         }
+        if (idOf(o.id) !== null) {
+          obligations.push({ id: idOf(o.id)!, state: rewardIs, amount: amount ?? null, currency: currency ?? null, collaborator: who2(collaborator, 'name'), program: who2(program, 'name'), conversionId: idOf(o.conversionId) ?? idOf(rows(p.conversions)[0]?.id), payoutId: idOf(o.payoutId) });
+        }
         step('obligation', o.id, text(o.status) || null, `${amount === undefined ? 'no amount' : money(amount, currency, definitions)} to ${who}: ${stateWords(rewardIs, o.payoutId)}`, !won);
       }
     }
@@ -216,7 +239,7 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
         money(p.value, p.currency, definitions),
         text(p.status),
         ...(p.fulfillmentId != null ? [`in fulfillment ${text(p.fulfillmentId)}`] : []),
-        ...(typeof p.datePaid === 'string' ? [`paid ${day(p.datePaid, zone)}`] : []),
+        ...(typeof p.datePaid === 'string' ? [`paid ${dated(p.datePaid)}`] : []),
         ...(typeof p.waitingReason === 'string' && p.waitingReason !== '' ? [`waiting: ${clean(p.waitingReason).replace(/_/g, ' ')}`] : []),
         ...(typeof p.failureReason === 'string' && p.failureReason !== '' ? [`failed: ${clean(p.failureReason)}`] : []),
       ];
@@ -265,6 +288,7 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
     summary,
     earned: list(earned),
     rewards: { paid: list(by.paid), inPayout: list(by.inPayout), owed: list(by.owed), draft: list(by.draft) },
+    obligations,
     steps,
     capped: answer.capped === true,
   };
@@ -300,7 +324,8 @@ export interface ExplainRequest {
 /** What explain reads beside the chain: the rules behind the amounts, Siren's notes on the sale, and the app requests the sale caused. */
 export interface ExplainExtras {
   rules: ExplainRule[];
-  noted: Array<{ id: number; text: string }>;
+  /** Siren's notes on the sale. `ids` lists every note a folded line stands for. */
+  noted: Array<{ id: number; ids?: number[]; text: string }>;
   /** Null when the requests could not be read, so no line claims none were sent. */
   requests: ExplainRequest[] | null;
 }
@@ -388,7 +413,8 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     }));
   const noteRows = Array.isArray(notes) ? rows(notes) : rows(object(notes)?.items);
   // Siren's notes from the sale itself, such as a distributor that left it out. The conversion and reward notes repeat the steps.
-  const noted = noteRows.filter((note) => note.creationSource === 'transaction' && typeof note.renderedContent === 'string' && note.renderedContent !== '').map((note) => ({ id: Number(note.id), text: clean(String(note.renderedContent)) }));
+  const saleNotes = noteRows.filter((note) => note.creationSource === 'transaction' && typeof note.renderedContent === 'string' && note.renderedContent !== '').map((note) => ({ id: Number(note.id), text: clean(String(note.renderedContent)) }));
+  const noted = await withDistributorIds(http, saleNotes);
   const appKeys = new Map(rows(Array.isArray(apps) ? apps : object(apps)?.items).map((app) => [String(app.id), text(app.key)]));
   // Siren answers GET /apps/requests as {"requests": [...]} (review round 2, C2-1). Any other shape, or a failed
   // read, is null, so explain says it couldn't read them rather than that none were sent.
@@ -418,6 +444,46 @@ export function requestsIn(answer: unknown): Row[] | null {
   return Array.isArray(list) && list.every((one) => object(one) !== undefined) ? rows(list) : null;
 }
 
+/** Siren's note for a distributor that left a sale out for its currency (DistributorCurrencySkipNote). */
+const CURRENCY_SKIP = /^Sale \((.+)\) is in a currency that distributor (.+) does not pay in, so those lines were left out of its pool\. Siren does not convert currencies\.$/;
+
+/** `a`, `a and b`, `a, b and c`. */
+const listed = (words: string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+
+/**
+ * Siren's notes on a sale, with its currency notes for distributors folded
+ * into one, and each distributor named with its id (review round 2, C2-30).
+ * Siren writes one near-identical note per distributor and names it without
+ * its id, so this reads the distributors once when there is such a note. A
+ * name the read doesn't find keeps no id, and a failed read keeps the names.
+ * The note ids stay, so --json still points at each of Siren's notes.
+ */
+export async function withDistributorIds(http: Http, notes: Array<{ id: number; text: string }>): Promise<Array<{ id: number; ids?: number[]; text: string }>> {
+  const skips = notes.map((note) => ({ note, match: CURRENCY_SKIP.exec(note.text) })).filter((one) => one.match !== null);
+  if (skips.length === 0) return notes;
+  const answer = await readOrNothing(http, '/distributors', { number: '100', fields: 'id,name' });
+  const ids = new Map<string, number[]>();
+  for (const row of rows(Array.isArray(answer) ? answer : object(answer)?.items)) {
+    const name = text(row.name);
+    if (name !== '' && /^\d+$/.test(String(row.id))) ids.set(name, [...(ids.get(name) ?? []), Number(row.id)]);
+  }
+  const named = (name: string) => {
+    const found = ids.get(name);
+    return found === undefined || found.length !== 1 ? name : `${name} (distributor ${found[0]})`;
+  };
+  const bySale = new Map<string, Array<{ id: number; name: string }>>();
+  for (const { note, match } of skips) bySale.set(match![1]!, [...(bySale.get(match![1]!) ?? []), { id: note.id, name: match![2]! }]);
+  const folded = [...bySale].map(([sale, list]) => ({
+    id: list[0]!.id,
+    ids: list.map((one) => one.id),
+    text:
+      list.length === 1
+        ? `Sale (${sale}) is in a currency that distributor ${named(list[0]!.name)} doesn't pay in, so Siren left those lines out of its pool. Siren doesn't convert currencies.`
+        : `Sale (${sale}) is in a currency that ${list.length} distributors don't pay in: ${listed(list.map((one) => named(one.name)))}. Siren left those lines out of their pools, since it doesn't convert currencies.`,
+  }));
+  return [...notes.filter((note) => !CURRENCY_SKIP.test(note.text)), ...folded];
+}
+
 const CHAIN = { name: 'sale chains', route: '/notes/chain' };
 
 /** `siren explain <type> <id> [--chain]`. */
@@ -440,19 +506,25 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   // --json reads them too, so its money carries the text the terminal shows (review round 1, C4).
   const definitions = await currenciesFor(io.configDir, `${run.target.baseUrl} ${scope.orgId}`, io.now(), async () => parseJsonBody(await scope.http.request({ method: 'GET', path: '/registries/currencies', retriable: true }))).catch(() => undefined);
   const link = (recordType: string, recordId: unknown, extra: { fulfillmentId?: unknown } = {}) => recordLink(run.target.baseUrl, io.env, scope.orgSlug, recordType, String(recordId), extra);
-  const explained = explain(chain, definitions, link, io.env.TZ);
+  const explained = explain(chain, definitions, link, io.env.TZ, values.json === true || !styleFor(io, 'stdout', values).rich);
   const wantsChain = values.chain === true;
   const steps = explained.steps.filter((one) => wantsChain || !one.chainOnly);
   const url = link(type, id);
   const extras = await extrasFor(scope.http as unknown as Http, chain, explained, definitions);
 
   if (values.json === true) {
-    const sums = (list: Array<{ amount: number; currency: string }>) => list.map((one) => moneyJson(one.amount, one.currency, definitions));
+    // Review round 2, C2-29: each sum names the rewards in it, and obligations lists each one with its collaborator and program ids.
+    const sums = (list: Array<{ amount: number; currency: string }>, state?: RewardState) =>
+      list.map((one) => ({
+        ...moneyJson(one.amount, one.currency, definitions),
+        obligationIds: explained.obligations.filter((o) => o.currency === one.currency && (state === undefined ? o.state !== 'rejected' : o.state === state)).map((o) => o.id),
+      }));
+    const obligations = explained.obligations.map((o) => ({ ...o, ...(o.amount === null || o.currency === null ? {} : { formatted: money(o.amount, o.currency, definitions) }), url: link('obligation', o.id) }));
     const sale = explained.sale === null ? null : { ...explained.sale, formatted: explained.sale.amount === null || explained.sale.currency === null ? null : money(explained.sale.amount, explained.sale.currency, definitions), url: link('transaction', explained.sale.id) };
-    const rewards = Object.fromEntries(Object.entries(explained.rewards).map(([state, list]) => [state, sums(list)]));
+    const rewards = Object.fromEntries(Object.entries(explained.rewards).map(([state, list]) => [state, sums(list, state as RewardState)]));
     run.print(
       JSON.stringify(
-        { record: { type, id: Number(id), url }, sale, state: explained.state, summary: explained.summary, earned: sums(explained.earned), rewards, rules: extras.rules, noted: extras.noted, requests: extras.requests, capped: explained.capped, steps: steps.map(({ chainOnly: _chainOnly, ...rest }) => rest) },
+        { record: { type, id: Number(id), url }, sale, state: explained.state, summary: explained.summary, earned: sums(explained.earned), rewards, obligations, rules: extras.rules, noted: extras.noted, requests: extras.requests, capped: explained.capped, steps: steps.map(({ chainOnly: _chainOnly, ...rest }) => rest) },
         null,
         2,
       ),
