@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { harness } from './cli-fakes';
+import { harness, session } from './cli-fakes';
+import { SANDBOX_BASE_URL } from '../src/http';
 import { APP_KEY, appRecord } from './apps-siren-answers';
 import { reply } from './http-fakes';
 
@@ -73,6 +74,15 @@ describe('review round 1, C24: bare siren fits its next steps to the folder', ()
     expect(await h.run([])).toBe(0);
     expect(h.out()).toContain('siren apps diff');
     expect(h.out()).not.toContain('siren apps init');
+  });
+
+  it('names --live on apply for a live session, so the line runs as printed (C10)', async () => {
+    const h = harness([]);
+    h.signedIn({ [SANDBOX_BASE_URL]: session({ edition: 'production' }) });
+    h.write('siren.app.json', '{}');
+    expect(await h.run([])).toBe(0);
+    expect(h.out()).toContain('siren apps apply --live');
+    expect(h.out()).not.toContain('siren apps diff --live');
   });
 
   it('offers init in a folder without one', async () => {

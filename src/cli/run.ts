@@ -525,16 +525,18 @@ async function statusCard(io: CliIo, target: Target): Promise<HookCard> {
   const kept = token ? null : await store.get(target.baseUrl).catch(() => null);
   // Review round 1, C24: in a folder that already holds siren.app.json, init has nothing to do.
   const hasFile = (await readFile(join(io.cwd, APP_FILE_NAME), 'utf8').catch(() => undefined)) !== undefined;
+  // Review round 1, C10: on a live session apply needs --live, so the line names it and runs as printed.
+  const apply = commandLine({ ...target, live: target.live || kept?.edition === 'production' }, 'apps apply');
   const next: Array<readonly [string, string]> = kept || token
     ? hasFile
       ? [
           ['siren apps diff', `show what ${APP_FILE_NAME} would change on Siren`],
-          ['siren apps apply', 'send the changes'],
+          [apply, 'send the changes'],
           ['siren apps requests --follow', 'watch what Siren sends it'],
         ]
       : [
           ['siren apps init', 'write siren.app.json in this folder'],
-          ['siren apps apply', 'declare the app on Siren and save its key'],
+          [apply, 'declare the app on Siren and save its key'],
           ['siren apps requests --follow', 'watch what Siren sends it'],
         ]
     : [
