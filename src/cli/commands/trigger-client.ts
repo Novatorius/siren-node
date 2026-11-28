@@ -10,6 +10,8 @@ import type { CliIo } from '../io';
 import { clean, styleFor } from '../style';
 import type { NextStep, Style } from '../style';
 import { CliRefusal, CliUsageError, hostName } from '../targets';
+import { liveRefusal } from '../sandboxes';
+import type { DevTool } from '../sandboxes';
 import { idLabelFor, whole } from './requests';
 import type { IdLabel } from './requests';
 
@@ -205,7 +207,9 @@ export async function confirmLiveAsk(run: CommandContext, io: CliIo, client: Tes
     });
   }
   if (LIVE_REFUSED_KINDS.has(kind)) {
-    throw new CliRefusal(`${app} › ${feature} is a payout method, so Siren sends it no sample in ${orgLabel(run)}.`, {
+    // Review round 2, C2-2: the sandbox is named only when it serves sample asks.
+    throw await liveRefusal(run, 'ask', {
+      headline: `${app} › ${feature} is a payout method, so Siren sends it no sample in ${orgLabel(run)}.`,
       why: "An app that doesn't read the request's test flag could pay out on a sample.",
       fix: 'siren login --sandbox',
       fixWords: 'and send it there',
@@ -332,12 +336,15 @@ export function waitSeconds(value: unknown, fallback: number): number {
  * commands that make real activity. It reads only the target's edition,
  * which sends no credential.
  */
-export async function assertSandbox(run: CommandContext, words: string): Promise<void> {
+export async function assertSandbox(run: CommandContext, words: string, tool: DevTool = 'trigger'): Promise<void> {
   if ((await run.targetEdition()) !== 'production') return;
-  throw new CliRefusal(`siren ${words} runs on a sandbox only.`, {
+  // Review round 2, C2-2: the sandbox is named only when it serves the command. A sale that keeps nothing runs on a live Siren today.
+  throw await liveRefusal(run, tool, {
+    headline: `siren ${words} runs on a sandbox only.`,
     why: `${hostName(run.target.baseUrl)} is a live Siren, and test activity there would be real sales.`,
     fix: 'siren login --sandbox',
     fixWords: 'and try it there',
+    ...(tool === 'listen' ? {} : { otherwise: `${run.command('simulate --help')} shows how to run a sale through this organization's setup that keeps nothing.` }),
   });
 }
 

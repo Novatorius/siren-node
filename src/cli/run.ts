@@ -29,6 +29,7 @@ import type { CliIo } from './io';
 import { CliRefusal, CliUsageError, LIVE_BASE_URL, commandLine, hostName, httpDetail, resolveTarget } from './targets';
 import { nearest } from './suggest';
 import { Style, clean, hanging, styleFor, wrapWords } from './style';
+import { DEV_TOOLS_WORDS } from './sandboxes';
 import { ConnectionError, NotFoundError, SirenError } from '../errors';
 import { SANDBOX_BASE_URL } from '../http';
 import type { Target } from './targets';
@@ -983,6 +984,16 @@ function section(style: Style, heading: string, lines: readonly string[]): strin
   return [style.bold(heading.toUpperCase()), ...lines, ''];
 }
 
+/**
+ * The note under a group whose commands need what not every Siren serves yet,
+ * so siren --help doesn't present them as working everywhere (review round
+ * 2, C2-2). The words live in DEV_TOOLS_WORDS.
+ */
+function groupNote(style: Style, group: (typeof GROUPS)[number]): string[] {
+  const note = group === 'Developer tools' ? DEV_TOOLS_WORDS.helpTools : group === 'Sandbox' ? DEV_TOOLS_WORDS.helpSandbox : undefined;
+  return note === undefined ? [] : ['', ...hanging('  ', note, '  ', style.width).split('\n').map((line) => style.dim(line))];
+}
+
 /** The commands of `group` that `commands` holds, one aligned line each. */
 function commandRows(style: Style, commands: readonly Command[]): string[] {
   return columns(
@@ -1025,7 +1036,7 @@ function helpText(style: Style): string {
     ...GROUPS.flatMap((group) =>
       group === 'Records'
         ? section(style, group, recordRows(style))
-        : section(style, group, commandRows(style, COMMANDS.filter((command) => SPECS[command].group === group))),
+        : section(style, group, [...commandRows(style, COMMANDS.filter((command) => SPECS[command].group === group)), ...groupNote(style, group)]),
     ),
     ...section(style, 'Flags', columns([...GLOBAL_FLAGS, ['-v, --version', 'Show the version']], 22, (text) => text, style.width)),
     ...section(

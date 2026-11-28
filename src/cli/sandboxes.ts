@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { CallbackAccessTokenSource } from '../auth/callback-access-token-source';
 import { createHttpTransport } from '../client';
 import { SirenError } from '../errors';
+import { SANDBOX_BASE_URL } from '../http';
 import type { HttpTransport } from '../http';
 import type { CommandContext } from './context';
 import type { StoredSession } from './credentials';
@@ -100,7 +101,7 @@ export class SandboxRecords {
  * `sandbox list`, whose refusal never says it changes data (review round 1,
  * C19). The refusal names the host, as every other refusal does.
  */
-export async function onSandbox(run: CommandContext, words: string, reads = false): Promise<StoredSession> {
+export async function onSandbox(run: CommandContext, words: string, reads = false, tool: DevTool = 'sandbox'): Promise<StoredSession> {
   if (run.target.live) {
     throw new CliRefusal(`siren ${words} runs only on a sandbox Siren, and --live names a live one.`, {
       why: 'Nothing was sent.',
@@ -109,7 +110,9 @@ export async function onSandbox(run: CommandContext, words: string, reads = fals
     });
   }
   if ((await run.targetEdition()) !== 'sandbox') {
-    throw new CliRefusal(`siren ${words} runs only on a sandbox Siren, and ${hostOf(run.target.baseUrl)} is live.`, {
+    // Review round 2, C2-2: the fix names the sandbox only when it serves the command.
+    throw await liveRefusal(run, tool, {
+      headline: `siren ${words} runs only on a sandbox Siren, and ${hostOf(run.target.baseUrl)} is live.`,
       why: reads ? 'Sandbox organizations live on a sandbox Siren, so there is nothing of them here. Nothing was sent.' : 'It changes test data, so it never touches a live organization. Nothing was sent.',
       fix: `siren ${words} --sandbox`,
       fixWords: 'or pass --base-url with a sandbox Siren',
@@ -158,27 +161,93 @@ export function isMissingRoute(error: unknown): boolean {
   return error instanceof SirenError && error.statusCode === 404 && error.code === undefined && /^(?:siren: )?not found\.?$/i.test(error.message.trim());
 }
 
-/** The developer tools a Siren may not have yet, as a refusal names each one. */
-export const DEV_TOOLS = {
-  listen: { what: 'app listening', route: 'POST /listen-sessions' },
-  trigger: { what: 'test activity', route: 'POST /test-activity' },
-  ask: { what: 'sample asks', route: 'POST /apps/{key}/features/{key}/test' },
-  seed: { what: 'sandbox seeding', route: 'POST /sandbox/seed' },
-  sandbox: { what: 'the sandbox tools', route: 'its /sandbox routes' },
-  logs: { what: 'a log feed', route: 'GET /logs' },
+/**
+ * What makes Siren's developer tools available, in one place, so every
+ * refusal and the help say the same thing (review round 2, C2-2, Source
+ * 16956). As of 2026-11-28 no deployed Siren serves them on a sandbox:
+ * sandbox.sirenaffiliates.com runs a Siren from before them, and Siren
+ * itself refuses listen and test activity on a live build. They reach the
+ * public sandbox when they ship in a Siren release and the sandbox is
+ * redeployed (Source 16964). Change these words when that happens.
+ */
+export const DEV_TOOLS_WORDS = {
+  /** What the tools are called. */
+  name: "Siren's developer tools",
+  /** What makes them available, as a sentence. */
+  ships: 'They come in a later Siren release.',
+  /** The note under DEVELOPER TOOLS in siren --help. */
+  helpTools: "listen, trigger, fixtures and logs tail need Siren's developer tools, which come in a later Siren release.",
+  /** The note under SANDBOX in siren --help. */
+  helpSandbox: 'sandbox create, sandbox reset and seed need them too.',
 } as const;
 
 /**
- * The refusal for a Siren that lacks the route behind a developer tool
- * (review round 1, C2): what it lacks, in one line, and that the tool comes
- * with a later Siren release, never a bare "Not found.".
+ * The developer tools a Siren may not have yet: how a refusal names each
+ * one, and a GET that answers 404 only on a Siren that lacks it. A Siren
+ * with the route answers anything else to an unauthenticated GET, such as
+ * 401 or 405 for a POST-only route (Source 16964).
  */
-export function notYetRefusal(run: Pick<CommandContext, 'target'>, tool: keyof typeof DEV_TOOLS): CliRefusal {
-  const { what, route } = DEV_TOOLS[tool];
-  return new CliRefusal(`This Siren doesn't have ${what} yet.`, {
-    why: `${hostOf(run.target.baseUrl)} answered 404 for ${route}, so it is older than this tool. It comes with a later Siren release.`,
-    fixText: 'Update that Siren, or point the tool at one that has it with --base-url.',
+export const DEV_TOOLS = {
+  listen: { command: 'siren listen', probe: '/listen-sessions' },
+  trigger: { command: 'siren trigger', probe: '/test-activity/sales/1' },
+  ask: { command: 'siren trigger ask', probe: '/apps' },
+  seed: { command: 'siren seed', probe: '/sandbox/seed' },
+  sandbox: { command: 'siren sandbox', probe: '/sandbox/orgs' },
+  sandboxCreate: { command: 'siren sandbox create', probe: '/sandbox/orgs' },
+  sandboxReset: { command: 'siren sandbox reset', probe: '/sandbox/reset' },
+  sandboxInbox: { command: 'siren sandbox inbox', probe: '/sandbox/inbox' },
+  sandboxList: { command: 'siren sandbox list', probe: '/sandbox/inbox' },
+  logs: { command: 'siren logs tail', probe: '/logs' },
+} as const;
+
+export type DevTool = keyof typeof DEV_TOOLS;
+
+/**
+ * The refusal for a Siren that lacks the route behind a developer tool
+ * (review round 1, C2, and round 2, C2-2): which tool it lacks, in one
+ * line, and what makes it available, never a bare "Not found.".
+ */
+export function notYetRefusal(run: Pick<CommandContext, 'target'>, tool: DevTool): CliRefusal {
+  return new CliRefusal(`${hostOf(run.target.baseUrl)} doesn't have ${DEV_TOOLS_WORDS.name} yet, which ${DEV_TOOLS[tool].command} needs.`, {
+    why: DEV_TOOLS_WORDS.ships,
+    fixText: 'Point the tool at a Siren that has them with --base-url.',
   });
+}
+
+/**
+ * Whether Siren's sandbox serves `tool`'s route, from one GET that carries
+ * no credential: true when it answers anything but 404, false for 404, and
+ * undefined when it can't be reached in three seconds. A refusal names the
+ * sandbox only when this is true, so no fix line sends a person to a Siren
+ * where the command fails too (review round 2, C2-2).
+ */
+export async function sandboxServes(run: Pick<CommandContext, 'target' | 'io'>, tool: DevTool): Promise<boolean | undefined> {
+  try {
+    const answer = await run.io.httpClient.send({ method: 'GET', url: `${SANDBOX_BASE_URL}${DEV_TOOLS[tool].probe}`, headers: { accept: 'application/json' }, timeout: 3000 });
+    return answer.status !== 404;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The refusal for a live target, by what the sandbox serves (review round 2,
+ * C2-2). `why` says why the command stays off a live Siren. When the sandbox
+ * serves the tool, the fix names it. When it doesn't, the refusal says no
+ * sandbox has the tool yet and what makes it available, and `otherwise`
+ * names what works today, if anything. When the sandbox can't be reached,
+ * it names none.
+ */
+export async function liveRefusal(
+  run: Pick<CommandContext, 'target' | 'io'>,
+  tool: DevTool,
+  words: { headline: string; why: string; fix: string; fixWords: string; otherwise?: string },
+): Promise<CliRefusal> {
+  const serves = await sandboxServes(run, tool);
+  if (serves === true) return new CliRefusal(words.headline, { why: words.why, fix: words.fix, fixWords: words.fixWords });
+  const sandbox = hostOf(SANDBOX_BASE_URL);
+  const none = serves === false ? `No sandbox serves it yet: ${sandbox} doesn't have ${DEV_TOOLS_WORDS.name}. ${DEV_TOOLS_WORDS.ships}` : 'It needs a sandbox Siren.';
+  return new CliRefusal(words.headline, { why: words.why, fixText: words.otherwise === undefined ? none : `${none} ${words.otherwise}` });
 }
 
 /** Runs `call`, and answers a missing route with {@link notYetRefusal} in place of Siren's bare 404. */
