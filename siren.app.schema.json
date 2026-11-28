@@ -40,7 +40,9 @@
             "requests",
             "events",
             "scopes",
-            "kinds"
+            "kinds",
+            "new",
+            "award-waits"
           ]
         }
       },

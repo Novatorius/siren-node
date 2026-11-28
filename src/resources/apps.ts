@@ -159,11 +159,17 @@ export class AppRequestsResource {
 const APP_KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /**
- * The words Siren keeps for its own app routes, `AppService::RESERVED_KEYS`
- * on Siren's int/preview-apps at a22547327: `/apps/requests`, `/apps/events`,
- * `/apps/scopes` and `/apps/kinds`. No app holds one as its key.
+ * The words Siren keeps for its own app routes and screens,
+ * `AppService::RESERVED_KEYS` on Siren's preview/apps at 3d4c5ed4ab:
+ * `/apps/requests`, `/apps/events`, `/apps/scopes`, `/apps/kinds`, the
+ * dashboard's `/apps/new` and `/apps/award-waits`. No app holds one as its
+ * key, so a file that names one is refused before it is sent (Apps screen
+ * review, round 1).
  */
-export const RESERVED_APP_KEYS = ['requests', 'events', 'scopes', 'kinds'] as const;
+export const RESERVED_APP_KEYS = ['requests', 'events', 'scopes', 'kinds', 'new', 'award-waits'] as const;
+
+/** The reserved keys in a sentence, as `requests, events, scopes, kinds, new or award-waits`. */
+export const RESERVED_APP_KEY_WORDS = `${RESERVED_APP_KEYS.slice(0, -1).join(', ')} or ${RESERVED_APP_KEYS[RESERVED_APP_KEYS.length - 1]!}`;
 
 /** The payout kind's old stored value, which Siren refuses since it renamed the kind `payoutMethod`. */
 const OLD_PAYOUT_KIND = 'fulfillmentMethod';
@@ -179,7 +185,7 @@ function appPath(key: unknown, method: string): string {
     const shown = typeof key === 'string' ? JSON.stringify(key) : String(key);
     throw new SirenError(
       `Siren: ${method} needs an app key of lowercase letters and digits joined by single dashes, ` +
-        `at most 64 characters and never ${RESERVED_APP_KEYS.join(', ')}, and got ${shown}.`,
+        `at most 64 characters and never ${RESERVED_APP_KEY_WORDS}, and got ${shown}.`,
     );
   }
   return `/apps/${key}`;
