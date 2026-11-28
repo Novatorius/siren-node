@@ -66,7 +66,8 @@ describe('write help lists the body fields and their values (C20)', () => {
     expect(await h.run(['programs', 'create', '--help'])).toBe(0);
     expect(h.out()).toMatch(/name= +Text\. Required\./);
     // Review round 2, C2-14 (Source 16956): the example sends every field Siren requires, with real values, so it runs as printed.
-    expect(h.out()).toContain("$ siren programs create -d 'name=Referral program' -d status=inactive");
+    // A draft needs only a name, so the example makes one Siren takes as printed.
+    expect(h.out()).toContain("$ siren programs create -d 'name=Referral program' -d status=draft");
   });
 
   it("says a money field takes a whole number in the currency's smallest unit", async () => {

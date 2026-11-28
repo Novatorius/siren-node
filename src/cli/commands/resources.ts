@@ -1200,6 +1200,14 @@ function pastTense(method: HttpMethod): string {
  * said, and the command that helps. Its status and code are the detail
  * --verbose shows.
  */
+/** The fields a PROGRAM_NOT_READY refusal names in `missing`, such as `engagementTypes.referredSiteVisit.collaboratorGroupId`, or undefined. */
+function notReadyFields(data: unknown): string[] | undefined {
+  const missing = typeof data === 'object' && data !== null ? (data as { missing?: unknown }).missing : undefined;
+  if (!Array.isArray(missing)) return undefined;
+  const fields = missing.filter((field): field is string => typeof field === 'string').map((field) => clean(field));
+  return fields.length > 0 ? fields : undefined;
+}
+
 export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'resource' | 'words'>, input: Pick<CommandInput, 'command'> & Partial<Pick<CommandInput, 'args' | 'values'>>, org?: string): CliRefusal {
   const { method, path } = plan.outgoing;
   // The line as typed, -d and all, so a hint that offers it again runs as printed (review round 1, C10).
@@ -1222,6 +1230,16 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
     });
   }
   const status = error.statusCode ?? 0;
+  // A program that can't go active or inactive yet: Siren lists the fields it still needs in `missing`, in its setup order.
+  const missing = error.code === 'PROGRAM_NOT_READY' ? notReadyFields(error.data) : undefined;
+  if (missing !== undefined) {
+    const op = plan.resource === undefined ? undefined : plan.words.slice(plan.resource.name.length + 1);
+    return new CliRefusal(op === 'create' ? 'Siren refused the new program, since it is not ready to run.' : `Siren refused ${method} ${path}, since the program is not ready to run.`, {
+      why: `An active or inactive program needs its setup done. It still needs ${missing.length === 1 ? missing[0]! : `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)!}`}.`,
+      fixText: 'Send those fields too, or send -d status=draft, since a draft needs only a name.',
+      detail: [`HTTP status: ${status}`, `Error code: ${error.code}`],
+    });
+  }
   const said = clean(error.message.replace(/^Siren: /, '')).replace(/\.?$/, '.');
   const fields = error instanceof BadRequestError && error.fieldErrors.length > 0 ? ` ${error.fieldErrors.map((field) => `${clean(field.field)}: ${clean(field.message)}`).join(' ')}` : '';
   const why = `Siren answered ${status}${error.code ? ` ${clean(error.code)}` : ''}: ${said}${fields}`;

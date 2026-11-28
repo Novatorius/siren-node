@@ -106,7 +106,7 @@ describe('write help says what every field takes, and its example runs (C2-14)',
   it('refuses a create that leaves out a required field before sending, in --dry-run too, and names it', async () => {
     const h = signedIn();
     expect(await h.run(['programs', 'create', '-d', 'status=active', '--dry-run'])).toBe(2);
-    expect(h.err()).toContain("siren programs create needs name, since Siren requires it, so nothing was sent. For example: siren programs create -d 'name=Referral program' -d status=inactive");
+    expect(h.err()).toContain("siren programs create needs name, since Siren requires it, so nothing was sent. For example: siren programs create -d 'name=Referral program' -d status=draft");
     expect(h.out()).toBe('');
     const sent = signedIn();
     expect(await sent.run(['transactions', 'create', '-d', 'bindingId=abc'])).toBe(2);
@@ -243,5 +243,35 @@ describe('a terminal shows related records by name alone (C2-3)', () => {
     const shown = h.out().replace(/\u001b\[[\d;]*m/g, '');
     expect(shown).toMatch(/ID +STATUS +REWARD +COLLABORATOR +CREATED \(UTC\)/);
     expect(shown).not.toContain('COLLABORATOR ID');
+  });
+});
+
+/*
+ * Found while checking review round 2 against PR 1254's preview: a create
+ * with status=inactive answered "This program isn't ready to run yet. Finish
+ * its setup" and named nothing, though Siren lists the fields it lacks. The
+ * help offered only active and inactive, which both need the setup, and its
+ * engagementTypes shape was a list, which Siren refuses for a program.
+ */
+describe('a program that is not ready to run', () => {
+  it('names the fields Siren says it still needs, and the draft that needs none', async () => {
+    const h = signedIn([
+      reply(422, { error: { message: "This program isn't ready to run yet. Finish its setup, then try again.", context: { type: 'PROGRAM_NOT_READY', missing: ['units', 'engagementTypes', 'incentiveType'] } } }),
+    ]);
+    expect(await h.run(['programs', 'create', '-d', 'name=CLI fix r2', '-d', 'status=inactive'])).toBe(1);
+    const said = h.err().replace(/\s+/g, ' ');
+    expect(said).toContain('Siren refused the new program, since it is not ready to run.');
+    expect(said).toContain('It still needs units, engagementTypes and incentiveType.');
+    expect(said).toContain('or send -d status=draft, since a draft needs only a name.');
+  });
+
+  it('says a program takes engagementTypes as an object keyed by type, and a distributor as a list', async () => {
+    const programs = signedIn();
+    expect(await programs.run(['programs', 'create', '--help'])).toBe(0);
+    expect(programs.out().replace(/\s+/g, ' ')).toContain('{"referredSiteVisit": {"calculationType": "fixed", "calculationArgs": {"value": 100}}}');
+    expect(programs.out()).toMatch(/status= +One of active, inactive or draft\./);
+    const distributors = signedIn();
+    expect(await distributors.run(['distributors', 'create', '--help'])).toBe(0);
+    expect(distributors.out().replace(/\s+/g, ' ')).toContain('[{"type": "referredSiteVisit", "calculationType": "fixed", "calculationArgs": {"value": 100}}]');
   });
 });
