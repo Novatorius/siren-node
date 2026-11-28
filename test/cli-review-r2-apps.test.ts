@@ -23,13 +23,25 @@ const IN_USE = {
 };
 
 describe('review round 2, C2-4: the views say which record picks a feature', () => {
-  it('apps delete names the program that still picks it, deleted or not, instead of a count', async () => {
-    const h = harness([reply(409, IN_USE), reply(200, pickedBy([{ record: 'program', id: 26 }])), reply(200, { id: 26, name: 'CLI review r2', status: 'deleted' })]);
+  it('apps delete names the program that still picks it, deleted or not, and the line that takes it off', async () => {
+    const picks = { postConversionActions: [{ type: 'app:11' }, { type: 'app:3' }] };
+    const h = harness([reply(409, IN_USE), reply(200, pickedBy([{ record: 'program', id: 26 }])), reply(200, { id: 26, name: 'CLI review r2', status: 'deleted' }), reply(200, picks)]);
     h.signedIn();
     expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
-    expect(h.paths()).toEqual([`DELETE /apps/${APP_KEY}`, `GET /apps/${APP_KEY}`, 'GET /programs/26']);
+    expect(h.paths()).toEqual([`DELETE /apps/${APP_KEY}`, `GET /apps/${APP_KEY}`, 'GET /programs/26', 'GET /programs/26']);
+    expect(new URL(h.http.requests[3]!.url).searchParams.get('fields')).toBe('postConversionActions');
     expect(flat(h.err())).toContain('Records still select its features: app:11 by program 26 · CLI review r2, deleted.');
     expect(h.err()).not.toContain('app:11 (1)');
+    // pkt/cli-lean has the record commands, so the refusal names the line that takes app:11 off and keeps the program's other pick.
+    expect(flat(h.err())).toContain(`To take app:11 off program 26, run siren programs update 26 --data '{"postConversionActions":[{"type":"app:3"}]}'.`);
+  });
+
+  it('names no line when the record cannot be read, so it never guesses at the other picks', async () => {
+    const h = harness([reply(409, IN_USE), reply(200, pickedBy([{ record: 'program', id: 26 }])), reply(200, { id: 26, name: 'CLI review r2' }), reply(404, { error: { message: 'No record found with that ID.' } })]);
+    h.signedIn();
+    expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
+    expect(h.err()).not.toContain('programs update');
+    expect(flat(h.err())).toContain('Records still select its features: app:11 by program 26 · CLI review r2.');
   });
 
   it('still refuses in words when the names cannot be read', async () => {

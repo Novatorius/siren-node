@@ -350,7 +350,8 @@ describe('siren listen', () => {
     expect(bodyOf(h.http.requests[1])).not.toHaveProperty('url');
     expect(h.file('.env.sandbox')).toContain(`SIREN_SIGNING_SECRET=${SECRET}`);
     expect(h.out()).toContain('SIREN_APP_URL is not set');
-    expect(h.out()).toContain('siren listen --forward-to localhost:3000/siren');
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next steps go to standard error.
+    expect(h.err()).toContain('siren listen --forward-to localhost:3000/siren');
     expect(h.printed()).not.toContain(SECRET);
 
     const live = harness([], { edition: 'production' });

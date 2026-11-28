@@ -392,7 +392,9 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
       h.signedIn();
       h.write('siren.app.json', exampleFile);
       expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
-      expect(h.err(), url).toBe(NOTE);
+      // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips follow the note on standard error.
+      expect(h.err().startsWith(NOTE), h.err()).toBe(true);
+      expect(h.err().split("which a Siren running in a container cannot reach").length, url).toBe(2);
       // A new app's plan shows the address's scheme and host since CLI pass 1 (finding 6), and nothing after them.
       expect(h.printed().replaceAll(new URL(url).origin, ''), url).not.toContain(url);
     }
@@ -401,7 +403,7 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
       h.signedIn();
       h.write('siren.app.json', exampleFile);
       expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
-      expect(h.err(), url).toBe('');
+      expect(h.err(), url).not.toContain('cannot reach');
     }
   });
 

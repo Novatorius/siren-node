@@ -125,12 +125,13 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
     const { runCli } = await import('../src/cli/run');
     const io = options.tty === true ? { ...h.io, stdoutTty: true, stderrTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } } : h.io;
     const before = h.out().length;
+    const errBefore = h.err().length;
     expect(await runCli(['apps', 'apply', '--quiet'], io), h.err()).toBe(0);
-    return { h, text: h.out().slice(before) };
+    return { h, text: h.out().slice(before), notes: h.err().slice(errBefore) };
   }
 
   it('shows the plan with + markers and the organization, then a ✓ report with the key, each feature and the next step', async () => {
-    const { h, text } = await firstApply();
+    const { h, text, notes } = await firstApply();
     expect(text).toBe(
       [
         'Plan  acme-payouts → Acme (3), sandbox',
@@ -147,6 +148,11 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
         '  acme-ledger   app:12 · Payout method',
         '  URL from      SIREN_APP_URL',
         '',
+      ].join('\n'),
+    );
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
+    expect(notes).toBe(
+      [
         'Next',
         '  siren apps requests --follow   watch what Siren sends it',
         '',
