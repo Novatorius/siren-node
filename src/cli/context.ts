@@ -270,6 +270,9 @@ export class CommandContext {
       });
     }
     if (session === null) throw await notSignedIn(this.store, this.target, this.command('login'));
+    // Review round 2, C2-33: a write with a session made for a live Siren and no --live refuses before anything
+    // is sent, even the edition check. Were the Siren a sandbox now, the session would not match it either.
+    if (!this.readsOnly && session.edition === 'production' && !this.target.live) assertEditionAllowed(this.target, 'production', this.retry);
     // The organization is settled from the memberships login kept before anything is sent, so a refusal sends nothing.
     const wanted = pick ? await this.wanted() : undefined;
     // A session from before login kept memberships knows only its own organization.

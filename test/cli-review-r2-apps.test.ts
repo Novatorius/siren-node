@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { harness } from './cli-fakes';
+import { harness, session } from './cli-fakes';
 import { APP_KEY, appRecord } from './apps-siren-answers';
 import { reply } from './http-fakes';
 
@@ -135,5 +135,21 @@ describe('review round 2, C2-32: apps delete and the env file', () => {
     expect(await h.run(['apps', 'delete', APP_KEY, '--yes']), h.err()).toBe(0);
     expect(h.file('.env.sandbox')).toBe('SIREN_API_KEY=sk_test_0b0b0b0b\n');
     expect(h.err()).not.toContain('Took');
+  });
+});
+
+/*
+ * Review round 2, C2-33 (Source 16956): apps apply without --live on a live
+ * session read Siren before it refused. It now refuses first.
+ */
+describe('review round 2, C2-33: a live write without --live sends nothing', () => {
+  it('refuses apps apply before any request when the session is for a live Siren', async () => {
+    const live = 'https://uat.example.com/siren/v1';
+    const h = harness([], { env: { SIREN_BASE_URL: live } });
+    h.signedIn({ [live]: session({ baseUrl: live, edition: 'production' }) });
+    h.write('siren.app.json', JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'Acme' } } }));
+    expect(await h.run(['apps', 'apply'])).toBe(1);
+    expect(flat(h.err())).toContain('uat.example.com is a live Siren. A change to a live organization needs --live');
+    expect(h.http.requests).toHaveLength(0);
   });
 });
