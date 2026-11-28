@@ -556,6 +556,9 @@ describe('siren trigger on a Siren without test activity', () => {
     const flat = h.err().replace(/\s+/g, ' ');
     // Review round 2, C2-2: it names the tool the Siren lacks and what makes it available.
     expect(flat).toContain("sandbox.sirenaffiliates.com doesn't have Siren's developer tools yet, which siren trigger needs. They come in a later Siren release.");
+    // Review round 2, C2-2: no Siren has the tools today, so the fix names what works here, and never another Siren.
+    expect(flat).toContain('Until then, a sale on your store makes a conversion, which siren conversions list shows.');
+    expect(flat).not.toContain('--base-url');
     expect(h.out()).not.toContain('recorded');
   });
 

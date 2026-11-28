@@ -8,7 +8,7 @@ import { SANDBOX_BASE_URL } from '../http';
 import type { HttpTransport } from '../http';
 import type { CommandContext } from './context';
 import type { StoredSession } from './credentials';
-import { CliRefusal } from './targets';
+import { CliRefusal, commandLine } from './targets';
 
 /*
  * What `siren sandbox` and `siren seed` share: the check that keeps them on
@@ -208,11 +208,29 @@ export type DevTool = keyof typeof DEV_TOOLS;
  * line, and what makes it available, never a bare "Not found.".
  */
 export function notYetRefusal(run: Pick<CommandContext, 'target'>, tool: DevTool): CliRefusal {
-  return new CliRefusal(`${hostOf(run.target.baseUrl)} doesn't have ${DEV_TOOLS_WORDS.name} yet, which ${DEV_TOOLS[tool].command} needs.`, {
-    why: DEV_TOOLS_WORDS.ships,
-    fixText: 'Point the tool at a Siren that has them with --base-url.',
-  });
+  const headline = `${hostOf(run.target.baseUrl)} doesn't have ${DEV_TOOLS_WORDS.name} yet, which ${DEV_TOOLS[tool].command} needs.`;
+  // No Siren has the tools today, so the fix never sends a person to another Siren. It names what works here instead, where something does.
+  const instead = MEANWHILE[tool];
+  if (instead === undefined) {
+    const fixText =
+      tool === 'trigger'
+        ? `Until then, a sale on your store makes a conversion, which ${commandLine(run.target, 'conversions list', false)} shows.`
+        : `Until then, the record commands work here, such as ${commandLine(run.target, 'programs list', false)}.`;
+    return new CliRefusal(headline, { why: DEV_TOOLS_WORDS.ships, fixText });
+  }
+  return new CliRefusal(headline, { why: DEV_TOOLS_WORDS.ships, fixLead: instead.lead, fix: commandLine(run.target, instead.words, false), fixWords: instead.after });
 }
+
+/**
+ * What works on every Siren in place of a developer tool, for the refusal
+ * when a Siren lacks the tools: a read of the requests Siren sends the app,
+ * which needs an address it can reach, and one signed test delivery.
+ */
+const MEANWHILE: Partial<Record<DevTool, { lead: string; words: string; after: string }>> = {
+  listen: { lead: 'Until then, set SIREN_APP_URL to an https address your app answers at, apply, and run', words: 'apps requests --follow', after: 'to watch what Siren sends it' },
+  logs: { lead: 'Until then, run', words: 'apps requests --follow', after: 'to watch what Siren sends your app' },
+  ask: { lead: 'Until then, run', words: 'apps test', after: "in the app's folder to send it one signed test delivery" },
+};
 
 /**
  * Whether Siren's sandbox serves `tool`'s route, from one GET that carries

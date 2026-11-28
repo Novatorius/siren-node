@@ -123,6 +123,9 @@ describe('siren listen', () => {
     expect(await h.run(['listen', '--app', KEY, '--forward-to', 'http://localhost:3000/siren'])).toBe(1);
     // Review round 2, C2-2: it names the tool the Siren lacks and what makes it available.
     expect(h.err().replace(/\s+/g, ' ')).toContain("sandbox.sirenaffiliates.com doesn't have Siren's developer tools yet, which siren listen needs. They come in a later Siren release.");
+    // Review round 2, C2-2: no Siren has the tools today, so the fix names what works here, and never another Siren.
+    expect(h.err().replace(/\s+/g, ' ')).toContain('Until then, set SIREN_APP_URL to an https address your app answers at, apply, and run siren apps requests --follow to watch what Siren sends it.');
+    expect(h.err()).not.toContain('--base-url');
     expect(h.out()).not.toContain('Listening');
   });
 
