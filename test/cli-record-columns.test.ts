@@ -131,7 +131,8 @@ describe('list headers and paging (C28)', () => {
   it('prints a header row over the condition sets', async () => {
     const h = signedIn([reply(200, [{ id: 1, name: 'New this month', conditions: [{}, {}], lastCheckedAt: AT }])]);
     expect(await h.run(['condition-sets', 'list']), h.err()).toBe(0);
-    expect(h.out().split('\n')[0]).toBe('ID\tNAME\tCONDITIONS\tLAST CHECKED (UTC)');
+    // Through a pipe the times are ISO 8601 with their offset, so the header names no zone (review round 2, C2-11).
+    expect(h.out().split('\n')[0]).toBe('ID\tNAME\tCONDITIONS\tLAST CHECKED');
     expect(h.out()).toContain('2 conditions');
   });
 });
