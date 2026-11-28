@@ -188,6 +188,10 @@ export async function appsPull(input: CommandInput): Promise<number> {
     ...(host !== undefined && urlEnv ? ["Set SIREN_APP_URL to the app's url in .env or your shell before you run apply."] : []),
     ...(host !== undefined && !urlEnv ? [`${unbroken('--url-env')} writes \${SIREN_APP_URL} in place of the url, for a url that differs per machine.`] : []),
   ];
+  // Review round 2, C2-12: a pulled file has no key beside it unless this folder already held one.
+  const envPath = join(dirname(path), run.envFileName());
+  const keyTip = await missingKeyTip(run, key, shortPath(io.cwd, envPath), envPath, app.apiKey !== null && app.apiKey !== undefined);
+  if (keyTip !== undefined) tips.push(keyTip);
   run.report(out, {
     headline: `Wrote ${out.bold(shortPath(io.cwd, path))} from ${out.bold(clean(key))}`,
     rows,
@@ -350,6 +354,10 @@ export async function appsApply(input: CommandInput): Promise<number> {
     else {
       run.print(out.success(`${out.bold(key)} already matches ${shown}. Nothing to send.`));
       offNote(run, out, plan);
+      // Review round 2, C2-12: a fresh checkout matches Siren but holds no key, since the env file stays out of git.
+      const current = plan.current;
+      const tip = current === undefined || current === null ? undefined : await missingKeyTip(run, key, shortPath(io.cwd, envPath), envPath, current.apiKey !== null && current.apiKey !== undefined);
+      if (tip !== undefined) run.aside(out, out.next(tip));
     }
     return 0;
   }
@@ -412,11 +420,9 @@ export async function appsApply(input: CommandInput): Promise<number> {
     const again = unbroken(run.command(input.args[0] === undefined ? 'apps apply' : `apps apply ${shown}`));
     tips.push(`Siren keeps an archived feature while a record selects it, and never calls it. Name it in ${shown} again and run ${again} to bring it back.`);
   }
-  if (!app.created && (await envValue(envPath, 'SIREN_API_KEY')) === undefined) {
-    // An app made in the dashboard may hold no key, and Siren refuses to rotate one it lacks (409 `app_key_missing`).
-    if (app.apiKey === null || app.apiKey === undefined) tips.push(`${key} holds no key, so ${envName} has none. ${unbroken(run.command(`apps add-key ${key}`))} makes one and saves it there.`);
-    // CLI pass 2, finding 2: a running service may hold the key, so never advise rotating it.
-    else tips.push(`${envName} holds no key for ${key}, which is fine when your service has one. ${unbroken(run.command(`apps rotate-key ${key}`))} would save a new one here and revoke the one in use.`);
+  if (!app.created) {
+    const tip = await missingKeyTip(run, key, envName, envPath, app.apiKey !== null && app.apiKey !== undefined);
+    if (tip !== undefined) tips.push(tip);
   }
   // Review round 1, C3: a feature no record picks never fires, so say which, and how to pick each.
   const before = new Map((plan.current?.features ?? []).map((item) => [item.key, item]));
@@ -892,6 +898,26 @@ export async function appsShow(input: CommandInput): Promise<number> {
 }
 
 /** How many of the app's requests need a person, or 0 when Siren sends no count. */
+/**
+ * What to do when the env file beside the app file holds no key for an app
+ * Siren has, as a fresh clone, a teammate, a CI job or a coding agent's
+ * checkout finds it, since the env file stays out of git (review round 2,
+ * C2-12). Undefined when the file holds the key and its signing secret.
+ * `holdsKey` is whether Siren says the app has a key. A running service
+ * may hold that key, so the tip says rotating revokes it (CLI pass 2,
+ * finding 2), and add-key makes a first key only.
+ */
+async function missingKeyTip(run: CommandContext, key: string, envName: string, envPath: string, holdsKey: boolean): Promise<string | undefined> {
+  const hasKey = (await envValue(envPath, 'SIREN_API_KEY')) !== undefined;
+  const hasSecret = (await envValue(envPath, 'SIREN_SIGNING_SECRET')) !== undefined;
+  if (hasKey && hasSecret) return undefined;
+  // An app made in the dashboard may hold no key, and Siren refuses to rotate one it lacks (409 `app_key_missing`).
+  if (!holdsKey) return `${key} holds no key, so ${envName} has none. ${unbroken(run.command(`apps add-key ${key}`))} makes one and saves it there.`;
+  const secret = hasSecret ? '' : ` ${unbroken(run.command(`apps rotate-secret ${key}`))} would save a new signing secret here, and every other copy would then need it.`;
+  if (hasKey) return `${envName} holds no signing secret for ${key}, so a handler run from this folder can't check what Siren sends.${secret}`;
+  return `${envName} holds no key for ${key}, which is fine when your service has one. ${unbroken(run.command(`apps rotate-key ${key}`))} would save a new one here and revoke the one in use.${secret}`;
+}
+
 /** The apps newest first, by when Siren made them, then by id, as the other lists print. */
 function newestFirst(apps: readonly App[]): App[] {
   const made = (app: App) => (typeof app.dateCreated === 'string' ? (isoTime(app.dateCreated) ?? app.dateCreated) : '');

@@ -81,3 +81,33 @@ describe('review round 2, C2-28: a server error reads as sentences and keeps its
     expect(h.err()).toContain('HTTP 502 · sandbox.sirenaffiliates.com');
   });
 });
+
+/*
+ * Review round 2, C2-12 (Source 16956): in a fresh checkout, a teammate's or
+ * a coding agent's, apply said "already matches siren.app.json. Nothing to
+ * send." and pull said "Wrote siren.app.json", while the folder held no key,
+ * since the env file stays out of git. Both now say so, and name the
+ * command that saves one, with what it does to the other copies.
+ */
+describe('review round 2, C2-12: a folder with no key for an app Siren has', () => {
+  it('pull, then apply that matches, each say the folder holds no key and what rotate-key revokes', async () => {
+    const h = harness([reply(200, appRecord()), reply(200, appRecord()), reply(200, appRecord())], { env: { SIREN_APP_URL: 'https://acme.example/siren' } });
+    h.signedIn();
+    expect(await h.run(['apps', 'pull', APP_KEY]), h.err()).toBe(0);
+    const tip = `.env.sandbox holds no key for ${APP_KEY}, which is fine when your service has one. siren apps rotate-key ${APP_KEY} would save a new one here and revoke the one in use.`;
+    expect(flat(h.err())).toContain(tip);
+    expect(flat(h.err())).toContain(`siren apps rotate-secret ${APP_KEY} would save a new signing secret here, and every other copy would then need it.`);
+    const before = h.err().length;
+    expect(await h.run(['apps', 'apply']), h.err()).toBe(0);
+    expect(h.out()).toContain('already matches siren.app.json. Nothing to send.');
+    expect(flat(h.err().slice(before))).toContain(tip);
+  });
+
+  it('says nothing about keys when the env file holds the key and the secret', async () => {
+    const h = harness([reply(200, appRecord())]);
+    h.signedIn();
+    h.write('.env.sandbox', 'SIREN_API_KEY=sk_test_0a0a0a0a0a0a0a0a0a0a0a0a\nSIREN_SIGNING_SECRET=whsec_0a0a0a0a\n');
+    expect(await h.run(['apps', 'pull', APP_KEY]), h.err()).toBe(0);
+    expect(h.err()).not.toContain('holds no');
+  });
+});

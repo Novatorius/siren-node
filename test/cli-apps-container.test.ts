@@ -297,7 +297,9 @@ describe('apps-sdk-container item 6: plans in the output', () => {
     none.signedIn();
     none.write('siren.app.json', exampleFile);
     await none.run(['apps', 'apply', '--yes']);
-    expect(none.err()).not.toContain('add-key');
+    expect(none.err()).not.toContain('names scopes');
+    // Review round 2, C2-12 (Source 16956): an app with no key gets the add-key tip even when the file matches Siren.
+    expect(none.err()).toContain(`${KEY} holds no key, so .env.sandbox has none. siren apps add-key ${KEY} makes one and saves it there.`);
   });
 
   it('add-key makes a key once and writes only it to the env file, and Siren refuses one for an app that holds a key', async () => {
