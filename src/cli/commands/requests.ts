@@ -592,11 +592,8 @@ export async function appsAnswer(input: CommandInput): Promise<number> {
     run.print(out.success(`Siren already had this answer for ${out.bold(short)}. Nothing changed.`));
     return 0;
   }
-  run.print(
-    out
-      .report({ headline: `Answered ${out.bold(short)}`, rows: [['Answer', JSON.stringify(answer)]], tips: [`${out.command(run.command(`apps requests ${short}`))} shows it.`] })
-      .replace(/\n$/, ''),
-  );
+  // Review round 2, C2-17: through a pipe the tip goes to standard error.
+  run.report(out, { headline: `Answered ${out.bold(short)}`, rows: [['Answer', JSON.stringify(answer)]], tips: [`${out.command(run.command(`apps requests ${short}`))} shows it.`] });
   return 0;
 }
 
@@ -616,18 +613,14 @@ export async function appsResend(input: CommandInput): Promise<number> {
   }
   const out = styleFor(input.io, 'stdout', input.values);
   const short = (await idLabelFor(run, id, start))(id);
-  run.print(
-    out
-      .report({
-        headline: `Sent ${out.bold(short)} again`,
-        rows: [
-          ['State', stateCell(out, row)],
-          ['Sends', String(row.sendCount)],
-        ],
-        tips: [`${out.command(run.command(`apps requests ${short}`))} shows each send.`],
-      })
-      .replace(/\n$/, ''),
-  );
+  run.report(out, {
+    headline: `Sent ${out.bold(short)} again`,
+    rows: [
+      ['State', stateCell(out, row)],
+      ['Sends', String(row.sendCount)],
+    ],
+    tips: [`${out.command(run.command(`apps requests ${short}`))} shows each send.`],
+  });
   return 0;
 }
 

@@ -295,7 +295,9 @@ describe('siren apps answer and resend: the success output', () => {
     const h = harness([reply(200, { status: 'accepted' }), found(waiting), reply(200, { status: 'accepted', duplicate: true }), found(waiting)]);
     h.signedIn();
     expect(await h.run(['apps', 'answer', APP_REQUEST_ID, '--body', '{"outcome":"paid"}']), h.err()).toBe(0);
-    expect(h.out()).toBe(['Answered b79943ff', '', '  Answer   {"outcome":"paid"}', '', 'siren apps requests b79943ff shows it.', ''].join('\n'));
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
+    expect(h.out()).toBe(['Answered b79943ff', '', '  Answer   {"outcome":"paid"}', ''].join('\n'));
+    expect(h.err()).toContain('siren apps requests b79943ff shows it.\n');
     const before = h.out().length;
     expect(await h.run(['apps', 'answer', APP_REQUEST_ID, '--body', '{"outcome":"paid"}']), h.err()).toBe(0);
     expect(h.out().slice(before)).toBe('Siren already had this answer for b79943ff. Nothing changed.\n');
@@ -305,7 +307,9 @@ describe('siren apps answer and resend: the success output', () => {
     const h = harness([reply(200, requestRow({ sendCount: 2 })), found(waiting)]);
     h.signedIn();
     expect(await h.run(['apps', 'resend', APP_REQUEST_ID]), h.err()).toBe(0);
-    expect(h.out()).toBe(['Sent b79943ff again', '', '  State   waiting', '  Sends   2', '', 'siren apps requests b79943ff shows each send.', ''].join('\n'));
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
+    expect(h.out()).toBe(['Sent b79943ff again', '', '  State   waiting', '  Sends   2', ''].join('\n'));
+    expect(h.err()).toContain('siren apps requests b79943ff shows each send.\n');
   });
 });
 

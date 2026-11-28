@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { CallbackAccessTokenSource } from '../../auth/callback-access-token-source';
+import { createHttpTransport } from '../../client';
 import { ConflictError, NotFoundError, appErrorCode } from '../../errors';
 import { RESERVED_APP_KEYS } from '../../resources/apps';
 import type { App, AppFeature, AppFeatureDeclaration } from '../../record-types';
@@ -435,7 +437,8 @@ export async function appsApply(input: CommandInput): Promise<number> {
   if (app.created) tips.push(`Your handler reads its key and secret from ${envName}. With Node, start it with --env-file=${envName}.`);
   // A read, which needs no --live.
   const next = app.created ? [{ text: out.command(commandLine(run.target, 'apps requests --follow', false)), aside: 'watch what Siren sends it' }] : [];
-  run.print(out.report({ headline: `${app.created ? 'Made' : 'Updated'} ${out.bold(key)} in ${clean(session.orgName)}`, rows, next, tips }).replace(/\n$/, ''));
+  // Review round 2, C2-17: through a pipe the Next steps and tips go to standard error.
+  run.report(out, { headline: `${app.created ? 'Made' : 'Updated'} ${out.bold(key)} in ${clean(session.orgName)}`, rows, next, tips });
   return 0;
 }
 
@@ -1135,7 +1138,7 @@ async function rotatePart(input: CommandInput, part: 'key' | 'secret' | 'add-key
             rows: [['Key', saved]] as const,
             next: [{ text: out.command(run.command('apps apply')), aside: 'give the key the scopes your app file names' }],
           };
-  run.print(out.report(report).replace(/\n$/, ''));
+  run.report(out, report);
   return 0;
 }
 
@@ -1323,7 +1326,9 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
     const names = await namedPicks(run, picks.map(({ use }) => use));
     const named = picks.map(({ use, ref }) => ({ use: names.get(`${use.record} ${String(use.id)}`) ?? use, ref }));
     why.splice(0, 1, `Records still select its features: ${named.map(({ use, ref }) => `${ref} by ${clean(pickingWords(use))}`).join(', ')}.`);
-    const unpicks = named.map(({ use, ref }) => unpickLine(use, ref, (words) => run.command(words))).filter((line): line is string => line !== undefined);
+    const http = createHttpTransport({ accessToken: new CallbackAccessTokenSource(() => run.accessToken(), () => run.refresh()), httpClient: run.io.httpClient, baseUrl: run.target.baseUrl });
+    const read = (path: string, query: Record<string, string>) => http.requestData<unknown>({ method: 'GET', path, query, retriable: true });
+    const unpicks = (await Promise.all(named.map(({ use, ref }) => unpickLine(use, ref, (words) => run.command(words), read)))).filter((line): line is string => line !== undefined);
     if (unpicks.length > 0) why.push(...unpicks);
   }
   const change = 'change each record that selects those features to another choice, then run';

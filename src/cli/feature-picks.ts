@@ -78,13 +78,20 @@ export function pickingWords(use: PickingRecord): string {
  * no record commands, so it answers undefined. pkt/cli-lean, which adds
  * `siren programs update` and the other record commands, fills this in.
  * `command` turns words into a command line with the flags that reach the
- * same Siren.
+ * same Siren, and `read` reads a record's fields from it, so the line can
+ * keep the record's other picks.
  */
-export function unpickLine(use: PickingRecord, ref: string, command: (words: string) => string): string | undefined {
+export async function unpickLine(
+  use: PickingRecord,
+  ref: string,
+  command: (words: string) => string,
+  read?: (path: string, query: Record<string, string>) => Promise<unknown>,
+): Promise<string | undefined> {
   void use;
   void ref;
   void command;
-  return undefined;
+  void read;
+  return Promise.resolve(undefined);
 }
 
 /** The records that pick `item`, from `usedBy` as `GET /apps/{key}` answers it. */
