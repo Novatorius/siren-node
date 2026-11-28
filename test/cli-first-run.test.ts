@@ -103,7 +103,8 @@ describe('cli pass 1, finding 3: bare siren, the apps group, help and typos', ()
 
     const elsewhere = harness([], { env: { SIREN_BASE_URL: 'https://uat.example/siren/v1' } });
     expect(await elsewhere.run([])).toBe(0);
-    expect(elsewhere.out()).toContain('Not logged in. Run siren login to log in.\n  Siren: uat.example\n');
+    // Review round 2, C2-9 (Source 16956): away from the default sandbox the login line names the address, so it runs as printed anywhere.
+    expect(elsewhere.out()).toContain('Not logged in. Run siren login --base-url https://uat.example/siren/v1 to log in.\n  Siren: uat.example\n');
 
     const signed = harness([]);
     signed.signedIn({ [SANDBOX_BASE_URL]: session({ baseUrl: SANDBOX_BASE_URL, orgSlug: 'acme' }) });

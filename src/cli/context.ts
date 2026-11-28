@@ -561,8 +561,14 @@ export class CommandContext {
  * Siren a session is kept for, when there is one, so a person who signed in
  * elsewhere learns where.
  */
-export async function notSignedIn(store: CredentialStore, target: Target, login: string): Promise<CliRefusal> {
+export async function notSignedIn(store: CredentialStore, target: Target, typed: string): Promise<CliRefusal> {
   const detail = [`Siren: ${shortAddress(target.baseUrl)}`];
+  // Review round 2, C2-9: the login line names this Siren's address whenever it isn't the sandbox the bare command
+  // reaches, so following it never sends one Siren's password to another.
+  const login = target.addressFlag === '' && target.baseUrl !== SANDBOX_BASE_URL ? `siren login --base-url ${target.baseUrl}` : typed;
+  if (target.signedOut === true) {
+    return new CliRefusal('Not logged in.', { why: `You logged out of ${hostName(target.baseUrl)}, the Siren you last used.`, fix: login, fixWords: 'to log in there again', detail });
+  }
   const sessions = Object.entries(await store.all().catch(() => ({}) as Record<string, StoredSession>));
   const [base, other] = sessions.find(([key]) => key !== target.baseUrl) ?? [];
   const none = `The tool keeps no session for ${hostName(target.baseUrl)}.`;

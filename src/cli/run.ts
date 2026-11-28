@@ -527,6 +527,7 @@ async function statusCard(io: CliIo, target: Target): Promise<HookCard> {
   const hasFile = (await readFile(join(io.cwd, APP_FILE_NAME), 'utf8').catch(() => undefined)) !== undefined;
   // Review round 1, C10: on a live session apply needs --live, so the line names it and runs as printed.
   const apply = commandLine({ ...target, live: target.live || kept?.edition === 'production' }, 'apps apply');
+  const loginLine = target.addressFlag === '' && target.baseUrl !== SANDBOX_BASE_URL ? `siren login --base-url ${target.baseUrl}` : commandLine(target, 'login');
   const next: Array<readonly [string, string]> = kept || token
     ? hasFile
       ? [
@@ -540,7 +541,8 @@ async function statusCard(io: CliIo, target: Target): Promise<HookCard> {
           ['siren apps requests --follow', 'watch what Siren sends it'],
         ]
     : [
-        ['siren login', 'log in, or siren signup to make an organization'],
+        // Review round 2, C2-9: the login line names a Siren other than the sandbox, so it never sends a password elsewhere.
+        [loginLine, 'log in, or siren signup to make an organization'],
         ['siren apps init', 'write siren.app.json in this folder'],
         ['siren apps apply', 'declare the app on Siren and save its key'],
       ];
@@ -552,7 +554,7 @@ async function statusCard(io: CliIo, target: Target): Promise<HookCard> {
     ? ['SIREN_TOKEN is set, so commands act with it.', ...(isDefault ? [] : [`Siren: ${host}`])]
     : kept
       ? [style.success(`Logged in as ${style.bold(clean(kept.email))}.`), `Siren: ${host}, ${kept.edition === 'production' ? style.amber('live') : 'a sandbox'}.`]
-      : [style.warning('Not logged in. Run siren login to log in.'), ...(isDefault ? [] : [`Siren: ${host}`])];
+      : [style.warning(target.signedOut === true ? `Not logged in. You logged out of ${host}. Run ${loginLine} to log in there again.` : `Not logged in. Run ${loginLine} to log in.`), ...(isDefault ? [] : [`Siren: ${host}`])];
   return { version: CLI_VERSION, where, next, footer: 'siren --help lists every command.' };
 }
 
@@ -775,11 +777,15 @@ function targetFlags(values: Record<string, unknown>) {
 }
 
 /** The Siren the last sign-in was for, and whether it is live, or undefined. A file the tool would refuse names none here, and the command refuses it later. */
-async function remembered(io: CliIo): Promise<{ baseUrl: string; live: boolean } | undefined> {
+async function remembered(io: CliIo): Promise<{ baseUrl: string; live: boolean; signedOut?: boolean } | undefined> {
   // A personal access token goes only to the Siren the command line or SIREN_BASE_URL names.
   if (io.env.SIREN_TOKEN !== undefined && io.env.SIREN_TOKEN !== '') return undefined;
-  const current = await new CredentialStore(io.configDir).current().catch(() => null);
-  return current === null ? undefined : { baseUrl: current.baseUrl, live: current.session.edition === 'production' };
+  const store = new CredentialStore(io.configDir);
+  const current = await store.current().catch(() => null);
+  if (current !== null) return { baseUrl: current.baseUrl, live: current.session.edition === 'production' };
+  // Review round 2, C2-9: after a logout, the Siren the person used, so a bare siren login never sends its password to the sandbox.
+  const last = await store.lastUsed().catch(() => null);
+  return last === null ? undefined : { baseUrl: last.baseUrl, live: last.edition === 'production', signedOut: true };
 }
 
 /** The flags that keep the hook still. */

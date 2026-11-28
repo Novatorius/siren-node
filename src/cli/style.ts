@@ -231,17 +231,17 @@ export class Style {
 
   /** "✓ Applied acme-payouts.", wrapped to the terminal's width. */
   success(line: string): string {
-    return this.rich ? this.wrap(`${this.green('✓')} `, line) : line;
+    return this.rich ? this.wrap(`${this.green('✓')} `, line) : line.replace(/\u00a0/g, ' ');
   }
 
   /** "✗ Not logged in.", the words in bold, wrapped to the terminal's width. */
   failure(line: string): string {
-    return this.rich ? `${RED}${BOLD}${this.wrap('✗ ', line)}${RESET}` : line;
+    return this.rich ? `${RED}${BOLD}${this.wrap('✗ ', line)}${RESET}` : line.replace(/\u00a0/g, ' ');
   }
 
   /** "! The key is not saved.", wrapped to the terminal's width. */
   warning(line: string): string {
-    return this.rich ? this.wrap(`${this.amber('!')} `, line) : line;
+    return this.rich ? this.wrap(`${this.amber('!')} `, line) : line.replace(/\u00a0/g, ' ');
   }
 
   /** "› siren apps apply", wrapped to the terminal's width at word boundaries. */

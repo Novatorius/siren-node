@@ -6,7 +6,8 @@ import { contextOf, jwtClaim, notSignedIn, planRefusal, tokenFrom, tokenRefusal 
 import type { CommandContext, CommandInput } from '../context';
 import type { CliIo } from '../io';
 import { findOrg, orgList } from '../org';
-import { clean, styleFor } from '../style';
+import { SANDBOX_BASE_URL } from '../../http';
+import { clean, styleFor, unbroken } from '../style';
 import { loginView, passwordView } from '../login-view';
 import type { LoginEnd } from '../login-view';
 import type { Style } from '../style';
@@ -181,6 +182,11 @@ async function loginHeld(input: CommandInput): Promise<number> {
   const edition = await run.targetEdition();
   const note = run.editionNote();
   if (note !== undefined) run.warn(styleFor(io, 'stderr', {}).warning(note));
+  // Review round 2, C2-9: after a logout, bare login goes back to the Siren the person used, never to the public
+  // sandbox, and says so before it asks for anything.
+  if (run.target.signedOut === true && run.target.baseUrl !== SANDBOX_BASE_URL) {
+    run.warn(styleFor(io, 'stderr', {}).warning(`Logging in to ${hostName(run.target.baseUrl)}, the Siren you last used. ${unbroken('siren login --sandbox')} logs in to the sandbox instead.`));
+  }
 
   const style = styleFor(io, 'stdout', {});
   const host = new URL(run.target.baseUrl).host;

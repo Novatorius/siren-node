@@ -27,6 +27,8 @@ export interface Target {
    * `SIREN_BASE_URL` or the default, which the next command reads the same way.
    */
   addressFlag: string;
+  /** True when the address is the Siren the person last logged out of, which no flag or variable named (CLI review round 2, C2-9). */
+  signedOut?: boolean;
 }
 
 /**
@@ -54,7 +56,7 @@ export interface Target {
  * `--base-url`, and for an address the rules refuse, `SIREN_BASE_URL`
  * included, before anything is sent. No message quotes the address.
  */
-export function resolveTarget(flags: TargetFlags, env: Readonly<Record<string, string | undefined>>, remembered?: { baseUrl: string; live: boolean }): Target {
+export function resolveTarget(flags: TargetFlags, env: Readonly<Record<string, string | undefined>>, remembered?: { baseUrl: string; live: boolean; signedOut?: boolean }): Target {
   if (flags.sandbox && flags.live) throw new CliUsageError('--sandbox and --live name two different Sirens. Pass one of them.');
   if (flags.sandbox && flags.baseUrl !== undefined) throw new CliUsageError('--sandbox and --base-url name two Sirens. Pass one of them.');
 
@@ -72,7 +74,7 @@ export function resolveTarget(flags: TargetFlags, env: Readonly<Record<string, s
     source = 'SIREN_BASE_URL';
   } else if (remembered !== undefined && (remembered.live || !flags.live)) {
     chosen = remembered.baseUrl;
-    source = 'The Siren you signed in to';
+    source = remembered.signedOut === true ? 'The Siren you last logged out of' : 'The Siren you signed in to';
   } else {
     chosen = flags.live ? LIVE_BASE_URL : SANDBOX_BASE_URL;
     source = flags.live ? '--live' : 'the default';
@@ -80,7 +82,8 @@ export function resolveTarget(flags: TargetFlags, env: Readonly<Record<string, s
 
   const baseUrl = checkedAddress(chosen, source);
   const addressFlag = flags.baseUrl !== undefined ? ` --base-url ${baseUrl}` : flags.sandbox ? ' --sandbox' : '';
-  return { baseUrl, live: flags.live === true, addressFlag };
+  const signedOut = remembered?.signedOut === true && chosen === remembered.baseUrl && source.startsWith('The Siren you last');
+  return { baseUrl, live: flags.live === true, addressFlag, ...(signedOut ? { signedOut: true } : {}) };
 }
 
 /**

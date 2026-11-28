@@ -247,7 +247,8 @@ describe('style: what runCli prints', () => {
   it('adds the detail with --verbose or SIREN_DEBUG=1, and the Siren beside a not-logged-in line when it is not the default', async () => {
     const h = harness([], { env: { SIREN_BASE_URL: 'https://uat.example/siren/v1' } });
     expect(await h.run(['whoami'])).toBe(1);
-    expect(h.err()).toBe('siren: Not logged in. The tool keeps no session for uat.example. Run siren login to log in.\n');
+    // Review round 2, C2-9 (Source 16956): the login line names the address whenever it isn't the default sandbox.
+    expect(h.err()).toBe('siren: Not logged in. The tool keeps no session for uat.example. Run siren login --base-url https://uat.example/siren/v1 to log in.\n');
     const verbose = harness([]);
     expect(await verbose.run(['whoami', '--verbose'])).toBe(1);
     expect(verbose.err()).toContain('Siren: sandbox.sirenaffiliates.com');
