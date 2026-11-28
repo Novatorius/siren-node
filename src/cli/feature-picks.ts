@@ -69,7 +69,8 @@ export interface PickingRecord {
 export function pickingWords(use: PickingRecord): string {
   const named = use.name === undefined || use.name === '' ? '' : ` · ${use.name}`;
   const status = use.status === 'deleted' ? ', deleted' : '';
-  return `${use.record} ${String(use.id)}${named}${status}`;
+  const record = use.record.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`).replace(/_/g, ' ');
+  return `${record} ${String(use.id)}${named}${status}`;
 }
 
 /**

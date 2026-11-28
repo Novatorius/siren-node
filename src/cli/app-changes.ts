@@ -29,6 +29,17 @@ export interface AppChanges {
   isNew: boolean;
   lines: string[];
   dropped: DroppedFeature[];
+  /**
+   * A line for each feature made in the dashboard that the file leaves out.
+   * Siren keeps such a feature on apply, so it is no change and the file
+   * still matches (Apps screen review, round 2, A2-3).
+   */
+  kept: string[];
+}
+
+/** True for a feature an admin made in the dashboard, which no file has named yet. One Siren made before it kept an origin is the file's. */
+export function madeInDashboard(item: AppFeature): boolean {
+  return item.origin === 'dashboard';
 }
 
 /** A feature in a line: its key, then its kind's readable name beside the kind, as `acme-ledger, Payout method (payoutMethod)`. */
@@ -167,7 +178,7 @@ export function appChanges(have: App | undefined, want: DeclareAppParams): AppCh
     const parts = ['a key', ...(want.url != null ? ['an address'] : []), ...(features.length > 0 ? [`${features.length} ${features.length === 1 ? 'feature' : 'features'}`] : [])];
     const lines = [`makes the app with ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`}`];
     for (const feature of features) lines.push(`adds feature ${featureName(feature.kind, feature.key)}, named ${feature.name.trim()}${allowing(feature)}`);
-    return { isNew: true, lines, dropped: [] };
+    return { isNew: true, lines, dropped: [], kept: [] };
   }
 
   const lines: string[] = [];
@@ -211,25 +222,104 @@ export function appChanges(have: App | undefined, want: DeclareAppParams): AppCh
     const differences = featureDifferences(held, feature);
     if (held.status === 'archived') {
       lines.push(`brings back the archived feature ${name}${differences.length > 0 ? `, with a new ${differences.join(', ')}` : ''}`);
+    } else if (madeInDashboard(held)) {
+      // Siren hands the feature to the file once the file names it, so this is a change even when nothing else differs.
+      lines.push(`adopts feature ${name}, made in the dashboard${differences.length > 0 ? `, with a new ${differences.join(', ')}` : ''}`);
     } else if (differences.length > 0) {
       lines.push(`changes feature ${name}: ${differences.join(', ')}`);
     }
   }
+  const kept: string[] = [];
   for (const item of have.features) {
-    if (item.status === 'archived' || named.has(`${item.kind} ${item.key}`)) continue;
+    if (named.has(`${item.kind} ${item.key}`)) continue;
+    if (madeInDashboard(item)) {
+      kept.push(`keeps feature ${featureName(item.kind, item.key)}: made in the dashboard. siren apps pull adds it to the file.`);
+      continue;
+    }
+    if (item.status === 'archived') continue;
     dropped.push({ item });
   }
-  return { isNew: false, lines, dropped };
+  return { isNew: false, lines, dropped, kept };
+}
+
+/** One record that selects a dropped feature, named, with its page in the app when the tool knows the organization. */
+export interface DroppedRecord {
+  record: string;
+  id: number | string;
+  name?: string;
+  trashed?: boolean;
+  url?: string;
+}
+
+/**
+ * What archiving a feature costs the records that select it, in the
+ * dashboard's words, which lead into the list of those records (Siren's
+ * frontend/src/platform/saas/apps/apps.ts, `archiveWords`, review round 2,
+ * A2-1). Siren never calls an archived feature, so each kind says what its
+ * records get instead.
+ */
+export function archiveWords(kind: string, appName: string): string {
+  switch (kind) {
+    case FeatureKind.IncentiveType:
+      return `Siren stops asking ${appName}. These programs earn no reward from it until you pick another way to pay on each:`;
+    case FeatureKind.PostConversionAction:
+      return `Siren stops telling ${appName} about approved conversions in these programs:`;
+    case FeatureKind.PostAllocationAction:
+      return `Siren stops telling ${appName} about these distributors' allocations:`;
+    case FeatureKind.PayoutMethod:
+      return `Siren stops paying through ${appName}. Payouts these autofulfillers would send stay unpaid until you pick another way to pay:`;
+    case FeatureKind.ProgramGroupSorter:
+      return `Siren stops asking ${appName}. Sales in these groups wait in Needs attention, and their programs pay nothing, until you pick another structure on each:`;
+    default:
+      return `Siren stops asking ${appName}. Work on these that needs its answer waits in Needs attention until you pick something else on each:`;
+  }
+}
+
+/** The record kinds `usedBy` names, as the words a person reads. */
+const RECORD_WORDS: Readonly<Record<string, string>> = {
+  program: 'program',
+  distributor: 'distributor',
+  programGroup: 'program group',
+  collaboratorGroup: 'collaborator group',
+  autofulfiller: 'autofulfiller',
+  distribution: 'distribution',
+};
+
+/** A record in a plan line, as `program 26 · Spring partners, in the trash`, then its page. */
+export function droppedRecordWords(use: DroppedRecord): string {
+  const named = use.name === undefined || use.name === '' ? '' : ` · ${use.name}`;
+  const trashed = use.trashed === true ? ', in the trash' : '';
+  return `${RECORD_WORDS[use.record] ?? use.record} ${String(use.id)}${named}${trashed}${use.url === undefined ? '' : ` ${use.url}`}`;
+}
+
+/** The records that select `item`, from `usedBy` as `GET /apps/{key}` answers it, with the names Siren gave them. */
+export function droppedRecords(item: AppFeature): DroppedRecord[] {
+  if (!Array.isArray(item.usedBy)) return [];
+  return (item.usedBy as Array<Record<string, unknown>>)
+    .filter((use) => typeof use.record === 'string' && (typeof use.id === 'number' || typeof use.id === 'string'))
+    .map((use) => ({
+      record: use.record as string,
+      id: use.id as number | string,
+      ...(typeof use.name === 'string' && use.name !== '' ? { name: use.name } : typeof use.distributorName === 'string' && use.distributorName !== '' ? { name: use.distributorName } : {}),
+      ...(use.trashed === true ? { trashed: true } : {}),
+    }));
 }
 
 /**
  * The line for a feature the file leaves out, once apply has read how many
  * records select it: Siren archives it while any does and deletes it
- * otherwise. `uses` is undefined when that read failed.
+ * otherwise. `uses` is undefined when that read failed. When records select
+ * it, the line says what archiving costs them and `records` names each one,
+ * with its page, so a person sees before the question who stops being paid
+ * or told (Apps screen review, round 2, item 2). Records past the ones
+ * `usedBy` lists are counted.
  */
-export function droppedLine(item: AppFeature, uses: number | undefined): string {
+export function droppedLine(item: AppFeature, uses: number | undefined, appName = 'the app', records: DroppedRecord[] = []): { line: string; records: DroppedRecord[]; more: number } {
   const name = featureName(item.kind, item.key);
-  if (uses === undefined) return `removes feature ${name}: Siren archives it if a record selects it, and deletes it otherwise`;
-  if (uses === 0) return `removes feature ${name}: nothing selects it, so Siren deletes it`;
-  return `removes feature ${name}: ${uses === 1 ? '1 record selects' : `${uses} records select`} it, so Siren archives it and never calls it`;
+  if (uses === undefined) return { line: `removes feature ${name}: Siren archives it if a record selects it, and deletes it otherwise`, records: [], more: 0 };
+  if (uses === 0) return { line: `removes feature ${name}: nothing selects it, so Siren deletes it`, records: [], more: 0 };
+  const selects = uses === 1 ? '1 record selects' : `${uses} records select`;
+  // With no records to list, as from a Siren that names none, the line says only what Siren does.
+  if (records.length === 0) return { line: `removes feature ${name}: ${selects} it, so Siren archives it and never calls it`, records, more: 0 };
+  return { line: `removes feature ${name}: ${selects} it, so Siren archives it. ${archiveWords(item.kind, appName)}`, records, more: Math.max(0, uses - records.length) };
 }

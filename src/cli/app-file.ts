@@ -3,6 +3,7 @@ import { FeatureKind } from '../taxonomy';
 import { kindLabel, kindName } from './app-kinds';
 import { suggestions } from './suggest';
 import { CLI_VERSION } from './version';
+import { RESERVED_APP_KEYS as SDK_RESERVED_APP_KEYS, RESERVED_APP_KEY_WORDS } from '../resources/apps';
 
 /*
  * The app file, `siren.app.json`: a Siren recipe that holds one `apps`
@@ -118,6 +119,12 @@ export interface AppFileProblem {
   line: number;
   column: number;
   message: string;
+  /**
+   * The variables whose values the problem is about, for a url filled from
+   * `${NAME}`, so a command says to fix the variable where it is set and not
+   * the file (Apps screen review, round 2, item 5).
+   */
+  variables?: string[];
 }
 
 /**
@@ -206,7 +213,7 @@ export function appFileTemplate(key: string, name: string, org?: string): string
         name,
         url: '${SIREN_APP_URL}',
         features: {
-          notify: { kind: 'postConversionAction', name: 'Tell my service about each approved conversion' },
+          notify: { kind: 'postConversionAction', name: 'Approved conversions' },
         },
       },
     },
@@ -295,8 +302,8 @@ export const KINDS: readonly string[] = [...new Set<string>(Object.values(Featur
 /** The payout kind's old word, which Siren refuses since it took the documentation's. */
 const OLD_PAYOUT_KIND = 'fulfillmentMethod';
 
-/** The app keys Siren keeps for its own routes (`AppService::RESERVED_KEYS`). */
-export const RESERVED_APP_KEYS = ['requests', 'events', 'scopes', 'kinds'];
+/** The app keys Siren keeps for its own routes and screens (`AppService::RESERVED_KEYS`), one list with the SDK's. */
+export const RESERVED_APP_KEYS: readonly string[] = SDK_RESERVED_APP_KEYS;
 
 /** An app or feature key, as Siren's `AppService::KEY_PATTERN` reads it, at most 64 characters. */
 export const KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -561,6 +568,8 @@ class AppFileCheck {
   readonly filled = new Set<string>();
   /** Paths whose placeholder could not be filled, so their own checks would only repeat the problem. */
   private readonly unfilled = new Set<string>();
+  /** The variables each filled url came from, by path. */
+  private readonly urlVariables = new Map<string, string[]>();
 
   constructor(
     private readonly places: ReadonlyMap<string, Place>,
@@ -618,7 +627,7 @@ class AppFileCheck {
       this.problem(
         path,
         this.where(path),
-        `${path}: an app key is lowercase letters and digits joined by single dashes, at most 64 characters, and never requests, events, scopes or kinds.`,
+        `${path}: an app key is lowercase letters and digits joined by single dashes, at most 64 characters, and never ${RESERVED_APP_KEY_WORDS}.`,
       );
     }
     if (!isObject(app)) {
@@ -640,11 +649,15 @@ class AppFileCheck {
     }
     const urlPath = `${path}.url`;
     if (app.url !== undefined && !this.unfilled.has(urlPath) && (typeof app.url !== 'string' || !isAppUrl(app.url))) {
-      this.problem(
-        urlPath,
-        this.where(urlPath),
-        `${urlPath} must be an https address, or http to localhost, 127.0.0.1 or host.docker.internal for a local Cloud.`,
-      );
+      const variables = [...new Set(this.urlVariables.get(urlPath) ?? [])];
+      const rule = 'an https address, or http to localhost, 127.0.0.1 or host.docker.internal for a local Cloud';
+      if (variables.length === 0) {
+        this.problem(urlPath, this.where(urlPath), `${urlPath} must be ${rule}.`);
+      } else {
+        // The value came from the environment, so the words name the variable, never its value.
+        const named = variables.length === 1 ? variables[0]! : `${variables.slice(0, -1).join(', ')} and ${variables.at(-1)!}`;
+        this.problem(urlPath, this.where(urlPath), `${urlPath} is filled from ${named}, and the address must be ${rule}.`, variables);
+      }
     }
     for (const list of ['scopes', 'events']) {
       if (app[list] !== undefined && !isTextList(app[list])) {
@@ -671,6 +684,24 @@ class AppFileCheck {
       );
     }
     for (const [featureKey, feature] of Object.entries(features)) this.checkItem(`${path}.features.${featureKey}`, featureKey, feature);
+    // Siren refuses two features of one app with the same name, case and surrounding spaces aside, since the pickers
+    // list features by name (Apps screen review, round 1, A7). Checked here so the words come before the upload.
+    const seen = new Map<string, string>();
+    for (const [featureKey, feature] of Object.entries(features)) {
+      if (!isObject(feature) || typeof feature.name !== 'string' || feature.name.trim() === '') continue;
+      const folded = feature.name.trim().toLowerCase();
+      const first = seen.get(folded);
+      if (first === undefined) {
+        seen.set(folded, featureKey);
+        continue;
+      }
+      const at = `${path}.features.${featureKey}.name`;
+      this.problem(
+        at,
+        this.where(at),
+        `${at}: the feature ${first} is already named "${feature.name.trim()}". Give this feature a name of its own, so the pickers can tell them apart.`,
+      );
+    }
   }
 
   /** The problem contacts: a list of at most {@link MAX_CONTACTS} email addresses, counted once each. */
@@ -855,6 +886,7 @@ class AppFileCheck {
         return '';
       }
       this.filled.add(name);
+      this.urlVariables.set(path, [...(this.urlVariables.get(path) ?? []), name]);
       return set;
     });
     if (!complete) this.unfilled.add(path);
@@ -873,7 +905,7 @@ class AppFileCheck {
     }
   }
 
-  private problem(path: string, where: Place, message: string): void {
-    this.problems.push({ path, line: where.line, column: where.column, message });
+  private problem(path: string, where: Place, message: string, variables?: string[]): void {
+    this.problems.push({ path, line: where.line, column: where.column, message, ...(variables === undefined ? {} : { variables }) });
   }
 }
