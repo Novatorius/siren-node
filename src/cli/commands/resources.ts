@@ -17,7 +17,7 @@ import { cell, recordRows, table } from './resource-output';
 import { recordView } from '../record-view';
 import { nearest } from '../suggest';
 import { READ_STATUSES, WRITE_NOTES, WRITE_VALUES } from '../record-values';
-import { FORMATTED_SUFFIX, currenciesFor, holdsMoney, withMoney, withMoneyText } from '../money';
+import { FORMATTED_SUFFIX, currenciesFor, holdsMoney, isAmountField, withMoney, withMoneyText } from '../money';
 
 /*
  * `siren <resource> <op>`, generated from Siren's openapi.json into
@@ -368,9 +368,11 @@ function typeWords(type: string | undefined): string | undefined {
 function fieldRows(resource: ResourceCommand, route: ResourceRoute): Array<readonly [string, string]> {
   return (route.fields ?? []).map((field) => {
     const values = fieldValues(resource, route, field);
-    const parts = [values !== undefined ? `One of ${orList(values)}` : typeWords(route.types?.[field]), route.required?.includes(field) ? 'required' : undefined, WRITE_NOTES[resource.name]?.[field]];
+    // Money is a whole number in the currency's smallest unit, in every flag and field (Alex, 2026-11-27).
+    const money = isAmountField(field, route.fields ?? []) ? "a whole number in the currency's smallest unit: 5000 is $50.00" : undefined;
+    const parts = [values !== undefined ? `One of ${orList(values)}` : (money ?? typeWords(route.types?.[field])), route.required?.includes(field) ? 'required' : undefined, WRITE_NOTES[resource.name]?.[field]];
     const said = parts.filter((part): part is string => part !== undefined && part !== '');
-    const text = said.length === 0 ? 'Any value Siren takes' : said.map((part, at) => (at === 0 ? `${part[0]!.toUpperCase()}${part.slice(1)}` : part)).join('. ');
+    const text = said.length === 0 ? 'Any value Siren takes' : said.map((part) => `${part[0]!.toUpperCase()}${part.slice(1)}`).join('. ');
     return [field.includes('.') ? field.replace(/\.(.+)$/, '[$1]') : field, `${text}.`.replace(/\.\.$/, '.')] as const;
   });
 }

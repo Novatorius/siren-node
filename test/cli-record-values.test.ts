@@ -64,8 +64,14 @@ describe('write help lists the body fields and their values (C20)', () => {
   it('marks a required field and gives create an example of its type', async () => {
     const h = signedIn();
     expect(await h.run(['programs', 'create', '--help'])).toBe(0);
-    expect(h.out()).toMatch(/name= +Text\. required\./);
+    expect(h.out()).toMatch(/name= +Text\. Required\./);
     expect(h.out()).toContain('$ siren programs create -d status=active');
+  });
+
+  it("says a money field takes a whole number in the currency's smallest unit", async () => {
+    const h = signedIn();
+    expect(await h.run(['obligations', 'create', '--help'])).toBe(0);
+    expect(h.out().replace(/\s+/g, ' ')).toContain("value= A whole number in the currency's smallest unit: 5000 is $50.00. Required.");
   });
 
   it('lists no Fields section on a read', async () => {

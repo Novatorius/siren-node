@@ -150,6 +150,12 @@ const MONEY_FIELDS: Readonly<Record<string, readonly string[]>> = {
 const AMOUNT_KEYS = new Set(['amount', 'value', 'total', 'totalValue', 'subtotal', 'commission', 'balance', 'onHold', 'share']);
 const CURRENCY_KEYS = ['currency', 'units', 'awardType', 'obligationAwardType'];
 
+/** True for a field Siren holds an amount in, as a whole number in its currency's smallest unit, when `fields` also name its currency. */
+export function isAmountField(key: string, fields: readonly string[]): boolean {
+  const candidates = MONEY_FIELDS[key] ?? (AMOUNT_KEYS.has(key) ? CURRENCY_KEYS : []);
+  return candidates.some((candidate) => fields.includes(candidate));
+}
+
 /** The fields that name a currency, which a table can leave out once the amount carries its code. */
 export function isCurrencyKey(key: string): boolean {
   return CURRENCY_KEYS.includes(key) || key === 'orderCurrency';
