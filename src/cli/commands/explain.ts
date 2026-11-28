@@ -576,7 +576,8 @@ export async function explainRecord(input: CommandInput): Promise<number> {
       const words = [request.app ?? `app ${request.feature}`, kindName(request.kind), request.status.replace(/_/g, ' '), `about ${said(request.about.type)} ${request.about.id}`].join(' · ');
       lines.push(...para(`${out.dim(shortId(request.id))}  ${clean(words)}`));
     }
-    if (extras.requests.length > 0) lines.push(...para(out.dim(`${run.command(`apps requests ${shortId(extras.requests[0]!.id)}`)} shows one.`)));
+    // One request is "it". With several, the line names the first and says it shows one of them.
+    if (extras.requests.length > 0) lines.push(...para(out.dim(`${run.command(`apps requests ${shortId(extras.requests[0]!.id)}`)} shows ${extras.requests.length === 1 ? 'it' : 'the first'}.`)));
   }
   lines.push('', url);
   run.print(lines.join('\n'));

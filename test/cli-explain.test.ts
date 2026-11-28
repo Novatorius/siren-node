@@ -71,7 +71,7 @@ describe('siren explain', () => {
         // Review round 1: the app requests about the sale's records, with the id siren apps requests takes.
         'Apps',
         '  1a2b3c4d  acme-payouts · Post-conversion action · delivered · about conversion 5640',
-        '  siren apps requests 1a2b3c4d shows one.',
+        '  siren apps requests 1a2b3c4d shows it.',
         '',
         `${APP}/conversions/5640?org=uat-org`,
         '',
