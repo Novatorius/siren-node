@@ -39,6 +39,16 @@ export const LIST_PAGES: Readonly<Record<string, string>> = {
   org: '/',
 };
 
+/**
+ * An app's page, by its key rather than an id, as the app's router names it
+ * (frontend/src/platform/saas/apps/AppsRoutes.tsx, `:key`). Review round 2,
+ * C2-26: the developer's own record had no page in `siren open`.
+ */
+export const APP_PAGE = '/apps/{key}';
+
+/** A type as a person types it: `program-group`, with the hyphen the resource commands use, not `program_group`. */
+export const typeWord = (type: string): string => type.replace(/_/g, '-');
+
 /** Other words a person types for a type, such as `sale` for a transaction. */
 const ALIASES: Readonly<Record<string, string>> = { sale: 'transaction', reward: 'obligation' };
 

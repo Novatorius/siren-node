@@ -1,7 +1,8 @@
 import { parseJsonBody } from '../../http';
 import { contextOf } from '../context';
 import type { CommandInput } from '../context';
-import { LIST_PAGES, OPEN_TYPES, appLink, recordPath, recordTypeOf } from '../links';
+import { APP_PAGE, LIST_PAGES, OPEN_TYPES, appLink, recordPath, recordTypeOf, typeWord } from '../links';
+import { appKeyArgument, appKeyInFolder } from './apply';
 import { orgScope } from '../org';
 import { clean, styleFor } from '../style';
 import { NotFoundError } from '../../errors';
@@ -26,11 +27,11 @@ export function recordArgs(args: readonly string[], types: readonly string[], co
   const id = colon === null ? second : colon[2];
   const type = recordTypeOf(word);
   if (type === undefined || !types.includes(type)) {
-    throw new CliUsageError(`${JSON.stringify(word)} isn't a record ${command} takes. It takes ${types.join(', ')}.`);
+    throw new CliUsageError(`${JSON.stringify(word)} isn't a record ${command} takes. It takes ${types.map(typeWord).join(', ')}.`);
   }
   if (id === undefined || id === '') {
     if (listOnly.includes(type)) return { type };
-    throw new CliUsageError(`Name the ${type.replace(/_/g, ' ')} by its id, such as ${command} ${type} 1.`);
+    throw new CliUsageError(`Name the ${type.replace(/_/g, ' ')} by its id, such as ${command} ${typeWord(type)} 1.`);
   }
   if (!/^\d+$/.test(id) || Number(id) < 1) throw new CliUsageError(`${JSON.stringify(id)} isn't a record id. Ids are whole numbers, as siren lists them.`);
   return { type, id };
@@ -67,7 +68,8 @@ const READ_PATHS: Readonly<Record<string, string>> = {
 export async function openRecord(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const { io } = input;
-  const { type, id } = recordArgs(input.args, OPEN_TYPES, 'siren open', ['application']);
+  if (/^apps?$/i.test(input.args[0] ?? '')) return await openApp(input);
+  const { type, id } = recordArgs(input.args, [...OPEN_TYPES, 'app'], 'siren open', ['application']);
   const session = await run.signedIn();
   const scope = await orgScope(run, input, session, 'open');
   let record: unknown;
@@ -99,6 +101,39 @@ export async function openRecord(input: CommandInput): Promise<number> {
   if (input.values.browser === true) {
     const opened = io.openUrl === undefined ? false : await io.openUrl(url).catch(() => false);
     note(opened ? 'Opened it in your browser.' : "Couldn't start a browser here, so open the address above.");
+  }
+  return 0;
+}
+
+/**
+ * `siren open app [key]`: an app's page, by its key, or siren.app.json's app
+ * in its folder (review round 2, C2-26). It reads the app first, as open does
+ * every record, so a key Siren doesn't hold prints no page.
+ */
+async function openApp(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  const { io } = input;
+  const [, typed, extra] = input.args;
+  if (extra !== undefined) throw new CliUsageError('Name one app, by its key, such as siren open app acme-payouts.');
+  const key = typed === undefined ? await appKeyInFolder(run.appFilePath) : appKeyArgument(typed);
+  if (key === undefined) throw new CliUsageError('Name the app by its key, such as siren open app acme-payouts, or run it in the folder that holds siren.app.json.');
+  const session = await run.signedIn();
+  const scope = await orgScope(run, input, session, 'open');
+  try {
+    await scope.siren().apps.retrieve(key);
+  } catch (error) {
+    if (error instanceof NotFoundError) {
+      throw new CliRefusal(`Siren has no app ${key} in ${clean(scope.orgSlug)}.`, { why: 'So there is no page to open.', fix: input.command('apps list'), fixWords: 'to list the apps there are' });
+    }
+    throw error;
+  }
+  const url = appLink(run.target.baseUrl, io.env, scope.orgSlug, APP_PAGE.replace('{key}', encodeURIComponent(key)));
+  run.print(url);
+  if (input.values.browser === true) {
+    const err = styleFor(io, 'stderr', input.values);
+    const opened = io.openUrl === undefined ? false : await io.openUrl(url).catch(() => false);
+    const words = opened ? 'Opened it in your browser.' : "Couldn't start a browser here, so open the address above.";
+    io.stderr(`${err.rich ? err.dim(words) : words}\n`);
   }
   return 0;
 }

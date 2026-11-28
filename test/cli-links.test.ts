@@ -120,6 +120,26 @@ describe('siren open', () => {
     expect(h.paths()).toEqual([]);
   });
 
+  // Review round 2, C2-26 (Source 16956): open took no app, the developer's own record, and named types with underscores.
+  it("opens an app's page by its key, after reading the app, and names types as the resource commands spell them", async () => {
+    const h = signedIn([reply(200, { id: 9, key: 'acme-payouts', name: 'Acme payouts', features: [] })]);
+    expect(await h.run(['open', 'app', 'acme-payouts']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['GET /apps/acme-payouts']);
+    expect(h.out()).toBe(`${APP}/apps/acme-payouts?org=uat-org\n`);
+    // The Cloud router hands /apps/* to AppsRoutes, whose `:key` route is the app's page.
+    expect(fixture.routes).toContain('/apps/*');
+    const missing = signedIn([reply(404, { error: { message: 'No app with that key.', context: [] } })]);
+    expect(await missing.run(['open', 'app', 'nope'])).toBe(1);
+    expect(missing.out()).toBe('');
+    expect(missing.err()).toContain('Siren has no app nope in uat-org.');
+    const typo = signedIn([]);
+    expect(await typo.run(['open', 'webhook', '4'])).toBe(2);
+    expect(typo.err()).toContain('program-group');
+    expect(typo.err()).not.toContain('program_group');
+    expect(await typo.run(['open', 'program-group'])).toBe(2);
+    expect(typo.err()).toContain('such as siren open program-group 1');
+  });
+
   it('names no type list in its help', async () => {
     const h = harness([]);
     await h.run(['open', '--help']);
