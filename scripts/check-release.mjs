@@ -21,7 +21,7 @@ if ([].concat(published).includes(pkg.version)) {
 
 const [packed] = JSON.parse(execFileSync(npm, ['pack', '--dry-run', '--json', '--ignore-scripts'], { encoding: 'utf8' }));
 const files = new Set(packed.files.map((file) => file.path));
-for (const needed of ['siren.app.schema.json', 'dist/cli.js']) {
+for (const needed of ['siren.app.schema.json', 'dist/cli.js', 'skills/siren-build-app/SKILL.md', 'skills/siren-debug-app/SKILL.md']) {
   if (!files.has(needed)) problems.push(`The package leaves out ${needed}. Run npm run build, and keep it in "files".`);
 }
 
@@ -32,4 +32,4 @@ if (problems.length > 0) {
   for (const problem of problems) console.error(`check-release: ${problem}`);
   process.exit(1);
 }
-console.log(`check-release: ${pkg.name}@${pkg.version} is new on npm and ships siren.app.schema.json and dist/cli.js.`);
+console.log(`check-release: ${pkg.name}@${pkg.version} is new on npm and ships siren.app.schema.json, dist/cli.js and the skills.`);

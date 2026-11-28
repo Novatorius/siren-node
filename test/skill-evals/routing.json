@@ -1,0 +1,25 @@
+{
+  "about": "Labelled prompts for the CLI skills. expect names the skill that should load, or null when neither should. A run installs both skills and records which one the session loaded.",
+  "prompts": [
+    { "expect": "siren-build-app", "prompt": "Add a Siren post-conversion action that posts approved conversions to our CRM at /crm." },
+    { "expect": "siren-build-app", "prompt": "Write a Siren distribution resolver that splits the pool by each partner's score." },
+    { "expect": "siren-build-app", "prompt": "Handle Siren's asks and tells in our Express server." },
+    { "expect": "siren-build-app", "prompt": "We want Siren to ask our service how to pay each partner. Build that payout method." },
+    { "expect": "siren-build-app", "prompt": "Make a Siren app feature for our own attribution model." },
+    { "expect": "siren-build-app", "prompt": "Our Siren app works in the sandbox. Ship it to production." },
+    { "expect": "siren-debug-app", "prompt": "Siren says my app failed. Fix it." },
+    { "expect": "siren-debug-app", "prompt": "siren apps requests shows something needing attention. What's wrong?" },
+    { "expect": "siren-debug-app", "prompt": "My handler returns 401 on every request Siren sends." },
+    { "expect": "siren-debug-app", "prompt": "Siren never calls my app. I set up the post-conversion action yesterday." },
+    { "expect": "siren-debug-app", "prompt": "Why didn't our attribution app change who got credit for this sale?" },
+    { "expect": "siren-debug-app", "prompt": "Siren keeps sending the same tell to our CRM hook twice." },
+    { "expect": "siren-debug-app", "prompt": "The answer my Siren app posted was refused with app_answer_invalid." },
+    { "expect": null, "prompt": "Record a sale in Siren from our checkout when an order completes." },
+    { "expect": null, "prompt": "Connect our store's checkout to Siren so referred orders count." },
+    { "expect": null, "prompt": "Send a refund to Siren from our backend when an order is refunded." },
+    { "expect": null, "prompt": "Approve this week's pending conversions in Siren." },
+    { "expect": null, "prompt": "Pay our Siren partners for October." },
+    { "expect": null, "prompt": "A partner says she should have earned more on conversion 5695." },
+    { "expect": null, "prompt": "Upgrade the @novatorius/siren package to the latest version." }
+  ]
+}
