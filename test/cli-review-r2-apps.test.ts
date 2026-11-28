@@ -53,6 +53,21 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
 });
 
 describe('review round 2, C2-15: the whole address Siren sends to', () => {
+  // Found checking the fix live: at 80 columns a long key and a whole address pushed apps list to 101 columns.
+  it('breaks a long address after a slash or a dot in a narrow terminal, and never through a pipe', async () => {
+    const long = appRecord({ key: 'connector-proof-1795659857952', url: 'https://cli-fix-r2.example.com/siren/hooks' });
+    const h = harness([reply(200, [long]), reply(200, [long])]);
+    h.signedIn();
+    const { runCli } = await import('../src/cli/run');
+    expect(await runCli(['apps', 'list'], { ...h.io, stdoutTty: true, env: { TERM: 'xterm-256color' } }), h.err()).toBe(0);
+    const shown = h.out().replace(/\u001b\[[0-9;]*m/g, '');
+    for (const line of shown.split('\n')) expect([...line].length, line).toBeLessThanOrEqual(80);
+    expect(shown.replace(/\n +/g, '')).toContain('https://cli-fix-r2.example.com/siren/hooks');
+    const before = h.out().length;
+    expect(await h.run(['apps', 'list']), h.err()).toBe(0);
+    expect(h.out().slice(before)).toContain('\thttps://cli-fix-r2.example.com/siren/hooks\n');
+  });
+
   it('shows the path, and never a query, which may hold a secret', async () => {
     const h = harness([reply(200, [appRecord({ url: 'https://acme.example/siren/hook?token=abc' })])]);
     h.signedIn();

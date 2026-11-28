@@ -363,7 +363,9 @@ export class Style {
 
   /**
    * Rows aligned under a header, two spaces apart, the header dim. Nothing
-   * is ever cut (CLI review round 1, C8). When the rows are wider than
+   * is ever cut (CLI review round 1, C8). An address may break after a
+   * slash or a dot, so a whole URL fits a narrow terminal (review round 2, C2-8 and
+   * C2-15). When the rows are wider than
    * `width`, the widest columns are narrowed until they fit, no column
    * below its header or {@link MIN_COLUMN}, and each cell wraps at word
    * boundaries inside its column, so a row may take several lines.
@@ -377,7 +379,7 @@ export class Style {
     const widths = [...natural];
     const total = () => widths.reduce((sum, one) => sum + one, 0) + 2 * (widths.length - 1);
     // The longest word in each column, which wrapping can't split, so a column narrower than it would push the rest out of line.
-    const longestWord = headers.map((_, column) => Math.max(0, ...rows.flatMap((row) => (row[column] ?? '').split(' ').map(visibleLength))));
+    const longestWord = headers.map((_, column) => Math.max(0, ...rows.flatMap((row) => cellPieces(row[column] ?? '').map((piece) => visibleLength(piece.text)))));
     // Narrow the widest column first, a column at a time, down to its header, MIN_COLUMN or its longest word.
     while (total() > width) {
       const floor = (column: number) => Math.min(natural[column]!, Math.max(visibleLength(headers[column] ?? ''), MIN_COLUMN, longestWord[column]!));
@@ -387,7 +389,7 @@ export class Style {
       widths[widest] = Math.max(floor(widest), widths[widest]! - (total() - width));
     }
     const lines = (row: readonly string[]): string[] => {
-      const cells = row.map((cell, column) => (visibleLength(cell) <= widths[column]! ? [cell] : wrapWords(cell, widths[column]!)));
+      const cells = row.map((cell, column) => (visibleLength(cell) <= widths[column]! ? [cell] : cell.includes('://') ? wrapPieces(cell, widths[column]!) : wrapWords(cell, widths[column]!)));
       const height = Math.max(1, ...cells.map((cell) => cell.length));
       return Array.from({ length: height }, (_, at) =>
         cells
@@ -463,6 +465,31 @@ export function printReport(io: Pick<CliIo, 'stdout' | 'stderr'>, out: Style, re
   if ((next ?? []).length > 0 || (tips ?? []).length > 0) {
     io.stderr(out.report({ headline: '', mark: false, ...(next === undefined ? {} : { next }), ...(tips === undefined ? {} : { tips }) }).replace(/^\n+/, ''));
   }
+}
+
+/**
+ * A cell's words, each address split after every slash and dot that ends a
+ * part of it, such as `https://` | `acme.` | `example/` | `siren`. `space` says whether
+ * a space came before the piece, so a line put back together reads as the
+ * cell did.
+ */
+function cellPieces(cell: string): Array<{ text: string; space: boolean }> {
+  return cell.split(' ').flatMap((word, at) => (word.includes('://') ? word.split(/(?<=[/.])(?=[^/.])/) : [word]).map((text, part) => ({ text, space: at > 0 && part === 0 })));
+}
+
+/** A cell that holds an address, wrapped to `width` at spaces and after slashes and dots. A piece wider than `width` keeps its own line. */
+function wrapPieces(cell: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const piece of cellPieces(cell)) {
+    const joined = line === '' ? piece.text : `${line}${piece.space ? ' ' : ''}${piece.text}`;
+    if (line === '' || visibleLength(joined) <= width) line = joined;
+    else {
+      lines.push(line);
+      line = piece.text;
+    }
+  }
+  return [...lines, line];
 }
 
 export function styleFor(io: CliIo, stream: 'stdout' | 'stderr', flags: { json?: boolean }): Style {
