@@ -305,9 +305,10 @@ const SPECS: Record<Command, CommandSpec> = {
       all: ['--all', "Every app's requests, in an app's folder too"],
       attention: ['--attention', 'Only requests that need a person'],
       follow: ['--follow', 'Keep watching, and print each change. Ctrl-C stops'],
-      json: ['--json', 'With a request id: the whole request, its app and feature keys, and its sends, as JSON'],
+      // Review round 2, C2-25: the list takes --json too.
+      json: ['--json', 'Print JSON: the list as an array, one line a change with --follow, or with a request id the whole request, its app and feature keys, and its sends'],
     },
-    examples: ['siren apps requests --follow', 'siren apps requests <id> --json > request.json'],
+    examples: ['siren apps requests --follow', 'siren apps requests ec16a240 --json > request.json'],
     positionals: [0, 1],
     readsOnly: true,
     run: requests.appsRequests,
