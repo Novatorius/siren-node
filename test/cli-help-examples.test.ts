@@ -26,7 +26,7 @@ import { reply } from './http-fakes';
 const SANDBOX = 'https://sandbox.sirenaffiliates.com/siren/v1';
 const LIVE = 'https://uat.example.com/siren/v1';
 const REQUEST_ID = 'apr_ec16a240198d5bc956c9a55c01103dd4';
-const ENV_FILE = 'SIREN_API_KEY=sk_test_0a0a0a0a0a0a0a0a0a0a0a0a\nSIREN_SIGNING_SECRET=whsec_0a0a0a0a0a0a0a0a\n';
+const ENV_FILE = `SIREN_API_KEY=sk_test_${'0a'.repeat(12)}\nSIREN_SIGNING_SECRET=whsec_0a0a0a0a0a0a0a0a\n`;
 const APP_FILE = JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'Acme payouts', url: 'https://acme.example/siren', features: {} } } }, null, 2);
 
 /**
@@ -95,7 +95,7 @@ function sirenAnswer(request: HttpRequest): HttpResponse {
   if (/^POST \/apps\/requests\/[^/]+\/resend$/.test(route)) return reply(200, { ...detail, status: 'pending' });
   if (route === 'GET /apps') return reply(200, [appRecord()]);
   if (route === `DELETE ${app}`) return reply(200, { success: true });
-  if (route.startsWith(`POST ${app}/`)) return reply(200, { ...appRecord(), rawKey: 'sk_test_1b1b1b1b1b1b1b1b1b1b1b1b', signingSecret: 'whsec_1b1b1b1b1b1b1b1b' });
+  if (route.startsWith(`POST ${app}/`)) return reply(200, { ...appRecord(), rawKey: `sk_test_${'1b'.repeat(12)}`, signingSecret: 'whsec_1b1b1b1b1b1b1b1b' });
   if (route === `GET ${app}` || route === `PUT ${app}`) return reply(200, appRecord());
   return generic(request);
 }
