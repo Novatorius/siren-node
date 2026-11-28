@@ -198,7 +198,8 @@ describe('cli pass 3, must-fix 4, and review round 1, C1: browser login against 
     const h = harness([reply(404, { error: { message: 'Not found.', context: [] } }), AuthAnswers.oneOrg()], { interactive: true, typed: [EMAIL], secrets: [PASSWORD] });
     expect(await h.run(['login']), h.err()).toBe(0);
     expect(h.paths()).toEqual(['POST /auth/cli/code', 'POST /auth/login']);
-    expect(h.err()).toBe('sandbox.sirenaffiliates.com has no browser login yet, so siren asks for your email and password.\n');
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error, so standard output holds the result alone.
+    expect(h.err()).toMatch(/^sandbox\.sirenaffiliates\.com has no browser login yet, so siren asks for your email and password\.\nNext\n/);
     expect(h.out()).toContain(`Logged in as ${EMAIL}`);
     expect(h.printed()).not.toContain('Not found.');
     expect(h.printed()).not.toContain('--password');

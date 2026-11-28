@@ -9,6 +9,7 @@ import { contextOf } from '../context';
 import { fieldProblems } from '../validation';
 import type { CommandContext, CommandInput } from '../context';
 import { clean, styleFor, visibleLength, wrapWords } from '../style';
+import { isoTime, withIsoTimes } from '../times';
 import type { Style } from '../style';
 import { CliRefusal, CliUsageError, hostName } from '../targets';
 
@@ -267,7 +268,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
   let label: IdLabel = shortId;
   const columns: Column[] = [
     { header: 'ID', cap: SHORT_ID, cell: (row) => out.dim(label(row.id)) },
-    { header: 'WHEN', cap: 12, cell: (row) => when(row.createdAt, zone) },
+    { header: 'WHEN', cap: out.rich ? 12 : 25, cell: (row) => when(row.createdAt, zone, out) },
     // One app's list leaves out APP, since every row is that app's.
     ...(appKey === undefined ? [{ header: 'APP', cap: 18, cell: (row: AppRequestRecord) => clean(appsById.get(row.appId)?.key ?? `app ${row.appId}`) }] : []),
     { header: 'FEATURE', cap: 18, cell: (row) => clean(kindName(row.kind).replace(/ action$/, '')) },
@@ -284,7 +285,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     // Newest first, as every other list prints (review round 1, C26). --follow keeps the order they came in.
     const newestFirst = [...rows].reverse();
     if (json) {
-      run.print(JSON.stringify(newestFirst, null, 2));
+      run.print(JSON.stringify(withIsoTimes(newestFirst), null, 2));
       return 0;
     }
     const missing = unlisted();
@@ -338,7 +339,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
         if (seen.get(row.id) === row.status) continue;
         seen.set(row.id, row.status);
         if (json) {
-          run.print(JSON.stringify(row));
+          run.print(JSON.stringify(withIsoTimes(row)));
           continue;
         }
         await appOf(row);
@@ -420,7 +421,9 @@ function stateCell(out: Style, row: AppRequestRecord): string {
  * zone, with the zone's short name so a reader never takes local time for
  * Siren's (review round 1, C25), or the text itself when it is not a time.
  */
-function when(iso: string, zone: string | undefined): string {
+function when(iso: string, zone: string | undefined, out?: { rich: boolean }): string {
+  // Review round 2, C2-11: through a pipe a time is ISO 8601 with its offset, so a script can sort and compare it.
+  if (out !== undefined && !out.rich) return isoTime(iso) ?? clean(iso);
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return clean(iso);
   let format: Intl.DateTimeFormat;
@@ -448,7 +451,8 @@ async function printRequestJson(run: ReturnType<typeof contextOf>, request: AppR
     app === undefined || app.address === null
       ? []
       : (await siren.apps.deliveries(app.key)).filter((delivery) => delivery.eventId.startsWith(`${request.id}.`)).sort((a, b) => sendNumber(a.eventId) - sendNumber(b.eventId));
-  run.print(JSON.stringify({ ...request, appKey: app?.key ?? null, featureKey: feature?.key ?? null, sends }, null, 2));
+  // Review round 2, C2-11: every time in --json is ISO 8601 with its offset, the deliveries' too.
+  run.print(JSON.stringify(withIsoTimes({ ...request, appKey: app?.key ?? null, featureKey: feature?.key ?? null, sends }), null, 2));
   return 0;
 }
 
@@ -497,7 +501,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
       ? clean(JSON.stringify(request.answer))
       : request.mode === 'tell'
         ? 'a tell takes none'
-        : `none yet${request.answerBy ? `, due ${when(request.answerBy, zone)}` : ''}`;
+        : `none yet${request.answerBy ? `, due ${when(request.answerBy, zone, out)}` : ''}`;
   const appCell = app === undefined ? `gone (app ${request.appId})` : clean(app.key);
   const featureCell = feature === undefined ? clean(request.feature) : `${clean(feature.key)} (${clean(request.feature)})`;
   const rows: Array<readonly [string, string]> = [
@@ -505,9 +509,9 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
     ['Kind', `${clean(request.mode)} · ${clean(kindLabel(request.kind))}`],
     ['App', `${appCell} · ${featureCell}`],
     ...(request.subject ? [['About', clean(`${request.subject.type} ${request.subject.id}`)] as const] : []),
-    ['Created', when(request.createdAt, zone)],
+    ['Created', when(request.createdAt, zone, out)],
     ['Answer', answer],
-    ...(request.answer !== null && request.answer !== undefined ? [['From', `${who}${request.answeredAt ? ` at ${when(request.answeredAt, zone)}` : ''}`] as const] : []),
+    ...(request.answer !== null && request.answer !== undefined ? [['From', `${who}${request.answeredAt ? ` at ${when(request.answeredAt, zone, out)}` : ''}`] as const] : []),
   ];
   run.print(out.report({ headline: out.dim(request.id), rows, mark: false }).replace(/\n$/, ''));
 
@@ -600,11 +604,8 @@ export async function appsAnswer(input: CommandInput): Promise<number> {
     run.print(out.success(`Siren already had this answer for ${out.bold(short)}. Nothing changed.`));
     return 0;
   }
-  run.print(
-    out
-      .report({ headline: `Answered ${out.bold(short)}`, rows: [['Answer', JSON.stringify(answer)]], tips: [`${out.command(run.command(`apps requests ${short}`))} shows it.`] })
-      .replace(/\n$/, ''),
-  );
+  // Review round 2, C2-17: through a pipe the tip goes to standard error.
+  run.report(out, { headline: `Answered ${out.bold(short)}`, rows: [['Answer', JSON.stringify(answer)]], tips: [`${out.command(run.command(`apps requests ${short}`))} shows it.`] });
   return 0;
 }
 
@@ -624,18 +625,14 @@ export async function appsResend(input: CommandInput): Promise<number> {
   }
   const out = styleFor(input.io, 'stdout', input.values);
   const short = (await idLabelFor(run, id, start))(id);
-  run.print(
-    out
-      .report({
-        headline: `Sent ${out.bold(short)} again`,
-        rows: [
-          ['State', stateCell(out, row)],
-          ['Sends', String(row.sendCount)],
-        ],
-        tips: [`${out.command(run.command(`apps requests ${short}`))} shows each send.`],
-      })
-      .replace(/\n$/, ''),
-  );
+  run.report(out, {
+    headline: `Sent ${out.bold(short)} again`,
+    rows: [
+      ['State', stateCell(out, row)],
+      ['Sends', String(row.sendCount)],
+    ],
+    tips: [`${out.command(run.command(`apps requests ${short}`))} shows each send.`],
+  });
   return 0;
 }
 

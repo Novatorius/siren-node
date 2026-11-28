@@ -25,6 +25,7 @@ const list = (...rows: unknown[]) => reply(200, { requests: rows });
 const found = (...rows: unknown[]) => reply(200, { requests: rows, total: rows.length });
 const apps = () => reply(200, [appRecord()]);
 
+// Review round 2, C2-11 (Source 16956): through a pipe every time is ISO 8601 with its offset. The terminal keeps Nov 17 09:14 UTC.
 describe('siren apps requests: the list', () => {
   it('prints a count line, a table newest first, and a tip that names the newest by its short id, the table alone on stdout through a pipe (review round 1, C12 and C26)', async () => {
     const h = harness([apps(), list(waiting, older), list(), found(waiting)], { env: UTC });
@@ -33,8 +34,8 @@ describe('siren apps requests: the list', () => {
     expect(h.out()).toBe(
       [
         'ID\tWHEN\tAPP\tFEATURE\tABOUT\tSENDS\tSTATE',
-        'b79943ff\tNov 17 09:14 UTC\tacme-payouts\tPayout method\tpayout 88\t1\twaiting',
-        '01234567\tNov 16 08:00 UTC\tacme-payouts\tPost-conversion\tconversion 29\t1\tdelivered',
+        'b79943ff\t2026-11-17T09:14:03+00:00\tacme-payouts\tPayout method\tpayout 88\t1\twaiting',
+        '01234567\t2026-11-16T08:00:00+00:00\tacme-payouts\tPost-conversion\tconversion 29\t1\tdelivered',
         '',
       ].join('\n'),
     );
@@ -48,7 +49,7 @@ describe('siren apps requests: the list', () => {
     const h = harness([apps(), list(stuck), found(stuck)], { env: UTC });
     h.signedIn();
     expect(await h.run(['apps', 'requests', '--attention']), h.err()).toBe(0);
-    expect(h.out()).toBe(['ID\tWHEN\tAPP\tFEATURE\tABOUT\tSENDS\tWHY', 'b79943ff\tNov 17 09:14 UTC\tacme-payouts\tPayout method\tpayout 88\t3\tHost not found', ''].join('\n'));
+    expect(h.out()).toBe(['ID\tWHEN\tAPP\tFEATURE\tABOUT\tSENDS\tWHY', 'b79943ff\t2026-11-17T09:14:03+00:00\tacme-payouts\tPayout method\tpayout 88\t3\tHost not found', ''].join('\n'));
     expect(h.err()).toBe(['1 request needs you in Acme (3), sandbox', 'siren apps requests b79943ff shows it, and siren apps resend b79943ff sends it again.', ''].join('\n'));
   });
 
@@ -189,7 +190,7 @@ describe('short request ids', () => {
     expect(await h.run(['apps', 'requests']), h.err()).toBe(0);
     expect(h.paths()).toEqual(['GET /apps', 'GET /apps/requests', 'GET /apps/requests', 'GET /apps/requests']);
     expect(queryOf(h, 3)).toEqual({ idPrefix: 'apr_b79943ff' });
-    expect(h.out()).toContain(`${OTHER_ID}\tNov 16 08:00 UTC`);
+    expect(h.out()).toContain(`${OTHER_ID}\t2026-11-16T08:00:00+00:00`);
     expect(h.err()).toContain(`siren apps requests ${APP_REQUEST_ID} shows one.`);
     expect(h.out()).not.toMatch(/^b79943ff\t/m);
   });
@@ -240,8 +241,8 @@ describe('siren apps requests <id>: one request', () => {
         '  Kind      ask · Payout method (payoutMethod)',
         '  App       acme-payouts · acme-ledger (app:12)',
         '  About     payout 88',
-        '  Created   Nov 17 09:14 UTC',
-        '  Answer    none yet, due Nov 18 09:14 UTC',
+        '  Created   2026-11-17T09:14:03+00:00',
+        '  Answer    none yet, due 2026-11-18T09:14:03+00:00',
         '',
         'SENDS',
         '#\tSTATUS\tHTTP\tTHE APP SAID',
@@ -265,7 +266,7 @@ describe('siren apps requests <id>: one request', () => {
     answered.signedIn();
     expect(await answered.run(['apps', 'requests', APP_REQUEST_ID]), answered.err()).toBe(0);
     expect(answered.out()).toContain('  Answer    {"outcome":"paid","reference":"TX-1"}');
-    expect(answered.out()).toContain('  From      dev@acme.example at Nov 17 10:00 UTC');
+    expect(answered.out()).toContain('  From      dev@acme.example at 2026-11-17T10:00:00+00:00');
     expect(answered.out()).toContain('Siren sent no data.');
 
     const stuck = harness([detail({ status: 'needs_attention', lastError: 'Host not found' }), apps(), reply(200, []), found(waiting)], { env: UTC });
@@ -294,7 +295,9 @@ describe('siren apps answer and resend: the success output', () => {
     const h = harness([reply(200, { status: 'accepted' }), found(waiting), reply(200, { status: 'accepted', duplicate: true }), found(waiting)]);
     h.signedIn();
     expect(await h.run(['apps', 'answer', APP_REQUEST_ID, '--body', '{"outcome":"paid"}']), h.err()).toBe(0);
-    expect(h.out()).toBe(['Answered b79943ff', '', '  Answer   {"outcome":"paid"}', '', 'siren apps requests b79943ff shows it.', ''].join('\n'));
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
+    expect(h.out()).toBe(['Answered b79943ff', '', '  Answer   {"outcome":"paid"}', ''].join('\n'));
+    expect(h.err()).toContain('siren apps requests b79943ff shows it.\n');
     const before = h.out().length;
     expect(await h.run(['apps', 'answer', APP_REQUEST_ID, '--body', '{"outcome":"paid"}']), h.err()).toBe(0);
     expect(h.out().slice(before)).toBe('Siren already had this answer for b79943ff. Nothing changed.\n');
@@ -304,7 +307,9 @@ describe('siren apps answer and resend: the success output', () => {
     const h = harness([reply(200, requestRow({ sendCount: 2 })), found(waiting)]);
     h.signedIn();
     expect(await h.run(['apps', 'resend', APP_REQUEST_ID]), h.err()).toBe(0);
-    expect(h.out()).toBe(['Sent b79943ff again', '', '  State   waiting', '  Sends   2', '', 'siren apps requests b79943ff shows each send.', ''].join('\n'));
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
+    expect(h.out()).toBe(['Sent b79943ff again', '', '  State   waiting', '  Sends   2', ''].join('\n'));
+    expect(h.err()).toContain('siren apps requests b79943ff shows each send.\n');
   });
 });
 

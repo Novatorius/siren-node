@@ -31,8 +31,8 @@ describe('siren collaborators get, as a record view', () => {
         '  email         nevavolkman2715@example.com',
         '  nickname      nevavolkman2715',
         '  referralCode  KHK',
-        // A timestamp keeps its time (review of PR 94).
-        '  created       Nov 25, 2026 18:57 UTC',
+        // A timestamp keeps its time (review of PR 94). Through a pipe it is ISO 8601 with its offset (review round 2, C2-11, Source 16956).
+        '  created       2026-11-25T18:57:27+00:00',
         '  fields        none',
         '',
         '  programs (2)',
@@ -66,7 +66,8 @@ describe('siren collaborators get, as a record view', () => {
     const h = harness([reply(200, recorded.collaborator)], UTC);
     h.signedIn();
     expect(await h.run(['collaborators', 'get', '1', '--json'])).toBe(0);
-    expect(JSON.parse(h.out())).toEqual({ ...recorded.collaborator, url: 'https://sandbox.sirenaffiliates.com/collaborators/1/view?org=3' });
+    // Review round 2 (Source 16956): no field in --json is an empty object, so Siren's empty fields reads null.
+    expect(JSON.parse(h.out())).toEqual({ ...recorded.collaborator, fields: null, url: 'https://sandbox.sirenaffiliates.com/collaborators/1/view?org=3' });
     expect(h.paths()).toEqual(['GET /collaborators/1']);
   });
 });
@@ -80,7 +81,8 @@ describe('siren programs get, as a record view', () => {
     expect(out.split('\n')[0]).toBe('program 1 · Referral Program');
     expect(out).toMatch(/\n {2}incentiveType +Percentage of Transaction \(saleTransactionPercentage\)\n/);
     expect(out).toMatch(/\n {2}incentiveTypeArgs\.transactionPercent +10\n/);
-    expect(out).toMatch(/\n {2}created +Nov 25, 2026 18:57 UTC\n/);
+    // Through a pipe a time is ISO 8601 with its offset (review round 2, C2-11, Source 16956).
+    expect(out).toMatch(/\n {2}created +2026-11-25T18:57:27\+00:00\n/);
     expect(out).not.toContain('modified');
     expect(out).not.toContain('notes (');
   });

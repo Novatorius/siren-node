@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { runCli } from '../src/cli/run';
 import { harness } from './cli-fakes';
 import { reply } from './http-fakes';
 
@@ -23,8 +24,9 @@ describe('default columns (C13)', () => {
     expect(await h.run(['transactions', 'list']), h.err()).toBe(0);
     expect(asked(h).get('fields')?.split(',')).toEqual(expect.arrayContaining(['totalValue', 'currency']));
     // With no registry, USD still prints as money, its code inside the amount (review round 1, C4).
-    expect(h.out().split('\n')[0]).toBe('ID\tSTATUS\tAMOUNT\tCREATED (UTC)');
-    expect(h.out()).toMatch(/^9\tcomplete\t\$42\.00 USD\tMar 2, 2025$/m);
+    // Through a pipe a time is ISO 8601 with its offset, so the header names no zone (review round 2, C2-11, Source 16956).
+    expect(h.out().split('\n')[0]).toBe('ID\tSTATUS\tAMOUNT\tCREATED');
+    expect(h.out()).toMatch(/^9\tcomplete\t\$42\.00 USD\t2025-03-02T09:20:41\+00:00$/m);
   });
 
   it('asks for a conversion program id, so --json carries it', async () => {
@@ -38,15 +40,17 @@ describe('default columns (C13)', () => {
     const h = signedIn([reply(200, envelope([{ id: 7, collaboratorId: 2, collaboratorName: 'Ana Ruiz', status: 'approved', dateCreated: AT }]))]);
     expect(await h.run(['obligations', 'list']), h.err()).toBe(0);
     expect(asked(h).get('fields')?.split(',')).toContain('collaboratorName');
-    expect(h.out().split('\n')[0]).toBe('ID\tSTATUS\tCOLLABORATOR\tCREATED (UTC)');
-    expect(h.out()).toContain('Ana Ruiz');
+    // The collaborator's id sits before the name, so a piped row carries every id (review round 2, C2-3, Source 16956).
+    expect(h.out().split('\n')[0]).toBe('ID\tSTATUS\tCOLLABORATOR ID\tCOLLABORATOR\tCREATED');
+    expect(h.out()).toMatch(/^7\tapproved\t2\tAna Ruiz\t/m);
   });
 
   it("shows a collaborator's email beside the name", async () => {
     const h = signedIn([reply(200, envelope([{ id: 1, status: 'active', fullName: 'Ana Ruiz', nickname: 'ana', email: 'ana@example.com', createdDate: AT }]))]);
     expect(await h.run(['collaborators', 'list']), h.err()).toBe(0);
-    expect(h.out().split('\n')[0]).toBe('ID\tNAME\tEMAIL\tSTATUS\tCREATED (UTC)');
-    expect(h.out()).toMatch(/^1\tAna Ruiz\tana@example\.com\tactive\tMar 2, 2025$/m);
+    // Through a pipe a time is ISO 8601 with its offset, so the header names no zone (review round 2, C2-11, Source 16956).
+    expect(h.out().split('\n')[0]).toBe('ID\tNAME\tEMAIL\tSTATUS\tCREATED');
+    expect(h.out()).toMatch(/^1\tAna Ruiz\tana@example\.com\tactive\t2025-03-02T09:20:41\+00:00$/m);
   });
 
   it('asks for the defaults and the --fields named, and keeps the table to the named ones', async () => {
@@ -68,19 +72,26 @@ describe('--fields with a typo (C10)', () => {
 });
 
 describe('headers and zones (C25)', () => {
-  it('names a column in words and a time column with its zone', async () => {
+  // A terminal names the zone. A pipe gives ISO 8601 with the offset instead (review round 2, C2-11, Source 16956).
+  it('names a column in words and a time column with its zone in a terminal', async () => {
     const h = harness([reply(200, envelope([{ id: 1, status: 'active', fullName: 'Ana', createdDate: AT }]))], { env: { TZ: 'America/New_York' } });
     h.signedIn();
-    expect(await h.run(['collaborators', 'list']), h.err()).toBe(0);
-    expect(h.out().split('\n')[0]).toBe('ID\tNAME\tSTATUS\tCREATED (EST)');
-    expect(h.out()).toContain('Mar 2, 2025');
+    expect(await runCli(['collaborators', 'list'], { ...h.io, stdoutTty: true })).toBe(0);
+    const plain = h.out().replace(/\u001b\[[\d;]*m/g, '');
+    expect(plain).toMatch(/ID +NAME +STATUS +CREATED \(EST\)/);
+    expect(plain).toContain('Mar 2, 2025');
   });
 
-  it('names the zone after a time in a record view', async () => {
-    const h = harness([reply(200, { id: 1, fullName: 'Ana', status: 'active', createdDate: '2026-07-01T12:00:00+00:00' })], { env: { TZ: 'America/New_York' } });
+  it('names the zone after a time in a record view in a terminal, and gives ISO 8601 through a pipe', async () => {
+    const record = { id: 1, fullName: 'Ana', status: 'active', createdDate: '2026-07-01T12:00:00+00:00' };
+    const h = harness([reply(200, record)], { env: { TZ: 'America/New_York' } });
     h.signedIn();
-    expect(await h.run(['collaborators', 'get', '1']), h.err()).toBe(0);
-    expect(h.out()).toMatch(/created +Jul 1, 2026 08:00 EDT/);
+    expect(await runCli(['collaborators', 'get', '1'], { ...h.io, stdoutTty: true })).toBe(0);
+    expect(h.out().replace(/\u001b\[[\d;]*m/g, '')).toMatch(/created +Jul 1, 2026 08:00 EDT/);
+    const piped = harness([reply(200, record)], { env: { TZ: 'America/New_York' } });
+    piped.signedIn();
+    expect(await piped.run(['collaborators', 'get', '1']), piped.err()).toBe(0);
+    expect(piped.out()).toMatch(/created +2026-07-01T12:00:00\+00:00/);
   });
 });
 
@@ -120,7 +131,8 @@ describe('list headers and paging (C28)', () => {
   it('prints a header row over the condition sets', async () => {
     const h = signedIn([reply(200, [{ id: 1, name: 'New this month', conditions: [{}, {}], lastCheckedAt: AT }])]);
     expect(await h.run(['condition-sets', 'list']), h.err()).toBe(0);
-    expect(h.out().split('\n')[0]).toBe('ID\tNAME\tCONDITIONS\tLAST CHECKED (UTC)');
+    // Through a pipe the times are ISO 8601 with their offset, so the header names no zone (review round 2, C2-11).
+    expect(h.out().split('\n')[0]).toBe('ID\tNAME\tCONDITIONS\tLAST CHECKED');
     expect(h.out()).toContain('2 conditions');
   });
 });

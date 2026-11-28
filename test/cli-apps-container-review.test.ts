@@ -54,7 +54,7 @@ describe('apps-sdk-container review fix 1: the command for a missing key fits th
       h.write('.env.sandbox', `SIREN_BASE_URL=${SANDBOX_BASE_URL}\nSIREN_SIGNING_SECRET=${SIGNING_SECRET}\n`);
       h.write('siren.app.json', exampleFile(scopes));
       expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
-      expect(h.out().replace(/\n  /g, ' ')).toContain(`${KEY} holds no key, so .env.sandbox has none. siren apps add-key ${KEY} makes one and saves it there.`);
+      expect(h.err().replace(/\n  /g, ' ')).toContain(`${KEY} holds no key, so .env.sandbox has none. siren apps add-key ${KEY} makes one and saves it there.`);
       expect(h.printed(), String(scopes)).not.toContain('rotate-key');
     }
   });
@@ -66,8 +66,8 @@ describe('apps-sdk-container review fix 1: the command for a missing key fits th
     h.write('.env.sandbox', `SIREN_BASE_URL=${SANDBOX_BASE_URL}\nSIREN_SIGNING_SECRET=${SIGNING_SECRET}\n`);
     h.write('siren.app.json', exampleFile());
     expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
-    expect(h.out()).not.toContain('to make a new key and save it there');
-    expect(h.out().replace(/\n  /g, ' ')).toContain(
+    expect(h.printed()).not.toContain('to make a new key and save it there');
+    expect(h.err().replace(/\n  /g, ' ')).toContain(
       `.env.sandbox holds no key for ${KEY}, which is fine when your service has one. ` +
         `siren apps rotate-key ${KEY} would save a new one here and revoke the one in use.`,
     );

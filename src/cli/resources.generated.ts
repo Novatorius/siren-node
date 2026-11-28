@@ -16,7 +16,7 @@ export interface ResourceRoute {
   readonly filters?: readonly { readonly name: string; readonly type: 'string' | 'integer' | 'number' | 'boolean'; readonly values?: readonly string[] }[];
   /** The body fields Siren validates. */
   readonly fields?: readonly string[];
-  /** The scalar type openapi gives each body field it types plainly, by name, dotted for a nested field. `|null` marks one Siren takes null for. */
+  /** The type openapi gives each body field it types plainly (a scalar, array or object), by name, dotted for a nested field. `|null` marks one Siren takes null for. */
   readonly types?: Readonly<Record<string, string>>;
   /** The values openapi allows for a body field, by name, dotted for a nested field. */
   readonly enums?: Readonly<Record<string, readonly string[]>>;
@@ -345,7 +345,8 @@ export const RESOURCE_COMMANDS: readonly ResourceCommand[] = [
         "types": {
           "name": "string",
           "structure": "string",
-          "description": "string|null"
+          "description": "string|null",
+          "members": "array|null"
         },
         "required": [
           "name",
@@ -557,6 +558,8 @@ export const RESOURCE_COMMANDS: readonly ResourceCommand[] = [
         "types": {
           "fullName": "string|null",
           "nickname": "string",
+          "distributors": "array|null",
+          "groups": "array|null",
           "ownPlacesOnly": "boolean|null"
         },
         "required": [
@@ -584,7 +587,10 @@ export const RESOURCE_COMMANDS: readonly ResourceCommand[] = [
         "types": {
           "fullName": "string",
           "nickname": "string",
-          "ownPlacesOnly": "boolean|null"
+          "distributors": "array|null",
+          "groups": "array|null",
+          "ownPlacesOnly": "boolean|null",
+          "fields": "object"
         }
       },
       "delete": {
@@ -1123,7 +1129,14 @@ export const RESOURCE_COMMANDS: readonly ResourceCommand[] = [
           "description": "string",
           "distributionPoolResolver": "string",
           "revenuePercentage": "integer|null",
-          "collaboratorGroupId": "integer|null"
+          "engagementTypes": "array|null",
+          "removedEngagementTypes": "array|null",
+          "collaboratorIds": "array|null",
+          "collaboratorGroupId": "integer|null",
+          "transactionCompilers": "array|null",
+          "lineItemFilters": "object|null",
+          "postAllocationActions": "array|null",
+          "metricFilters": "array|null"
         },
         "enums": {
           "status": [
@@ -1167,7 +1180,14 @@ export const RESOURCE_COMMANDS: readonly ResourceCommand[] = [
           "description": "string|null",
           "distributionPoolResolver": "string",
           "revenuePercentage": "integer|null",
-          "collaboratorGroupId": "integer|null"
+          "engagementTypes": "array|null",
+          "removedEngagementTypes": "array|null",
+          "collaboratorIds": "array|null",
+          "collaboratorGroupId": "integer|null",
+          "transactionCompilers": "array|null",
+          "lineItemFilters": "object|null",
+          "postAllocationActions": "array|null",
+          "metricFilters": "array|null"
         },
         "enums": {
           "status": [
@@ -2298,12 +2318,21 @@ export const RESOURCE_COMMANDS: readonly ResourceCommand[] = [
         "types": {
           "name": "string",
           "description": "string",
+          "removedEngagementTypes": "array|null",
+          "incentiveTypeArgs": "object|null",
           "incentiveTypeArgs.transactionPercent": "number|null",
           "incentiveTypeArgs.leadRequalificationDays": "integer|null",
           "incentiveTypeArgs.autoApprove": "boolean|null",
+          "incentiveTypeArgs.activeConversionTypes": "array|null",
           "expirationDays": "integer|null",
           "programGroupId": "integer|null",
-          "collaboratorGroupId": "integer|null"
+          "collaboratorIds": "array|null",
+          "collaboratorGroupId": "integer|null",
+          "transactionCompilers": "array|null",
+          "lineItemFilters": "object|null",
+          "postConversionActions": "array|null",
+          "engagementFilters": "array|null",
+          "setupProgress": "array|null"
         },
         "required": [
           "name",
@@ -2342,12 +2371,21 @@ export const RESOURCE_COMMANDS: readonly ResourceCommand[] = [
         "types": {
           "name": "string",
           "description": "string|null",
+          "removedEngagementTypes": "array|null",
+          "incentiveTypeArgs": "object|null",
           "incentiveTypeArgs.transactionPercent": "number|null",
           "incentiveTypeArgs.leadRequalificationDays": "integer|null",
           "incentiveTypeArgs.autoApprove": "boolean|null",
+          "incentiveTypeArgs.activeConversionTypes": "array|null",
           "expirationDays": "integer|null",
           "programGroupId": "integer|null",
-          "collaboratorGroupId": "integer|null"
+          "collaboratorIds": "array|null",
+          "collaboratorGroupId": "integer|null",
+          "transactionCompilers": "array|null",
+          "lineItemFilters": "object|null",
+          "postConversionActions": "array|null",
+          "engagementFilters": "array|null",
+          "setupProgress": "array|null"
         }
       },
       "delete": {
@@ -2516,6 +2554,7 @@ export const RESOURCE_COMMANDS: readonly ResourceCommand[] = [
           "bindingDataType"
         ],
         "types": {
+          "details": "array",
           "bindingId": "string|null",
           "bindingDataType": "string|null"
         },

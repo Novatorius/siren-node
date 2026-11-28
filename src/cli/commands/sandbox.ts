@@ -7,7 +7,7 @@ import type { Membership } from '../session-auth';
 import { borrowOrg, orgScope } from '../org';
 import { SandboxRecords, counted, hostOf, onSandbox, orNotYet, transportOf } from '../sandboxes';
 import type { SandboxCopy } from '../sandboxes';
-import { clean, styleFor } from '../style';
+import { clean, printReport, styleFor } from '../style';
 import type { Report } from '../style';
 import { CliRefusal, CliUsageError, LIVE_BASE_URL, resolveTarget } from '../targets';
 
@@ -214,19 +214,21 @@ export async function create(input: CommandInput): Promise<number> {
   const json = input.values.json === true;
   const from = text(input.values.from);
   if (from === undefined) throw new CliUsageError('siren sandbox create needs --from with the slug or id of the live organization to copy.');
-  await onSandbox(run, 'sandbox create');
+  await onSandbox(run, 'sandbox create', false, 'sandboxCreate');
 
   const live = await liveContext(run, input);
   if (live.target.baseUrl === run.target.baseUrl) {
     throw new CliRefusal(`${hostOf(run.target.baseUrl)} is the sandbox, so it cannot be the live Siren too.`, {
       why: 'Name the live Siren the setup comes from.',
-      fix: `siren sandbox create --from ${from} --live-url <live address>`,
+      // Review round 2: a hint holds no placeholder, so it names an example address.
+      fixText: 'Name the live Siren with --live-url, such as --live-url siren.acme.example.',
     });
   }
   if ((await live.targetEdition()) !== 'production') {
     throw new CliRefusal(`${hostOf(live.target.baseUrl)} is a sandbox Siren, and --from copies from a live one.`, {
       why: 'Nothing was made.',
-      fix: `siren sandbox create --from ${from} --live-url <live address>`,
+      // Review round 2: a hint holds no placeholder, so it names an example address.
+      fixText: 'Name the live Siren with --live-url, such as --live-url siren.acme.example.',
     });
   }
   // --from names the live organization the way --org names one anywhere else.
@@ -267,7 +269,7 @@ export async function create(input: CommandInput): Promise<number> {
   let org: Membership;
   let scope: Awaited<ReturnType<typeof borrowOrg>>;
   try {
-    const made = await orNotYet(run, 'sandbox', () => writeRecord<{ org?: Membership }>(transportOf(run), 'POST', '/sandbox/orgs', { name }));
+    const made = await orNotYet(run, 'sandboxCreate', () => writeRecord<{ org?: Membership }>(transportOf(run), 'POST', '/sandbox/orgs', { name }));
     if (!isJsonObject(made.org) || typeof made.org.orgId !== 'number') throw new CliRefusal("Siren made the organization but didn't say which it is.", { why: 'Its answer named no organization id, so the copy stopped there.', fix: input.command('sandbox list'), fixWords: 'to find it' });
     org = made.org;
     // A token for the new organization, for this run only.
@@ -444,8 +446,14 @@ export async function create(input: CommandInput): Promise<number> {
     ],
   };
   // The spinner printed the headline, so the report starts at its block.
-  const body = style.report(report).split('\n').slice(json || progress === null ? 0 : 1).join('\n');
-  input.io.stdout(body);
+  const skip = json || progress === null ? 0 : 1;
+  if (style.rich) {
+    input.io.stdout(style.report(report).split('\n').slice(skip).join('\n'));
+    return 0;
+  }
+  // Review round 2, C2-17: through a pipe the Next steps and tips go to standard error, so standard output holds the result alone.
+  input.io.stdout(style.report({ headline: '', rows }).split('\n').slice(skip).join('\n'));
+  input.io.stderr(style.report({ headline: '', mark: false, next: report.next, tips: report.tips }).replace(/^\n+/, ''));
   return 0;
 }
 
@@ -453,7 +461,7 @@ export async function create(input: CommandInput): Promise<number> {
 export async function list(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const json = input.values.json === true;
-  await onSandbox(run, 'sandbox list', true);
+  await onSandbox(run, 'sandbox list', true, 'sandboxList');
   const memberships = await run.withAccessToken((token) => run.auth.memberships(token));
   const copies = await new SandboxRecords(input.io.configDir).all();
   const fromOf = (orgId: number) => copies.find((copy) => copy.baseUrl === run.target.baseUrl && copy.orgId === orgId)?.from ?? null;
@@ -511,7 +519,7 @@ const CLEARED_ROWS: ReadonlyArray<readonly [string, readonly string[]]> = [
 export async function reset(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const json = input.values.json === true;
-  const org = await orgScope(run, input, await onSandbox(run, 'sandbox reset'), 'sandbox reset');
+  const org = await orgScope(run, input, await onSandbox(run, 'sandbox reset', false, 'sandboxReset'), 'sandbox reset');
   const slug = org.orgSlug;
   let typed = text(input.values.confirm);
   if (typed === undefined) {
@@ -528,7 +536,7 @@ export async function reset(input: CommandInput): Promise<number> {
     throw new CliRefusal(`${typed === '' ? 'Nothing' : typed} is not ${slug}, so nothing was cleared.`, { why: 'A reset needs the organization typed, so a slip clears nothing.', fix: input.command(`sandbox reset${org.flag} --confirm ${slug}`) });
   }
 
-  const answer = await orNotYet(run, 'sandbox', () => writeRecord<ResetAnswer>(org.http, 'POST', '/sandbox/reset', { confirm: typed }));
+  const answer = await orNotYet(run, 'sandboxReset', () => writeRecord<ResetAnswer>(org.http, 'POST', '/sandbox/reset', { confirm: typed }));
   if (json) {
     printJson(input, answer);
     return 0;
@@ -538,8 +546,8 @@ export async function reset(input: CommandInput): Promise<number> {
   const shown = CLEARED_ROWS.map(([label, tables]) => [label, tables.reduce((sum, table) => sum + (cleared[table] ?? 0), 0)] as const);
   // The total also counts what hangs off these rows, such as balances, opportunities, holds and mappings.
   const rest = (typeof answer.total === 'number' ? answer.total : 0) - shown.reduce((sum, [, count]) => sum + count, 0);
-  input.io.stdout(
-    style.report({
+  // Review round 2, C2-17: through a pipe the Next step goes to standard error.
+  printReport(input.io, style, {
       headline: `Cleared ${style.bold(slug)}'s activity`,
       rows: [
         ...shown.map(([label, count]) => [label, String(count)] as const),
@@ -547,8 +555,7 @@ export async function reset(input: CommandInput): Promise<number> {
         ['Kept', 'programs, apps, collaborators, groups, settings'],
       ],
       next: [{ text: style.command(input.command(`seed${org.flag} --sales 50`)), aside: 'sample sales' }],
-    }),
-  );
+    });
   return 0;
 }
 
@@ -597,7 +604,7 @@ export async function inbox(input: CommandInput): Promise<number> {
   const limit = raw === undefined ? INBOX_DEFAULT : Number(raw);
   if (!Number.isInteger(limit) || limit < 1 || limit > INBOX_MAX) throw new CliUsageError(`--limit takes a whole number from 1 to ${INBOX_MAX}.`);
 
-  const org = await orgScope(run, input, await onSandbox(run, 'sandbox inbox', true), 'sandbox inbox');
+  const org = await orgScope(run, input, await onSandbox(run, 'sandbox inbox', true, 'sandboxInbox'), 'sandbox inbox');
   const http = org.http;
   const style = styleFor(input.io, 'stdout', { json });
   const slug = org.orgSlug;
@@ -622,7 +629,7 @@ export async function inbox(input: CommandInput): Promise<number> {
     return 0;
   }
 
-  const page = await orNotYet(run, 'sandbox', () => readObject<{ emails?: InboxEmail[]; total?: number }>(http, '/sandbox/inbox', { number: limit, offset: 0 }));
+  const page = await orNotYet(run, 'sandboxInbox', () => readObject<{ emails?: InboxEmail[]; total?: number }>(http, '/sandbox/inbox', { number: limit, offset: 0 }));
   const emails = Array.isArray(page.emails) ? page.emails : [];
   if (json) {
     printJson(input, { emails, total: page.total ?? emails.length });

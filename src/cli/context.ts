@@ -13,7 +13,8 @@ import type { Edition, EditionSource, Membership, PersonalToken, SessionTokens }
 import { SANDBOX_BASE_URL } from '../http';
 import { CliRefusal, LIVE_BASE_URL, assertEditionAllowed, assertSessionMatches, commandLine, hostName } from './targets';
 import type { Target } from './targets';
-import { clean, styleFor } from './style';
+import { clean, printReport, styleFor } from './style';
+import type { Report, Style } from './style';
 
 /** How long before the access token's `exp` the tool refreshes it, in seconds. */
 const REFRESH_EARLY_SECONDS = 60;
@@ -201,6 +202,17 @@ export class CommandContext {
     else this.warn(line);
   }
 
+  /**
+   * A {@link Report} on standard output. Through a pipe its Next steps and
+   * tips go to standard error, so standard output holds the result alone,
+   * as the lists do (CLI review round 2, C2-17). A report with no headline
+   * and no rows is all notes, so through a pipe it goes to standard error
+   * whole.
+   */
+  report(out: Style, report: Report): void {
+    printReport(this.io, out, report);
+  }
+
   /** Writes one line to standard error. */
   warn(line: string): void {
     this.io.stderr(`${line}\n`);
@@ -258,6 +270,9 @@ export class CommandContext {
       });
     }
     if (session === null) throw await notSignedIn(this.store, this.target, this.command('login'));
+    // Review round 2, C2-33: a write with a session made for a live Siren and no --live refuses before anything
+    // is sent, even the edition check. Were the Siren a sandbox now, the session would not match it either.
+    if (!this.readsOnly && session.edition === 'production' && !this.target.live) assertEditionAllowed(this.target, 'production', this.retry);
     // The organization is settled from the memberships login kept before anything is sent, so a refusal sends nothing.
     const wanted = pick ? await this.wanted() : undefined;
     // A session from before login kept memberships knows only its own organization.
@@ -424,6 +439,19 @@ export class CommandContext {
     return commandLine({ ...this.target, live }, words);
   }
 
+  /**
+   * {@link command} after a sign-in kept this Siren as the one in use. A
+   * later command finds it without the --base-url or --sandbox typed here,
+   * unless SIREN_BASE_URL names another Siren, so the line leaves the flag
+   * out (CLI review round 2, C2-31).
+   */
+  commandAfterSignIn(words: string): string {
+    const fromEnv = this.io.env.SIREN_BASE_URL === '' ? undefined : this.io.env.SIREN_BASE_URL;
+    const remembered = fromEnv === undefined || fromEnv.replace(/\/+$/, '') === this.target.baseUrl;
+    const live = this.target.live || this.session?.edition === 'production';
+    return commandLine({ ...this.target, live, addressFlag: remembered ? '' : this.target.addressFlag }, words);
+  }
+
   /** Uses this session for the rest of the run, without the edition check. `logout` alone calls it directly. */
   adopt(session: StoredSession): void {
     this.session = session;
@@ -549,8 +577,14 @@ export class CommandContext {
  * Siren a session is kept for, when there is one, so a person who signed in
  * elsewhere learns where.
  */
-export async function notSignedIn(store: CredentialStore, target: Target, login: string): Promise<CliRefusal> {
+export async function notSignedIn(store: CredentialStore, target: Target, typed: string): Promise<CliRefusal> {
   const detail = [`Siren: ${shortAddress(target.baseUrl)}`];
+  // Review round 2, C2-9: the login line names this Siren's address whenever it isn't the sandbox the bare command
+  // reaches, so following it never sends one Siren's password to another.
+  const login = target.addressFlag === '' && target.baseUrl !== SANDBOX_BASE_URL ? `siren login --base-url ${target.baseUrl}` : typed;
+  if (target.signedOut === true) {
+    return new CliRefusal('Not logged in.', { why: `You logged out of ${hostName(target.baseUrl)}, the Siren you last used.`, fix: login, fixWords: 'to log in there again', detail });
+  }
   const sessions = Object.entries(await store.all().catch(() => ({}) as Record<string, StoredSession>));
   const [base, other] = sessions.find(([key]) => key !== target.baseUrl) ?? [];
   const none = `The tool keeps no session for ${hostName(target.baseUrl)}.`;

@@ -81,16 +81,17 @@ describe('the generated resource commands', () => {
 
   it('creates with -d fields, coercing numbers and booleans', async () => {
     const h = signedIn([reply(201, { id: 9, name: 'New', units: 'usd' })]);
-    expect(await h.run(['programs', 'create', '-d', 'name=New', '-d', 'units=usd', '-d', 'limit=5', '-d', 'live=true'])).toBe(0);
+    // status is required, so the line names it (review round 2, C2-14, Source 16956).
+    expect(await h.run(['programs', 'create', '-d', 'name=New', '-d', 'status=inactive', '-d', 'units=usd', '-d', 'limit=5', '-d', 'live=true'])).toBe(0);
     expect(h.paths()).toEqual(['POST /programs']);
-    expect(JSON.parse(h.http.requests[0]!.body!)).toEqual({ name: 'New', units: 'usd', limit: 5, live: true });
+    expect(JSON.parse(h.http.requests[0]!.body!)).toEqual({ name: 'New', status: 'inactive', units: 'usd', limit: 5, live: true });
     expect(h.out()).toContain('program 9 saved in Acme (3), sandbox\n');
   });
 
   it("keeps -d text as text where openapi types the field a string, and reads numbers where it types one (review of PR 94)", async () => {
     const h = signedIn([]);
-    expect(await h.run(['programs', 'create', '-d', 'name=2026', '-d', 'expirationDays=30', '-d', 'incentiveTypeArgs[transactionPercent]=12.5', '--dry-run', '--json'])).toBe(0);
-    expect(JSON.parse(h.out()).body).toEqual({ name: '2026', expirationDays: 30, incentiveTypeArgs: { transactionPercent: 12.5 } });
+    expect(await h.run(['programs', 'create', '-d', 'name=2026', '-d', 'status=inactive', '-d', 'expirationDays=30', '-d', 'incentiveTypeArgs[transactionPercent]=12.5', '--dry-run', '--json'])).toBe(0);
+    expect(JSON.parse(h.out()).body).toEqual({ name: '2026', status: 'inactive', expirationDays: 30, incentiveTypeArgs: { transactionPercent: 12.5 } });
     const raw = signedIn([]);
     expect(await raw.run(['post', '/programs', '-d', 'name=2026', '--dry-run', '--json'])).toBe(0);
     expect(JSON.parse(raw.out()).body).toEqual({ name: '2026' });
@@ -119,7 +120,8 @@ describe('the generated resource commands', () => {
   it('refuses an operation the resource lacks, naming the ones it has', async () => {
     const h = signedIn([]);
     expect(await h.run(['programs', 'frobnicate'])).toBe(2);
-    expect(h.err()).toContain('siren programs has no frobnicate. It has list, get, create, update, delete.');
+    // The list ends with "and" now that a typo also gets "Did you mean" (review round 2, C2-22, Source 16956).
+    expect(h.err()).toContain('siren programs has no frobnicate. It has list, get, create, update, delete and bulk.');
     expect(h.paths()).toEqual([]);
   });
 
@@ -243,7 +245,8 @@ describe('siren get, post, put, patch and delete', () => {
   it('asks for the record id, not the last path segment, before a live raw delete', async () => {
     const h = signedInLive([reply(200, {})], { env: { SIREN_BASE_URL: LIVE }, interactive: true, typed: ['app_1'] });
     expect(await h.run(['delete', '/apps/app_1/key', '--live'])).toBe(0);
-    expect(h.prompts[0]).toBe('This deletes app_1 from Acme (3), live. Type app_1 to delete it: ');
+    // The question names the record by its type, and says it can't be undone (review round 2, C2-23, Source 16956).
+    expect(h.prompts[0]).toBe("This deletes app_1 at /apps/app_1/key from Acme (3), live, and it can't be undone. Type app_1 to delete it: ");
     expect(h.paths()).toEqual(['DELETE /apps/app_1/key']);
   });
 
@@ -300,7 +303,8 @@ describe('the live guard', () => {
   it('asks for the id to be typed before a live delete, and sends nothing when it is wrong', async () => {
     const h = signedInLive([reply(200, {})], { env: { SIREN_BASE_URL: LIVE }, interactive: true, typed: ['12'] });
     expect(await h.run(['programs', 'delete', '7', '--live'])).toBe(1);
-    expect(h.prompts[0]).toBe('This deletes 7 from Acme (3), live. Type 7 to delete it: ');
+    // The question names the record by its type, and says it can't be undone (review round 2, C2-23, Source 16956).
+    expect(h.prompts[0]).toBe("This deletes program 7 from Acme (3), live, and it can't be undone. Type 7 to delete it: ");
     expect(h.err()).toContain('Nothing was deleted. You typed "12", not "7".');
     expect(h.paths()).toEqual([]);
   });
@@ -311,15 +315,19 @@ describe('the live guard', () => {
     expect(h.paths()).toEqual(['DELETE /programs/7']);
   });
 
-  it('needs --confirm with the id for a live delete with no terminal', async () => {
-    const h = signedInLive([reply(200, { id: 7 })], { env: { SIREN_BASE_URL: LIVE } });
+  // Review round 2, C2-23 (Source 16956): with no terminal a delete takes --yes, as apps delete does.
+  // --confirm <id> still counts, so scripts that named the record twice keep working.
+  it('needs --yes, or --confirm with the id, for a live delete with no terminal', async () => {
+    const h = signedInLive([reply(200, { id: 7 }), reply(200, { id: 7 })], { env: { SIREN_BASE_URL: LIVE } });
     expect(await h.run(['programs', 'delete', '7', '--live'])).toBe(1);
-    expect(h.err()).toContain('Run siren programs delete 7 --confirm 7 --live.');
+    expect(h.err()).toContain('Nothing was deleted. Deleting program 7 from Acme (3), live needs a yes, and there is no terminal to ask in. Run siren programs delete 7 --yes --live.');
     expect(h.paths()).toEqual([]);
     expect(await h.run(['programs', 'delete', '7', '--live', '--confirm', '8'])).toBe(1);
     expect(h.paths()).toEqual([]);
     expect(await h.run(['programs', 'delete', '7', '--live', '--confirm', '7'])).toBe(0);
     expect(h.paths()).toEqual(['DELETE /programs/7']);
+    expect(await h.run(['programs', 'delete', '7', '--live', '--yes'])).toBe(0);
+    expect(h.paths()).toEqual(['DELETE /programs/7', 'DELETE /programs/7']);
   });
 
   it('asks nothing before a sandbox delete', async () => {

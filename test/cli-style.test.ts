@@ -96,8 +96,10 @@ describe('style: errors are three parts', () => {
 describe('style: a report', () => {
   const tip = 'acme-payouts holds no key, so .env.sandbox has none. siren apps add-key acme-payouts makes one and saves it there.';
 
-  it('wraps a long tip under itself so no line passes 80 columns, styled or plain', () => {
-    for (const style of [rich, plain]) {
+  it('wraps a long tip under itself so no line passes 80 columns in a terminal, styled or plain', () => {
+    // A terminal with NO_COLOR is plain but still wraps. Through a pipe nothing wraps (review round 2, C2-8, Source 16956).
+    const monochrome = new Style({ tty: true, env: { NO_COLOR: '1' }, columns: 80 });
+    for (const style of [rich, monochrome]) {
       const lines = style.report({ headline: 'Updated acme-payouts', tips: [tip] }).trimEnd().split('\n');
       for (const line of lines) expect(visibleLength(line), line).toBeLessThanOrEqual(80);
       const tipLines = lines.slice(2);
@@ -114,10 +116,26 @@ describe('style: a report', () => {
     expect(text.split('\n').some((line) => line.includes('siren apps rotate-key acme-payouts --base-url https://uat.example.com/siren/v1 --live'))).toBe(true);
   });
 
-  it('wraps a long row value under its own column', () => {
-    const lines = plain.report({ headline: 'x', rows: [['Key', `${'sk_test_0a0a0a0a… and its signing secret, saved in '.repeat(2)}.env.sandbox`]] }).trimEnd().split('\n');
+  it('wraps a long row value under its own column in a terminal', () => {
+    const monochrome = new Style({ tty: true, env: { NO_COLOR: '1' }, columns: 80 });
+    const lines = monochrome.report({ headline: 'x', rows: [['Key', `${'sk_test_0a0a0a0a… and its signing secret, saved in '.repeat(2)}.env.sandbox`]] }).trimEnd().split('\n');
     for (const line of lines) expect(visibleLength(line)).toBeLessThanOrEqual(80);
     expect(lines[3]).toMatch(/^ {8}\S/);
+  });
+
+  /*
+   * Review round 2, C2-8 (Source 16956): through a pipe the report wrapped at
+   * 80, so whoami split its session path across two lines and the apps init
+   * and pull hints broke with a stray indent. A script reads each line whole.
+   */
+  it('never wraps a row, a tip or a hint through a pipe', () => {
+    const path = '/tmp/claude-1000/-home-alex/46a41760-cac5-4cf0-8d6c-94130cf9f007/scratchpad/home/.config/siren/credentials.json';
+    const tip = 'A live app needs SIREN_APP_URL set to an https address Siren can reach, since forwarding with listen works on a sandbox only.';
+    const lines = plain.report({ headline: 'x', rows: [['Session', path]], tips: [tip] }).trimEnd().split('\n');
+    expect(lines).toContain(`  Session   ${path}`);
+    expect(lines).toContain(tip);
+    expect(plain.wrap('', tip)).toBe(tip);
+    expect(plain.next(tip)).toBe(tip);
   });
 });
 
@@ -229,7 +247,8 @@ describe('style: what runCli prints', () => {
   it('adds the detail with --verbose or SIREN_DEBUG=1, and the Siren beside a not-logged-in line when it is not the default', async () => {
     const h = harness([], { env: { SIREN_BASE_URL: 'https://uat.example/siren/v1' } });
     expect(await h.run(['whoami'])).toBe(1);
-    expect(h.err()).toBe('siren: Not logged in. The tool keeps no session for uat.example. Run siren login to log in.\n');
+    // Review round 2, C2-9 (Source 16956): the login line names the address whenever it isn't the default sandbox.
+    expect(h.err()).toBe('siren: Not logged in. The tool keeps no session for uat.example. Run siren login --base-url https://uat.example/siren/v1 to log in.\n');
     const verbose = harness([]);
     expect(await verbose.run(['whoami', '--verbose'])).toBe(1);
     expect(verbose.err()).toContain('Siren: sandbox.sirenaffiliates.com');

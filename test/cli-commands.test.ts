@@ -1,3 +1,4 @@
+import { withIsoTimes } from '../src/cli/times';
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -77,7 +78,8 @@ describe('apps-cli: siren signup, login and the session', () => {
     }
     for (const secret of [PASSWORD, ACCESS_1, REFRESH_1]) expect(h.printed()).not.toContain(secret);
     expect(h.out()).toContain('Acme');    // Review round 1, C18: a new sandbox has no program, so sign-up names the recipe commands that make one.
-    const said = h.out().replace(/\s+/g, ' ');
+    // Review round 2, C2-17: through a pipe the tips go to standard error.
+    const said = h.err().replace(/\s+/g, ' ');
     expect(said).toContain('siren recipes catalog lists ready-made setups');
     expect(said).toContain('siren recipes show basic-affiliate-program > recipe.json, then make it with siren recipes apply recipe.json');
   });
@@ -108,7 +110,8 @@ describe('apps-cli: siren signup, login and the session', () => {
   it('never takes a Siren that names no edition for live: the sandbox host by its address, any other with a one-line note (review round 1, C1)', async () => {
     const sandbox = harness([AuthAnswers.oneOrg()], { edition: 'none', stdin: PASSWORD });
     expect(await sandbox.run(['login', '--email', EMAIL, '--password-stdin']), sandbox.err()).toBe(0);
-    expect(sandbox.err()).toBe('');
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error.
+    expect(sandbox.err()).toMatch(/^Next\n/);
     expect(JSON.parse(sandbox.credentialsText()).sessions[SANDBOX_BASE_URL].edition).toBe('sandbox');
 
     const live = harness([AuthAnswers.oneOrg()], { edition: 'none', stdin: PASSWORD });
@@ -117,7 +120,8 @@ describe('apps-cli: siren signup, login and the session', () => {
 
     const other = harness([AuthAnswers.oneOrg()], { edition: 'none', stdin: PASSWORD });
     expect(await other.run(['login', '--base-url', BASE, '--email', EMAIL, '--password-stdin']), other.err()).toBe(0);
-    expect(other.err()).toBe(`${new URL(BASE).host} doesn't say whether it is a sandbox or live, so siren treats it as a sandbox.\n`);
+    // The Next block follows on standard error through a pipe (review round 2, C2-17).
+    expect(other.err().startsWith(`${new URL(BASE).host} doesn't say whether it is a sandbox or live, so siren treats it as a sandbox.\nNext\n`)).toBe(true);
     expect(JSON.parse(other.credentialsText()).sessions[BASE].edition).toBe('sandbox');
   });
 
@@ -127,8 +131,9 @@ describe('apps-cli: siren signup, login and the session', () => {
       { stdin: PASSWORD },
     );
     expect(await confirm.run(['signup', '--org-name', 'Acme', '--email', EMAIL, '--password-stdin', '--accept-terms']), confirm.err()).toBe(0);
-    expect(confirm.out()).toMatch(/inbox/i);
-    expect(confirm.out()).toContain('siren login');
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error.
+    expect(confirm.err()).toMatch(/inbox/i);
+    expect(confirm.err()).toContain('siren login');
     expect(confirm.printed()).not.toContain('confirm-token');
     expect(() => confirm.credentialsText()).toThrow();
 
@@ -373,7 +378,8 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
     expect(h.out()).toContain('.env.sandbox');
     expect(h.out()).toContain('app:12');
     expect(h.out()).toContain('SIREN_APP_URL');
-    expect(h.printed()).not.toContain(appEnv.SIREN_APP_URL);
+    // Review round 2, C2-15 (Source 16956): the plan shows the whole address Siren sends to, path and all.
+    expect(h.out()).toContain(`sends its requests to ${appEnv.SIREN_APP_URL}`);
     expect(h.credentials().sessions[SANDBOX_BASE_URL]?.envFiles).toEqual({ [KEY]: join(h.cwd, '.env.sandbox') });
   });
 
@@ -386,7 +392,9 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
       h.signedIn();
       h.write('siren.app.json', exampleFile);
       expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
-      expect(h.err(), url).toBe(NOTE);
+      // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips follow the note on standard error.
+      expect(h.err().startsWith(NOTE), h.err()).toBe(true);
+      expect(h.err().split("which a Siren running in a container cannot reach").length, url).toBe(2);
       // A new app's plan shows the address's scheme and host since CLI pass 1 (finding 6), and nothing after them.
       expect(h.printed().replaceAll(new URL(url).origin, ''), url).not.toContain(url);
     }
@@ -395,7 +403,7 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
       h.signedIn();
       h.write('siren.app.json', exampleFile);
       expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
-      expect(h.err(), url).toBe('');
+      expect(h.err(), url).not.toContain('cannot reach');
     }
   });
 
@@ -513,7 +521,8 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
     expect(bodyOf(h.http.requests[1])).toEqual({ status: 'active' });
     expect(h.out()).toContain(KEY);
     expect(h.out()).toContain('app:11');
-    expect(JSON.parse(h.out().slice(before))).toEqual([app]);
+    // Review round 2, C2-11 (Source 16956): Siren's record, with each time as ISO 8601 and its offset.
+    expect(JSON.parse(h.out().slice(before))).toEqual([withIsoTimes(app)]);
   });
 
   it('deletes only with --yes, and explains an app that records still use', async () => {

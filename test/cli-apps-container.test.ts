@@ -202,7 +202,7 @@ describe('apps-sdk-container item 5: siren apps rotate splits in two', () => {
     expect(h.paths()).toEqual([`POST /apps/${KEY}/key/rotate`]);
     expect(h.file('.env.sandbox')).toBe(OLD.replace(RAW_KEY, NEW_KEY));
     if (process.platform !== 'win32') expect(h.modeOf(join(h.cwd, '.env.sandbox'))).toBe(0o600);
-    expect(h.out()).toContain('Siren revoked the old key. Restart your app so it reads the new one.');
+    expect(h.err()).toContain('Siren revoked the old key. Restart your app so it reads the new one.');
     expect(h.printed()).not.toContain(NEW_KEY);
   });
 
@@ -299,7 +299,9 @@ describe('apps-sdk-container item 6: plans in the output', () => {
     none.signedIn();
     none.write('siren.app.json', exampleFile);
     await none.run(['apps', 'apply', '--yes']);
-    expect(none.err()).not.toContain('add-key');
+    expect(none.err()).not.toContain('names scopes');
+    // Review round 2, C2-12 (Source 16956): an app with no key gets the add-key tip even when the file matches Siren.
+    expect(none.err()).toContain(`${KEY} holds no key, so .env.sandbox has none. siren apps add-key ${KEY} makes one and saves it there.`);
   });
 
   it('add-key makes a key once and writes only it to the env file, and Siren refuses one for an app that holds a key', async () => {
@@ -309,7 +311,7 @@ describe('apps-sdk-container item 6: plans in the output', () => {
     expect(await h.run(['apps', 'add-key', KEY]), h.err()).toBe(0);
     expect(h.paths()).toEqual([`POST /apps/${KEY}/key`]);
     expect(h.file('.env.sandbox')).toBe(`SIREN_BASE_URL=${SANDBOX_BASE_URL}\nSIREN_SIGNING_SECRET=${SIGNING_SECRET}\nSIREN_API_KEY=${RAW_KEY}\n`);
-    expect(h.out()).toContain('siren apps apply   give the key the scopes your app file names');
+    expect(h.err()).toContain('siren apps apply   give the key the scopes your app file names');
     expect(h.printed()).not.toContain(RAW_KEY);
 
     expect(await h.run(['apps', 'add-key', KEY])).toBe(1);

@@ -103,7 +103,8 @@ describe('cli pass 1, finding 3: bare siren, the apps group, help and typos', ()
 
     const elsewhere = harness([], { env: { SIREN_BASE_URL: 'https://uat.example/siren/v1' } });
     expect(await elsewhere.run([])).toBe(0);
-    expect(elsewhere.out()).toContain('Not logged in. Run siren login to log in.\n  Siren: uat.example\n');
+    // Review round 2, C2-9 (Source 16956): away from the default sandbox the login line names the address, so it runs as printed anywhere.
+    expect(elsewhere.out()).toContain('Not logged in. Run siren login --base-url https://uat.example/siren/v1 to log in.\n  Siren: uat.example\n');
 
     const signed = harness([]);
     signed.signedIn({ [SANDBOX_BASE_URL]: session({ baseUrl: SANDBOX_BASE_URL, orgSlug: 'acme' }) });
@@ -208,10 +209,12 @@ describe('cli pass 1, finding 5: apps init writes a first app a newcomer can app
     const features = Object.values(file.apps[APP_KEY].features) as Array<{ kind: string }>;
     expect(features.map((feature) => feature.kind)).toEqual(['postConversionAction']);
     expect(parseAppFile(h.file('siren.app.json'), { SIREN_APP_URL: 'https://acme.example/siren' }).problems).toEqual([]);
-    expect(h.out()).toContain('.env');
-    expect(h.out()).toContain('Your editor completes them.');
-    // Review round 1, C10: a listen line that runs as printed.
-    expect(h.out()).toContain('siren listen --forward-to localhost:3000/siren');
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error.
+    expect(h.err()).toContain('.env');
+    expect(h.err()).toContain('Your editor completes them.');
+    expect(h.err()).toContain('run your handler on an https address');
+    // Review round 2, C2-2: siren listen runs on no Siren today, so init no longer offers it as a next step.
+    expect(h.err()).not.toContain('siren listen --forward-to');
   });
 
   it('keeps the two env files out of git by name, so .env.example can still be committed', async () => {
@@ -257,12 +260,12 @@ describe('cli pass 1, finding 6: the first apply says what comes next', () => {
     expect(h.prompts.at(-1)).not.toContain('last write wins');
     expect(h.out()).toContain('https://acme.example');
     expect(h.printed()).not.toContain('token=abc');
-    expect(h.out().replace(/\s+/g, ' ')).toContain('With Node, start it with --env-file=.env.sandbox.');
-    expect(h.out()).not.toContain('server.js');
-    expect(h.out()).toContain('siren apps requests --follow');
+    expect(h.err().replace(/\s+/g, ' ')).toContain('With Node, start it with --env-file=.env.sandbox.');
+    expect(h.printed()).not.toContain('server.js');
+    expect(h.err()).toContain('siren apps requests --follow');
     expect(h.out()).toMatch(/\n  notify-crm +app:\d+ · /);
     // Review round 1, C3: a feature no record picks yet says so, and how to pick it.
-    expect(h.out().replace(/\s+/g, ' ')).toContain('No program picks notify-crm yet, so Siren never sends it.');
+    expect(h.err().replace(/\s+/g, ' ')).toContain('No program picks notify-crm yet, so Siren never sends it.');
   });
 });
 
@@ -289,7 +292,7 @@ describe("cli pass 1 re-check: the reviewer's small points", () => {
     h.signedIn({ [UAT]: session({ baseUrl: UAT, edition: 'production' }) });
     await h.run(['apps', 'init', '--key', APP_KEY]);
     expect(await h.run(['apps', 'apply', '--yes', '--live', '--base-url', UAT]), h.err()).toBe(0);
-    expect(h.out()).toContain(`\n  siren apps requests --follow --base-url ${UAT}`);
+    expect(h.err()).toContain(`\n  siren apps requests --follow --base-url ${UAT}`);
   });
 
   it('points $schema at the versioned schema on unpkg, which resolves with or without a local install, and the package ships that file', async () => {

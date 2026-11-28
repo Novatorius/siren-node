@@ -26,7 +26,8 @@ const FAILED = {
   },
 };
 const strip = (text: string) => text.replace(/\u001b\[[\d;?]*[A-Za-z]/g, '');
-const CREATE = ['collaborators', 'create', '-d', 'email=not-an-email', '-d', 'nickname=x'];
+// status=active too, since the tool refuses a create without a field Siren requires (review round 2, C2-14, Source 16956).
+const CREATE = ['collaborators', 'create', '-d', 'email=not-an-email', '-d', 'nickname=x', '-d', 'status=active'];
 
 describe('fieldProblems', () => {
   it('gives one row a field, drops the repeated name, lets REQUIRED stand alone, and lists the valid values', () => {

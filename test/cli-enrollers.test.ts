@@ -76,10 +76,10 @@ describe('siren enrollers list and get', () => {
         '  forms         4',
         '  answer tests  followers more than 10000',
         '  adds to       program 2',
-        '  created       Nov 24, 2026',
+        '  created       2026-11-24T15:51:48+00:00',
         '',
         '  log (4)',
-        '    Nov 24 16:10  collaborator 39  Added Marcus Bell to Creator Program.',
+        '    2026-11-24T16:10:00+00:00  collaborator 39  Added Marcus Bell to Creator Program.',
         '    and 3 more',
         '',
         // The enroller's page in Siren's app ends the view.
@@ -107,7 +107,8 @@ describe('siren enrollers log', () => {
     const h = signedIn([list([logLine], 1)]);
     expect(await h.run(['enrollers', 'log', '1', '--limit', '50']), h.err()).toBe(0);
     expect(queryOf(h, 0)).toEqual({ number: '50' });
-    expect(h.out()).toBe('Nov 24 16:10  collaborator 39  Added Marcus Bell to Creator Program.\n');
+    // Through a pipe the time is ISO 8601 with its offset (review round 2, C2-11).
+    expect(h.out()).toBe('2026-11-24T16:10:00+00:00  collaborator 39  Added Marcus Bell to Creator Program.\n');
   });
 
   it('says when the log is empty', async () => {

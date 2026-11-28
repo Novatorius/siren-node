@@ -72,7 +72,7 @@ export async function seed(input: CommandInput): Promise<number> {
     body.seed = Number(raw);
   }
   const run = contextOf(input);
-  const org = await orgScope(run, input, await onSandbox(run, 'seed'), 'seed');
+  const org = await orgScope(run, input, await onSandbox(run, 'seed', false, 'seed'), 'seed');
   const slug = clean(org.orgSlug);
   const http = org.http;
 
@@ -140,19 +140,21 @@ export async function seed(input: CommandInput): Promise<number> {
   progress?.stop(true, `Seeded ${style.bold(slug)} with ${months} ${months === 1 ? 'month' : 'months'} of sales`);
   const made = counts.collaboratorsMade ?? 0;
   const used = counts.collaboratorsUsed ?? 0;
-  const report = style.report({
-    headline: '',
-    rows: [
+  const rows: Array<readonly [string, string]> = [
       ['Sales', `${counts.salesSent ?? 0} sent, ${counts.salesRefused ?? 0} refused`],
       ['Conversions', String(counts.conversions ?? 0)],
       ['Collaborators', `${used} (${made} made, ${used - made} already here)`],
       ...(counts.firstAt && counts.lastAt ? [['From', `${clean(counts.firstAt).slice(0, 10)} to ${clean(counts.lastAt).slice(0, 10)}`] as const] : []),
       ...(counts.lastRefusal ? [['Last refusal', clean(counts.lastRefusal)] as const] : []),
-    ],
-    next: [{ text: style.command(input.command(`sandbox inbox${org.flag}`)) }, { text: style.command(input.command(`sandbox reset${org.flag}`)), aside: 'clears it again' }],
-    tips: ['Seeded sales are test sales. Siren never pays them or reports them.'],
-  });
-  // The spinner printed the headline, so the report starts at its block.
-  input.io.stdout(report.split('\n').slice(1).join('\n'));
+  ];
+  const next = [{ text: style.command(input.command(`sandbox inbox${org.flag}`)) }, { text: style.command(input.command(`sandbox reset${org.flag}`)), aside: 'clears it again' }];
+  const tips = ['Seeded sales are test sales. Siren never pays them or reports them.'];
+  const report = style.report({ headline: '', rows, next, tips });
+  // The spinner printed the headline, so the report starts at its block. Through a pipe the Next steps and tip go to standard error (review round 2, C2-17).
+  if (style.rich) input.io.stdout(report.split('\n').slice(1).join('\n'));
+  else {
+    input.io.stdout(style.report({ headline: '', rows }).split('\n').slice(1).join('\n'));
+    input.io.stderr(style.report({ headline: '', mark: false, next, tips }).replace(/^\n+/, ''));
+  }
   return 0;
 }

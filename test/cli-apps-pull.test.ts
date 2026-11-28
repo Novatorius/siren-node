@@ -52,7 +52,8 @@ describe('siren apps pull', () => {
     expect(h.out()).toMatch(/Features +notify-crm, acme-ledger/);
     expect(h.out()).toMatch(/URL +acme\.example, written in the file/);
     expect(h.out()).not.toContain(URL);
-    expect(h.out()).toContain('siren apps diff');
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error, so standard output holds the result alone.
+    expect(h.err()).toContain('siren apps diff');
   });
 
   it('with --url-env writes ${SIREN_APP_URL} for the url, which diff fills from the shell', async () => {

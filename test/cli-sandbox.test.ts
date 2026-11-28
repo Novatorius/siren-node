@@ -175,12 +175,15 @@ describe('sandbox: siren sandbox create', () => {
     expect(out).toContain('Copied Acme into a sandbox organization');
     expect(out).toContain('acme-sandbox on sandbox.sirenaffiliates.com');
     expect(out).toMatch(/Apps +acme-payouts \(no address, run siren listen or set one\)/);
-    expect(out).toContain('siren listen --org acme-sandbox --app acme-payouts');
     expect(out).toContain('collaborators');
     expect(out).toContain('1 programs, the export leaves them out');
-    expect(out).toContain('siren seed --org acme-sandbox --sales 50');
-    expect(out).toContain('siren sandbox inbox --org acme-sandbox');
-    expect(out).toContain('Set SIREN_ORG=acme-sandbox to leave out --org.');
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
+    const notes = h.err();
+    expect(notes).toContain('siren listen --org acme-sandbox --app acme-payouts');
+    expect(notes).toContain('siren seed --org acme-sandbox --sales 50');
+    expect(notes).toContain('siren sandbox inbox --org acme-sandbox');
+    expect(notes).toContain('Set SIREN_ORG=acme-sandbox to leave out --org.');
+    expect(out).not.toContain('siren seed');
     expect(out).not.toContain('using');
     for (const line of out.split('\n')) expect([...line].length).toBeLessThanOrEqual(80);
   });
@@ -357,10 +360,13 @@ describe('sandbox: every command runs only on a sandbox', () => {
 
   it('refuses a live Siren before anything is sent, and says how to reach a sandbox', async () => {
     for (const argv of lines) {
-      const h = harness([], { edition: 'production' });
+      // The sandbox answers 401 for the command's route, so it serves it and the fix names it (review round 2, C2-2).
+      const h = harness([reply(401, { error: { message: 'Authentication required.' } })], { edition: 'production' });
       h.signedIn({ [SANDBOX_BASE_URL]: session({ edition: 'production' }) });
       expect(await h.run(argv), argv.join(' ')).toBe(1);
-      expect(h.paths()).toEqual([]);
+      // Only the check of the sandbox's route goes out, and it carries no credential.
+      expect(h.http.requests).toHaveLength(1);
+      expect(h.http.requests[0]!.headers.authorization).toBeUndefined();
       expect(h.err()).toContain('runs only on a sandbox');
       expect(h.err()).toContain('--sandbox');
     }
@@ -409,17 +415,17 @@ describe('sandbox: siren seed with no program', () => {
 describe('sandbox: a Siren without the sandbox routes', () => {
   const missing = () => reply(404, { error: { message: 'Not found.' } });
   for (const [argv, what] of [
-    [['seed'], 'sandbox seeding'],
-    [['sandbox', 'reset', '--confirm', 'acme-sandbox'], 'the sandbox tools'],
-    [['sandbox', 'inbox'], 'the sandbox tools'],
+    [['seed'], 'siren seed'],
+    [['sandbox', 'reset', '--confirm', 'acme-sandbox'], 'siren sandbox reset'],
+    [['sandbox', 'inbox'], 'siren sandbox inbox'],
   ] as const) {
-    it(`siren ${argv.join(' ')} says this Siren doesn't have ${what} yet`, async () => {
+    // Review round 2, C2-2 (Source 16956): the refusal names the tool the Siren lacks, and what makes it available.
+    it(`siren ${argv.join(' ')} says this Siren doesn't have the developer tools ${what} needs`, async () => {
       const h = harness([missing()]);
       h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme-sandbox' }) });
       expect(await h.run([...argv])).toBe(1);
       const flat = h.err().replace(/\s+/g, ' ');
-      expect(flat).toContain(`This Siren doesn't have ${what} yet.`);
-      expect(flat).toContain('comes with a later Siren release');
+      expect(flat).toContain(`sandbox.sirenaffiliates.com doesn't have Siren's developer tools yet, which ${what} needs. They come in a later Siren release.`);
       expect(flat).not.toMatch(/(^|\s)Not found\./);
       expect(h.out()).toBe('');
     });
@@ -487,7 +493,9 @@ describe('sandbox: siren sandbox reset', () => {
     expect(h.out()).toMatch(/Also +6 rows of balances, opportunities, holds, mappings/);
     expect(h.out()).not.toContain('20');
     expect(h.out()).toContain('Kept');
-    expect(h.out()).toContain('siren seed --org acme --sales 50');
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next step goes to standard error, so standard output holds the result alone.
+    expect(h.out()).not.toContain('siren seed');
+    expect(h.err()).toContain('siren seed --org acme --sales 50');
   });
 
   it('sends nothing when the slug typed is wrong, or with no terminal and no --confirm', async () => {

@@ -38,7 +38,8 @@ describe('siren apps requests <id> --json', () => {
       ...detail(),
       appKey: APP_KEY,
       featureKey: 'acme-ledger',
-      sends: [send],
+      // Review round 2, C2-11 (Source 16956): every time in --json is ISO 8601 with its offset.
+      sends: [{ ...send, deliveredAt: '2026-11-17T09:14:04+00:00', dateCreated: '2026-11-17T09:14:03+00:00', dateModified: '2026-11-17T09:14:04+00:00' }],
     });
     expect(h.err()).toBe('');
   });

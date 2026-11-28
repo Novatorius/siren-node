@@ -7,7 +7,7 @@ import { deliveryLine, failureReason, forwardAddress } from '../src/cli/commands
 import { runCli } from '../src/cli/run';
 import { Style, visibleLength } from '../src/cli/style';
 import type { ListenDelivery } from '../src/cli/commands/listen';
-import { LIVE_BASE_URL } from '../src/cli/targets';
+import { LIVE_BASE_URL, SANDBOX_BASE_URL } from '../src/cli/targets';
 import { verifyAppRequest } from '../src/resources/app-requests';
 import { appMissing, appRecord, requestRow } from './apps-siren-answers';
 import { NOW_S, harness, session } from './cli-fakes';
@@ -121,7 +121,11 @@ describe('siren listen', () => {
     const h = harness([reply(404, { error: { message: 'Not found.' } })]);
     h.signedIn();
     expect(await h.run(['listen', '--app', KEY, '--forward-to', 'http://localhost:3000/siren'])).toBe(1);
-    expect(h.err().replace(/\s+/g, ' ')).toContain("This Siren doesn't have app listening yet.");
+    // Review round 2, C2-2: it names the tool the Siren lacks and what makes it available.
+    expect(h.err().replace(/\s+/g, ' ')).toContain("sandbox.sirenaffiliates.com doesn't have Siren's developer tools yet, which siren listen needs. They come in a later Siren release.");
+    // Review round 2, C2-2: no Siren has the tools today, so the fix names what works here, and never another Siren.
+    expect(h.err().replace(/\s+/g, ' ')).toContain('Until then, set SIREN_APP_URL to an https address your app answers at, apply, and run siren apps requests --follow to watch what Siren sends it.');
+    expect(h.err()).not.toContain('--base-url');
     expect(h.out()).not.toContain('Listening');
   });
 
@@ -349,7 +353,8 @@ describe('siren listen', () => {
     expect(bodyOf(h.http.requests[1])).not.toHaveProperty('url');
     expect(h.file('.env.sandbox')).toContain(`SIREN_SIGNING_SECRET=${SECRET}`);
     expect(h.out()).toContain('SIREN_APP_URL is not set');
-    expect(h.out()).toContain('siren listen --forward-to localhost:3000/siren');
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next steps go to standard error.
+    expect(h.err()).toContain('siren listen --forward-to localhost:3000/siren');
     expect(h.printed()).not.toContain(SECRET);
 
     const live = harness([], { edition: 'production' });
@@ -367,7 +372,10 @@ describe('siren listen', () => {
       expect(await h.run(['listen', '--app', KEY, '--forward-to', 'localhost:8787/siren', ...flags])).toBe(1);
       expect(h.err()).toContain('siren listen runs on a sandbox only.');
       expect(h.err()).not.toContain('needs --live');
-      expect(h.paths()).toEqual([]);
+      // Review round 2, C2-2: the only request is the check of the sandbox's route, which carries no credential.
+      expect(h.paths()).toEqual(['GET /listen-sessions']);
+      expect(h.http.requests[0]!.url).toBe(`${SANDBOX_BASE_URL}/listen-sessions`);
+      expect(h.http.requests[0]!.headers.authorization).toBeUndefined();
     }
   });
 

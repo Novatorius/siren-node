@@ -51,3 +51,75 @@ export function unpickedLine(item: AppFeature): string | undefined {
   const recipe = pick.field !== undefined && pick.value !== undefined ? `, or in a recipe with "${pick.field}":${pick.value(item.ref)}` : '';
   return `No ${who} picks ${item.key} yet, so Siren never sends it. Pick it on ${pick.on} in the dashboard${recipe}.`;
 }
+
+/** One record that picks a feature, with its name and status when the tool could read them. */
+export interface PickingRecord {
+  record: string;
+  id: number | string;
+  name?: string;
+  status?: string;
+}
+
+/**
+ * A record that picks a feature in words, such as `program 26 · CLI review
+ * r2` or `program 26 · CLI review r2, deleted`, so a view says where a pick
+ * is and not only how many there are (review round 2, C2-4). An
+ * autofulfiller is named by its currency, as Siren names it.
+ */
+export function pickingWords(use: PickingRecord): string {
+  const named = use.name === undefined || use.name === '' ? '' : ` · ${use.name}`;
+  const status = use.status === 'deleted' ? ', deleted' : '';
+  return `${use.record} ${String(use.id)}${named}${status}`;
+}
+
+/**
+ * The list field each record type picks features in, by the kind of feature:
+ * a program picks post-conversion actions, a distributor post-allocation
+ * actions. Each holds entries such as `{"type": "app:6"}`.
+ */
+const PICK_FIELDS: Readonly<Record<string, { path: string; field: string }>> = {
+  program: { path: '/programs/{id}', field: 'postConversionActions' },
+  distributor: { path: '/distributors/{id}', field: 'postAllocationActions' },
+};
+
+/** A JSON value quoted for a shell, as the tool prints a --data line. */
+const shellQuoted = (value: unknown): string => `'${JSON.stringify(value).replace(/'/g, `'\\''`)}'`;
+
+/**
+ * The sentence that takes feature `ref` off `use`, with the command that
+ * does it, or undefined when there is no record command for that record
+ * (review round 2, C2-4). It reads the record's list of picks with `read`,
+ * so the line keeps every other pick and drops only `ref`, deleted records
+ * included, since a deleted program still holds its picks. `command` turns
+ * words into a command line with the flags that reach the same Siren.
+ */
+export async function unpickLine(
+  use: PickingRecord,
+  ref: string,
+  command: (words: string) => string,
+  read?: (path: string, query: Record<string, string>) => Promise<unknown>,
+): Promise<string | undefined> {
+  const pick = PICK_FIELDS[use.record];
+  const id = String(use.id);
+  if (pick === undefined || read === undefined || !/^\d+$/.test(id)) return undefined;
+  let current: unknown;
+  try {
+    current = await read(pick.path.replace('{id}', id), { fields: pick.field });
+  } catch {
+    return undefined;
+  }
+  const list = (current as Record<string, unknown> | null)?.[pick.field];
+  if (!Array.isArray(list)) return undefined;
+  const typeOf = (entry: unknown) => (typeof entry === 'string' ? entry : typeof entry === 'object' && entry !== null ? (entry as { type?: unknown }).type : undefined);
+  const kept = list.filter((entry) => typeOf(entry) !== ref);
+  const plural = use.record === 'program' ? 'programs' : 'distributors';
+  return `To take ${ref} off ${use.record} ${id}, run ${command(`${plural} update ${id} --data ${shellQuoted({ [pick.field]: kept })}`)}.`;
+}
+
+/** The records that pick `item`, from `usedBy` as `GET /apps/{key}` answers it. */
+export function pickingRecords(item: AppFeature | undefined): PickingRecord[] {
+  if (item === undefined || !Array.isArray(item.usedBy)) return [];
+  return (item.usedBy as Array<{ record?: unknown; id?: unknown }>)
+    .filter((use) => typeof use.record === 'string' && (typeof use.id === 'number' || typeof use.id === 'string'))
+    .map((use) => ({ record: use.record as string, id: use.id as number | string }));
+}

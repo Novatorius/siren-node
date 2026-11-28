@@ -50,18 +50,21 @@ describe('review round 1, C10: init on a live Siren', () => {
     // A live login names its Siren as the current one, so init's hints reach it with no flags typed.
     writeFileSync(join(h.io.configDir, 'credentials.json'), JSON.stringify({ ...h.credentials(), current: BASE }), { mode: 0o600 });
     expect(await h.run(['apps', 'init']), h.err()).toBe(0);
-    const out = h.out();
+    // Review round 2, C2-17: through a pipe the Next block goes to standard error.
+    const out = h.err();
     expect(out).not.toContain('siren listen');
     expect(out).not.toContain('On a sandbox');
     expect(out).toMatch(/1 {2}Set SIREN_APP_URL to your https address +in \.env/);
     expect(out).toMatch(/2 {2}siren apps apply\b.*--live/);
   });
 
-  it('keeps the listen step on a sandbox', async () => {
+  // Review round 2, C2-2 (Source 16956): no Siren serves siren listen today, so init's Next never names it, on a sandbox either.
+  it('names the address first on a sandbox too, and mentions listen only as a tip', async () => {
     const h = harness([]);
     h.signedIn();
     expect(await h.run(['apps', 'init']), h.err()).toBe(0);
-    expect(h.out()).toContain('siren listen --forward-to localhost:3000/siren');
-    expect(h.out()).toContain('On a sandbox, you may leave SIREN_APP_URL unset');
+    expect(h.err()).not.toContain('siren listen --forward-to');
+    expect(h.err()).toMatch(/1 {2}Set SIREN_APP_URL to your https address +in \.env/);
+    expect(h.err()).toContain("On a sandbox with Siren's developer tools, the listen command can forward them to your machine instead");
   });
 });

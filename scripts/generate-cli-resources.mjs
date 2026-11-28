@@ -106,7 +106,8 @@ function route(method, path, operation) {
       const listed = (Array.isArray(property?.type) ? property.type : [property?.type]).filter((type) => typeof type === 'string' && type !== 'null');
       // `|null` marks a field Siren takes null for, so -d key=null clears it.
       const nullable = Array.isArray(property?.type) && property.type.includes('null');
-      if (listed.length === 1 && ['string', 'integer', 'number', 'boolean'].includes(listed[0])) types[name] = nullable ? `${listed[0]}|null` : listed[0];
+      // A list or an object is typed too, so -d reads a JSON value for it and help shows its shape (review round 2, C2-4).
+      if (listed.length === 1 && ['string', 'integer', 'number', 'boolean', 'array', 'object'].includes(listed[0])) types[name] = nullable ? `${listed[0]}|null` : listed[0];
     }
     if (Object.keys(types).length > 0) entry.types = types;
     // The values openapi allows for a body field, so help lists them and the tool refuses another before sending (review round 1, C11 and C20).
@@ -168,7 +169,7 @@ export function generate(specText) {
     "  readonly filters?: readonly { readonly name: string; readonly type: 'string' | 'integer' | 'number' | 'boolean'; readonly values?: readonly string[] }[];",
     '  /** The body fields Siren validates. */',
     '  readonly fields?: readonly string[];',
-    '  /** The scalar type openapi gives each body field it types plainly, by name, dotted for a nested field. `|null` marks one Siren takes null for. */',
+    '  /** The type openapi gives each body field it types plainly (a scalar, array or object), by name, dotted for a nested field. `|null` marks one Siren takes null for. */',
     '  readonly types?: Readonly<Record<string, string>>;',
     '  /** The values openapi allows for a body field, by name, dotted for a nested field. */',
     '  readonly enums?: Readonly<Record<string, readonly string[]>>;',

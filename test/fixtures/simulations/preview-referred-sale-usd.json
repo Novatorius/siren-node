@@ -1,0 +1,298 @@
+{
+  "_source": "POST /simulations/scenario as PR 1254's preview answered it on 2026-11-28 in uat-org, for siren simulate --referred-by 208 --line \"sku=STEIN qty=1 price=10900\", a USD line for program 16, which pays EUR. Review round 2, C2-6 and C2-7 (Source 16956). The ledger line's value is {} and records.transactionDetails holds the amount.",
+  "validation": {
+    "valid": true,
+    "errors": []
+  },
+  "applied": {
+    "programs": [],
+    "programGroups": [],
+    "distributors": [],
+    "collaborators": [],
+    "collaboratorGroups": []
+  },
+  "appliedKeys": {
+    "programs": {},
+    "programGroups": {},
+    "distributors": {},
+    "collaborators": {},
+    "collaboratorGroups": {}
+  },
+  "actions": [
+    {
+      "type": "site_visited",
+      "label": "visit",
+      "event": "site_visited",
+      "created": {
+        "opportunity": 39723
+      },
+      "error": null
+    },
+    {
+      "type": "sale_triggered",
+      "label": "sale",
+      "event": "sale_triggered",
+      "created": {
+        "transaction": 7594
+      },
+      "error": null
+    }
+  ],
+  "ledgers": {
+    "opportunities": [
+      {
+        "id": 39723,
+        "status": "active",
+        "producedBy": {
+          "index": 0,
+          "type": "site_visited",
+          "label": "visit"
+        }
+      }
+    ],
+    "engagements": [
+      {
+        "id": 41747,
+        "opportunityId": 39723,
+        "programId": 16,
+        "programName": "EU Partner Program",
+        "collaboratorId": 208,
+        "collaboratorName": "Paolo Ricci",
+        "status": "complete",
+        "score": 100,
+        "producedBy": {
+          "index": 0,
+          "type": "site_visited",
+          "label": "visit"
+        }
+      }
+    ],
+    "conversions": [
+      {
+        "id": 5706,
+        "opportunityId": 39723,
+        "engagementId": 41747,
+        "transactionId": 7594,
+        "obligationId": 5953,
+        "status": "pending",
+        "type": "sale",
+        "programId": 16,
+        "programName": "EU Partner Program",
+        "collaboratorId": 208,
+        "collaboratorName": "Paolo Ricci",
+        "producedBy": {
+          "index": 1,
+          "type": "sale_triggered",
+          "label": "sale"
+        }
+      }
+    ],
+    "obligations": [
+      {
+        "id": 5953,
+        "collaboratorId": 208,
+        "collaboratorName": "Paolo Ricci",
+        "programId": 16,
+        "programName": "EU Partner Program",
+        "units": "EUR",
+        "status": "draft",
+        "holdReason": "foreign_currency",
+        "awardType": "EUR",
+        "value": 1962,
+        "valueFormatted": "€19.62 EUR",
+        "opportunityId": 39723,
+        "engagementId": 41747,
+        "conversionId": 5706,
+        "transactionId": 7594,
+        "distributionId": null,
+        "producedBy": {
+          "index": 1,
+          "type": "sale_triggered",
+          "label": "sale"
+        }
+      }
+    ],
+    "transactions": [
+      {
+        "id": 7594,
+        "opportunityId": 39723,
+        "status": "complete",
+        "lineItems": [
+          {
+            "id": 10256,
+            "name": "STEIN",
+            "description": "STEIN",
+            "type": "product",
+            "quantity": 1,
+            "value": {},
+            "units": "USD"
+          }
+        ],
+        "programs": [
+          {
+            "conversionId": 5706,
+            "programId": 16,
+            "programName": "EU Partner Program",
+            "collaboratorId": 208,
+            "compilers": [
+              "includeLineItems"
+            ],
+            "percent": "18",
+            "baseAmount": 10900,
+            "lines": [
+              {
+                "lineItemId": 10256,
+                "name": "STEIN",
+                "type": "product",
+                "quantity": 1,
+                "lineTotal": 10900,
+                "counted": true,
+                "countedBy": "includeLineItems",
+                "reason": null,
+                "message": null
+              }
+            ]
+          }
+        ],
+        "producedBy": {
+          "index": 1,
+          "type": "sale_triggered",
+          "label": "sale"
+        }
+      }
+    ]
+  },
+  "records": {
+    "opportunities": [
+      {
+        "id": 39723,
+        "status": "active",
+        "lastTriggered": "2026-11-28 17:41:57",
+        "dateCreated": "2026-11-28 17:41:57",
+        "dateModified": "2026-11-28 17:41:57",
+        "producedBy": {
+          "index": 0,
+          "type": "site_visited",
+          "label": "visit"
+        }
+      }
+    ],
+    "engagements": [
+      {
+        "id": 41747,
+        "opportunityId": 39723,
+        "programId": 16,
+        "collaboratorId": 208,
+        "score": 100,
+        "status": "complete",
+        "dateCreated": "2026-11-28 17:41:57",
+        "dateModified": "2026-11-28 17:41:57",
+        "producedBy": {
+          "index": 0,
+          "type": "site_visited",
+          "label": "visit"
+        }
+      }
+    ],
+    "conversions": [
+      {
+        "id": 5706,
+        "engagementId": 41747,
+        "transactionId": 7594,
+        "obligationId": 5953,
+        "status": "pending",
+        "type": "sale",
+        "dateCreated": "2026-11-28 17:41:57",
+        "dateModified": "2026-11-28 17:41:57",
+        "wonZeroReward": 0,
+        "producedBy": {
+          "index": 1,
+          "type": "sale_triggered",
+          "label": "sale"
+        }
+      }
+    ],
+    "obligations": [
+      {
+        "id": 5953,
+        "collaboratorId": 208,
+        "status": "draft",
+        "awardType": "EUR",
+        "value": 1962,
+        "valueFormatted": "€19.62 EUR",
+        "payoutId": null,
+        "dateCreated": "2026-11-28 17:41:57",
+        "dateModified": "2026-11-28 17:41:57",
+        "holdReason": "foreign_currency",
+        "producedBy": {
+          "index": 1,
+          "type": "sale_triggered",
+          "label": "sale"
+        }
+      }
+    ],
+    "transactions": [
+      {
+        "id": 7594,
+        "status": "complete",
+        "dateCreated": "2026-11-28 17:41:57",
+        "isTest": 0,
+        "opportunityId": 39723,
+        "producedBy": {
+          "index": 1,
+          "type": "sale_triggered",
+          "label": "sale"
+        }
+      }
+    ],
+    "transactionDetails": [
+      {
+        "id": 10256,
+        "transactionId": 7594,
+        "description": "STEIN",
+        "type": "product",
+        "name": "STEIN",
+        "value": 10900,
+        "valueFormatted": "$109.00 USD",
+        "quantity": 1,
+        "units": "USD",
+        "producedBy": {
+          "index": 1,
+          "type": "sale_triggered",
+          "label": "sale"
+        }
+      }
+    ],
+    "distributions": [],
+    "metrics": [],
+    "allocations": []
+  },
+  "why": [
+    {
+      "transactionId": 7594,
+      "conversionId": 5706,
+      "obligationId": 5953,
+      "collaboratorId": 208,
+      "collaboratorName": "Paolo Ricci",
+      "programId": 16,
+      "programName": "EU Partner Program",
+      "action": {
+        "index": 0,
+        "type": "site_visited",
+        "label": "visit"
+      },
+      "reason": "site_visited",
+      "message": "Paolo Ricci earned in EU Partner Program on this sale because the scenario credits their referral link (action \"visit\")."
+    }
+  ],
+  "skipped": [],
+  "distributions": [],
+  "engine": {
+    "supportedFeatures": [],
+    "extensions": {
+      "siren-cloud-commerce": "siren-cloud-commerce",
+      "siren-cloud-connected-stores": "siren-cloud-connected-stores"
+    }
+  },
+  "simulated": true
+}

@@ -34,11 +34,11 @@ describe('apps-sdk-followups-1: an archived item', () => {
     expect(lines.some((line) => /^  notify-crm +app:1 · Post-conversion action · archived$/.test(line)), h.out()).toBe(true);
     // The capture predates the payout kind's new word, so Siren answered the old one.
     expect(lines.some((line) => /^  acme-ledger +app:2 · fulfillmentMethod$/.test(line)), h.out()).toBe(true);
-    expect(h.out().replace(/\n  /g, ' ')).toContain(
+    expect(h.err().replace(/\n  /g, ' ')).toContain(
       'Siren keeps an archived feature while a record selects it, and never calls it. ' +
         'Name it in siren.app.json again and run siren apps apply to bring it back.',
     );
-    expect(h.out().match(/keeps an archived feature/g)).toHaveLength(1);
+    expect(h.err().match(/keeps an archived feature/g)).toHaveLength(1);
   });
 
   it('keeps the target flags in the apply hint, and names the file as it was given', async () => {
@@ -46,7 +46,7 @@ describe('apps-sdk-followups-1: an archived item', () => {
     h.signedIn();
     h.write('my.app.json', exampleFile);
     expect(await h.run(['apps', 'apply', 'my.app.json', '--sandbox', '--yes']), h.err()).toBe(0);
-    expect(h.out().replace(/\n  /g, ' ')).toContain('Name it in my.app.json again and run siren apps apply my.app.json --sandbox to bring it back.');
+    expect(h.err().replace(/\n  /g, ' ')).toContain('Name it in my.app.json again and run siren apps apply my.app.json --sandbox to bring it back.');
   });
 
   it('says nothing about archiving when no item is archived', async () => {
@@ -99,10 +99,11 @@ describe('apps-sdk-followups-1: siren apps requests <id> reads the one request',
     h.signedIn();
     expect(await h.run(['apps', 'requests', ONE_ID]), h.err()).toBe(0);
     expect(h.out()).toContain('  Answer    {"outcome":"paid","reference":"TX-1"}\n');
-    expect(h.out()).toMatch(/ {2}From {6}jane@store\.invalid at Nov 17 \d\d:40 \S+\n/);
+    // Review round 2, C2-11: through a pipe the time is ISO 8601 with its offset.
+    expect(h.out()).toMatch(/ {2}From {6}jane@store\.invalid at 2026-11-17T\d\d:40:\d\d\+00:00\n/);
     const before = h.out().length;
     expect(await h.run(['apps', 'requests', ONE_ID]), h.err()).toBe(0);
-    expect(h.out().slice(before)).toMatch(/ {2}From {6}the app at Nov 17 \d\d:40 \S+\n/);
+    expect(h.out().slice(before)).toMatch(/ {2}From {6}the app at 2026-11-17T\d\d:40:\d\d\+00:00\n/);
 
     const waiting = harness([reply(200, { ...body, mode: 'ask', status: 'sent' }), reply(200, [])]);
     waiting.signedIn();
@@ -141,8 +142,9 @@ describe('apps-sdk-followups-1: how many of an app\'s requests need attention', 
     const h = harness([renamedReply('apps-list-200-count-1')]);
     h.signedIn();
     expect(await h.run(['apps', 'list', '--sandbox']), h.err()).toBe(0);
-    expect(h.out()).toMatch(/^acme-payouts\ton\t\d+\t1 request\t/m);
-    expect(h.out()).toMatch(/\nledger-sync\t\S+\t\d+\t–\t/);
+    // Review round 2, C2-34 (Source 16956): through a pipe ATTENTION is a number a script reads, 0 when none.
+    expect(h.out()).toMatch(/^acme-payouts\ton\t\d+\t1\t/m);
+    expect(h.out()).toMatch(/\nledger-sync\t\S+\t\d+\t0\t/);
     expect(h.err()).toContain('siren apps requests --app acme-payouts --attention --sandbox lists the 1 that needs you.\n');
   });
 

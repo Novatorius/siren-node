@@ -76,9 +76,9 @@ describe('siren apps rotate-key, rotate-secret and add-key', () => {
   it('rotate-key: a ✓ line, where the new key went with a short prefix, and a tip to restart the app', async () => {
     const h = withEnvFile([reply(200, { ...appRecord(), rawKey: RAW_KEY_2 })]);
     expect(await h.run(['apps', 'rotate-key', APP_KEY, '--yes']), h.err()).toBe(0);
-    expect(h.out()).toBe(
-      ['Rotated the key of acme-payouts', '', `  Key   ${RAW_KEY_2.slice(0, 16)}… in acme/.env.sandbox`, '', 'Siren revoked the old key. Restart your app so it reads the new one.', ''].join('\n'),
-    );
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
+    expect(h.out()).toBe(['Rotated the key of acme-payouts', '', `  Key   ${RAW_KEY_2.slice(0, 16)}… in acme/.env.sandbox`, ''].join('\n'));
+    expect(h.err()).toContain('Siren revoked the old key. Restart your app so it reads the new one.\n');
     expect(h.printed()).not.toContain(RAW_KEY_2);
   });
 
@@ -91,10 +91,10 @@ describe('siren apps rotate-key, rotate-secret and add-key', () => {
         '',
         '  Secret   in acme/.env.sandbox',
         '',
-        'Siren signs with the new secret from now on. Restart your app so it reads it.',
-        '',
       ].join('\n'),
     );
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
+    expect(h.err()).toContain('Siren signs with the new secret from now on. Restart your app so it reads it.\n');
     expect(h.printed()).not.toContain(SECRET_2);
   });
 
@@ -110,11 +110,10 @@ describe('siren apps rotate-key, rotate-secret and add-key', () => {
         '',
         `  Key   ${RAW_KEY_2.slice(0, 16)}… in acme/.env.sandbox`,
         '',
-        'Next',
-        '  siren apps apply   give the key the scopes your app file names',
-        '',
       ].join('\n'),
     );
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
+    expect(h.err()).toContain('Next\n  siren apps apply   give the key the scopes your app file names\n');
   });
 
   it('with no --yes and no terminal: nothing sent, why, and the command with --yes', async () => {

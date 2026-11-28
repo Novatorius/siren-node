@@ -1,7 +1,8 @@
 import type { HttpTransport } from '../../http';
 import type { CommandInput } from '../context';
 import { recordLink } from '../links';
-import { day, minute } from '../record-view';
+import { day, minute, zoneName } from '../record-view';
+import { isoTime } from '../times';
 import { clean, styleFor } from '../style';
 import { CliUsageError } from '../targets';
 import { argInWords, call, columns, fieldRefusal, gated, idsInWords, itemsOf, printNext, readJsonObject, transportFor } from './condition-sets';
@@ -59,9 +60,13 @@ function logLimitOf(value: string | boolean | undefined, otherwise: number): num
   return Number(value);
 }
 
-/** A log line: when, who, and Siren's sentence for what happened. */
-function logLine(line: Record<string, unknown>, zone: string | undefined): string {
-  const when = typeof line.happenedAt === 'string' ? minute(line.happenedAt, zone) : '';
+/**
+ * A log line: when, who, and Siren's sentence for what happened. `plain` is
+ * a pipe, where the time is ISO 8601 with its offset. A terminal names the
+ * zone (review round 2, C2-11).
+ */
+function logLine(line: Record<string, unknown>, zone: string | undefined, plain: boolean): string {
+  const when = typeof line.happenedAt === 'string' ? (plain ? isoTime(line.happenedAt) ?? clean(line.happenedAt) : `${minute(line.happenedAt, zone)} ${zoneName(zone)}`) : '';
   const who = line.collaboratorId === null || line.collaboratorId === undefined ? 'no one' : `collaborator ${clean(String(line.collaboratorId))}`;
   return `${when}  ${who}  ${clean(String(line.message ?? line.outcome ?? ''))}`.trim();
 }
@@ -148,7 +153,7 @@ export async function enrollersGet(input: CommandInput): Promise<number> {
   if (enroller.onlyWhileMatching === true) rows.push(['only while matching', 'yes']);
   if (typeof enroller.addForDays === 'number') rows.push(['for', `${enroller.addForDays} days`]);
   if (typeof enroller.needsFix === 'string' && enroller.needsFix !== '') rows.push(['needs fixing', clean(enroller.needsFix)]);
-  if (typeof enroller.dateCreated === 'string') rows.push(['created', day(enroller.dateCreated, zone)]);
+  if (typeof enroller.dateCreated === 'string') rows.push(['created', out.rich ? day(enroller.dateCreated, zone) : isoTime(enroller.dateCreated) ?? clean(enroller.dateCreated)]);
   const lines = itemsOf(log?.body);
   const total = log?.total ?? lines.length;
   if (log !== undefined && lines.length === 0) rows.push(['log', 'nothing yet']);
@@ -156,7 +161,7 @@ export async function enrollersGet(input: CommandInput): Promise<number> {
   const labelWidth = Math.max(...rows.map(([label]) => label.length)) + 2;
   const view = [out.bold(fit(`enroller ${clean(String(enroller.id ?? id))}${typeof enroller.name === 'string' ? ` · ${clean(enroller.name)}` : ''}`)), '', ...rows.map(([label, value]) => fit(`  ${out.dim(label.padEnd(labelWidth))}${value}`))];
   if (lines.length > 0) {
-    view.push('', `  ${out.bold(`log (${total})`)}`, ...lines.map((line) => fit(`    ${logLine(line, zone)}`)));
+    view.push('', `  ${out.bold(`log (${total})`)}`, ...lines.map((line) => fit(`    ${logLine(line, zone, !out.rich)}`)));
     if (total > lines.length) view.push(`    and ${total - lines.length} more`);
   }
   run.print([...view, '', url].join('\n'));
@@ -193,7 +198,7 @@ export async function enrollersLog(input: CommandInput): Promise<number> {
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);
-  for (const line of lines) run.print(out.fold(logLine(line, input.io.env.TZ)));
+  for (const line of lines) run.print(out.fold(logLine(line, input.io.env.TZ, !out.rich)));
   const total = answer.total ?? lines.length;
   if (total > lines.length) input.io.stderr(`${lines.length} of ${total} lines.${limit < 100 ? ' --limit 100 reads more.' : ''}\n`);
   return 0;

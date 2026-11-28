@@ -176,7 +176,9 @@ describe('siren logs tail', () => {
     const h = harness([reply(404, { error: { message: 'Not found.' } })]);
     h.signedIn();
     expect(await h.run(['logs', 'tail'])).toBe(1);
-    expect(h.err().replace(/\s+/g, ' ')).toContain("This Siren doesn't have a log feed yet.");
+    // Review round 2, C2-2: it names the tool the Siren lacks and what makes it available, not "older than this tool".
+    expect(h.err().replace(/\s+/g, ' ')).toContain("sandbox.sirenaffiliates.com doesn't have Siren's developer tools yet, which siren logs tail needs. They come in a later Siren release.");
+    expect(h.err()).not.toContain('older than this tool');
     expect(h.out() + h.err()).not.toContain('Tailing');
   });
 
