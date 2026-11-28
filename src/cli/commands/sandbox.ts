@@ -214,7 +214,7 @@ export async function create(input: CommandInput): Promise<number> {
   const json = input.values.json === true;
   const from = text(input.values.from);
   if (from === undefined) throw new CliUsageError('siren sandbox create needs --from with the slug or id of the live organization to copy.');
-  await onSandbox(run, 'sandbox create');
+  await onSandbox(run, 'sandbox create', false, 'sandboxCreate');
 
   const live = await liveContext(run, input);
   if (live.target.baseUrl === run.target.baseUrl) {
@@ -267,7 +267,7 @@ export async function create(input: CommandInput): Promise<number> {
   let org: Membership;
   let scope: Awaited<ReturnType<typeof borrowOrg>>;
   try {
-    const made = await orNotYet(run, 'sandbox', () => writeRecord<{ org?: Membership }>(transportOf(run), 'POST', '/sandbox/orgs', { name }));
+    const made = await orNotYet(run, 'sandboxCreate', () => writeRecord<{ org?: Membership }>(transportOf(run), 'POST', '/sandbox/orgs', { name }));
     if (!isJsonObject(made.org) || typeof made.org.orgId !== 'number') throw new CliRefusal("Siren made the organization but didn't say which it is.", { why: 'Its answer named no organization id, so the copy stopped there.', fix: input.command('sandbox list'), fixWords: 'to find it' });
     org = made.org;
     // A token for the new organization, for this run only.
@@ -453,7 +453,7 @@ export async function create(input: CommandInput): Promise<number> {
 export async function list(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const json = input.values.json === true;
-  await onSandbox(run, 'sandbox list', true);
+  await onSandbox(run, 'sandbox list', true, 'sandboxList');
   const memberships = await run.withAccessToken((token) => run.auth.memberships(token));
   const copies = await new SandboxRecords(input.io.configDir).all();
   const fromOf = (orgId: number) => copies.find((copy) => copy.baseUrl === run.target.baseUrl && copy.orgId === orgId)?.from ?? null;
@@ -511,7 +511,7 @@ const CLEARED_ROWS: ReadonlyArray<readonly [string, readonly string[]]> = [
 export async function reset(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const json = input.values.json === true;
-  const org = await orgScope(run, input, await onSandbox(run, 'sandbox reset'), 'sandbox reset');
+  const org = await orgScope(run, input, await onSandbox(run, 'sandbox reset', false, 'sandboxReset'), 'sandbox reset');
   const slug = org.orgSlug;
   let typed = text(input.values.confirm);
   if (typed === undefined) {
@@ -528,7 +528,7 @@ export async function reset(input: CommandInput): Promise<number> {
     throw new CliRefusal(`${typed === '' ? 'Nothing' : typed} is not ${slug}, so nothing was cleared.`, { why: 'A reset needs the organization typed, so a slip clears nothing.', fix: input.command(`sandbox reset${org.flag} --confirm ${slug}`) });
   }
 
-  const answer = await orNotYet(run, 'sandbox', () => writeRecord<ResetAnswer>(org.http, 'POST', '/sandbox/reset', { confirm: typed }));
+  const answer = await orNotYet(run, 'sandboxReset', () => writeRecord<ResetAnswer>(org.http, 'POST', '/sandbox/reset', { confirm: typed }));
   if (json) {
     printJson(input, answer);
     return 0;
@@ -597,7 +597,7 @@ export async function inbox(input: CommandInput): Promise<number> {
   const limit = raw === undefined ? INBOX_DEFAULT : Number(raw);
   if (!Number.isInteger(limit) || limit < 1 || limit > INBOX_MAX) throw new CliUsageError(`--limit takes a whole number from 1 to ${INBOX_MAX}.`);
 
-  const org = await orgScope(run, input, await onSandbox(run, 'sandbox inbox', true), 'sandbox inbox');
+  const org = await orgScope(run, input, await onSandbox(run, 'sandbox inbox', true, 'sandboxInbox'), 'sandbox inbox');
   const http = org.http;
   const style = styleFor(input.io, 'stdout', { json });
   const slug = org.orgSlug;
@@ -622,7 +622,7 @@ export async function inbox(input: CommandInput): Promise<number> {
     return 0;
   }
 
-  const page = await orNotYet(run, 'sandbox', () => readObject<{ emails?: InboxEmail[]; total?: number }>(http, '/sandbox/inbox', { number: limit, offset: 0 }));
+  const page = await orNotYet(run, 'sandboxInbox', () => readObject<{ emails?: InboxEmail[]; total?: number }>(http, '/sandbox/inbox', { number: limit, offset: 0 }));
   const emails = Array.isArray(page.emails) ? page.emails : [];
   if (json) {
     printJson(input, { emails, total: page.total ?? emails.length });

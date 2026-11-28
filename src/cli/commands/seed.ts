@@ -72,7 +72,7 @@ export async function seed(input: CommandInput): Promise<number> {
     body.seed = Number(raw);
   }
   const run = contextOf(input);
-  const org = await orgScope(run, input, await onSandbox(run, 'seed'), 'seed');
+  const org = await orgScope(run, input, await onSandbox(run, 'seed', false, 'seed'), 'seed');
   const slug = clean(org.orgSlug);
   const http = org.http;
 

@@ -29,6 +29,7 @@ import type { CliIo } from './io';
 import { CliRefusal, CliUsageError, LIVE_BASE_URL, commandLine, hostName, httpDetail, resolveTarget } from './targets';
 import { nearest } from './suggest';
 import { Style, clean, hanging, styleFor, wrapWords } from './style';
+import { DEV_TOOLS_WORDS } from './sandboxes';
 import { ConnectionError, NotFoundError, SirenError } from '../errors';
 import { SANDBOX_BASE_URL } from '../http';
 import type { Target } from './targets';
@@ -829,12 +830,13 @@ const SPECS: Record<Command, CommandSpec> = {
     run: recipes.recipesFetch,
   },
   'condition-sets list': {
-    usage: 'condition-sets list [--json]',
+    usage: 'condition-sets list [--limit <n>] [--json]',
     summary: 'List the condition sets, the saved lists of conditions Siren checks each day, such as joined in the last 30 days, with when Siren last checked each.',
     group: 'Condition sets',
     short: 'List the condition sets',
-    options: { json: { type: 'boolean' } },
-    flags: { json: JSON_FLAG },
+    options: { limit: { type: 'string' }, json: { type: 'boolean' } },
+    // Review round 2, C2-27: it takes --limit, as the other lists do.
+    flags: { limit: ['--limit <n>', 'How many sets to list'], json: JSON_FLAG },
     examples: ['siren condition-sets list'],
     positionals: [0, 0],
     readsOnly: true,
@@ -854,7 +856,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'condition-sets matches': {
     usage: 'condition-sets matches (<id> | <file> | -) [--limit <n>] [--json]',
-    summary: 'Count who matches a condition set now and name the first few. Given a file, or - for standard input, it counts who would match conditions not yet saved, and saves nothing.',
+    summary: "Count who matches a condition set now and name the first few. Given a file, or - for standard input, it counts who would match conditions not yet saved, reads each condition back as a sentence, and saves nothing. A money amount in a condition is a whole number in the currency's smallest unit: 5000 is $50.00.",
     group: 'Condition sets',
     short: 'Count and name who matches now',
     options: { limit: { type: 'string' }, json: { type: 'boolean' } },
@@ -866,7 +868,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'condition-sets create': {
     usage: 'condition-sets create (<file> | -) [--json]',
-    summary: 'Make a condition set from JSON with name and conditions. siren condition-sets conditions lists the conditions and the values each takes, and siren condition-sets matches <file> counts its matches before you make it.',
+    summary: "Make a condition set from JSON with name and conditions. siren condition-sets conditions lists the conditions and the values each takes, and siren condition-sets matches <file> counts its matches before you make it. A money amount in a condition is a whole number in the currency's smallest unit: 5000 is $50.00.",
     group: 'Condition sets',
     short: 'Make a condition set from JSON',
     options: { json: { type: 'boolean' } },
@@ -877,7 +879,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'condition-sets conditions': {
     usage: 'condition-sets conditions [--json]',
-    summary: 'List the conditions a set can use, each with its sentence and the values it takes.',
+    summary: "List the conditions a set can use, each with its sentence and the values it takes. A money amount is a whole number in the currency's smallest unit: 5000 is $50.00, in the currency the condition names.",
     group: 'Condition sets',
     short: 'List the conditions a set can use',
     options: { json: { type: 'boolean' } },
@@ -983,6 +985,16 @@ function section(style: Style, heading: string, lines: readonly string[]): strin
   return [style.bold(heading.toUpperCase()), ...lines, ''];
 }
 
+/**
+ * The note under a group whose commands need what not every Siren serves yet,
+ * so siren --help doesn't present them as working everywhere (review round
+ * 2, C2-2). The words live in DEV_TOOLS_WORDS.
+ */
+function groupNote(style: Style, group: (typeof GROUPS)[number]): string[] {
+  const note = group === 'Developer tools' ? DEV_TOOLS_WORDS.helpTools : group === 'Sandbox' ? DEV_TOOLS_WORDS.helpSandbox : undefined;
+  return note === undefined ? [] : ['', ...hanging('  ', note, '  ', style.width).split('\n').map((line) => style.dim(line))];
+}
+
 /** The commands of `group` that `commands` holds, one aligned line each. */
 function commandRows(style: Style, commands: readonly Command[]): string[] {
   return columns(
@@ -1025,7 +1037,7 @@ function helpText(style: Style): string {
     ...GROUPS.flatMap((group) =>
       group === 'Records'
         ? section(style, group, recordRows(style))
-        : section(style, group, commandRows(style, COMMANDS.filter((command) => SPECS[command].group === group))),
+        : section(style, group, [...commandRows(style, COMMANDS.filter((command) => SPECS[command].group === group)), ...groupNote(style, group)]),
     ),
     ...section(style, 'Flags', columns([...GLOBAL_FLAGS, ['-v, --version', 'Show the version']], 22, (text) => text, style.width)),
     ...section(

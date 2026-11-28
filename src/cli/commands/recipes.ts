@@ -6,8 +6,12 @@ import { RecipesResource, recipeProblems } from '../../resources/recipes';
 import type { Recipe, RecipeCatalogEntry, RecipeCatalogFilters, RecipeImport, RecipePreview, RecipeProblem } from '../../resources/recipes';
 import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
+import { enumProblem } from '../recipe-schema';
+import { stamp, zoneName } from '../record-view';
 import { REPORT_WIDTH, clean, hanging, styleFor } from '../style';
+import type { NextStep, Style } from '../style';
 import { CliRefusal, CliUsageError, hostName } from '../targets';
+import { isoTime, withIsoTimes } from '../times';
 import { orgNamed } from './apply';
 
 /*
@@ -103,7 +107,8 @@ function refusalOf(error: unknown, read: ReadRecipe, again: string): unknown {
   if (problems.length === 0) return error;
   return new CliRefusal(`${read.shown} has ${problems.length === 1 ? 'a problem' : `${problems.length} problems`}.`, {
     why: 'Siren checks a recipe before it makes anything, so nothing was made.',
-    problems: problems.map((problem) => ({ at: say(problem.path ?? 'recipe'), message: problemMessage(problem) })),
+    // A wrong value names the values the field takes, from the bundled schema (review round 2, C2-16).
+    problems: problems.map((problem) => ({ at: say(problem.path ?? 'recipe'), message: (typeof problem.path === 'string' ? enumProblem(read.recipe, problem.path) : undefined) ?? problemMessage(problem) })),
     fixLead: read.fileName === undefined ? 'Fix the recipe, then run' : `Fix ${problems.length === 1 ? 'it' : 'them'} in ${read.shown}, then run`,
     fix: again,
     fixWords: 'again',
@@ -158,6 +163,8 @@ interface Copies {
   list: string;
   /** The section's word for one record, such as `program`. */
   one: string;
+  /** The section's word for more than one, such as `programs`. */
+  many: string;
   /** The ids of the records here that share a name with the recipe's, in the order found. */
   ids: number[];
 }
@@ -194,12 +201,46 @@ async function copiesOf(run: CommandContext, recipe: Recipe): Promise<Copies[]> 
     found.push({
       count,
       one: kind.one,
+      many: kind.many,
       ids: matched.flatMap((name) => here.get(name) ?? []),
       list: kind.list,
       line: count === 1 ? `1 ${kind.one} here already has this name. Applying makes a copy.` : `${count} ${kind.many} here already have these names. Applying makes copies.`,
     });
   }
   return found;
+}
+
+/**
+ * The Next steps for a recipe whose records this organization has already:
+ * change the one here, or apply it again making copies. A plain apply of a
+ * recipe applied before is refused, so neither step names it (review round
+ * 2, C2-10).
+ */
+function copySteps(run: CommandContext, out: Style, given: string, copies: readonly Copies[], yes = ''): NextStep[] {
+  return [
+    ...copies.map((copy) =>
+      copy.count === 1 && copy.ids.length > 0
+        ? { text: out.command(run.command(`${copy.list} update ${copy.ids[0]} -d <field>=<value>`)), aside: `change the ${copy.one} here` }
+        : { text: out.command(run.command(`${copy.list} list`)), aside: `see the ${copy.many} here` },
+    ),
+    { text: out.command(run.command(`recipes apply ${given} --again --copy${yes}`)), aside: 'make the copies anyway' },
+  ];
+}
+
+/**
+ * A report's Next block: under the report in a terminal, and on standard
+ * error through a pipe, so standard output holds the report alone, as the
+ * lists do (review round 1, C12, and round 2, C2-17).
+ */
+function printReport(run: CommandContext, input: CommandInput, out: Style, report: Parameters<Style['report']>[0]): void {
+  const next = report.next ?? [];
+  if (out.rich || next.length === 0) {
+    run.print(out.report(report).replace(/\n$/, ''));
+    return;
+  }
+  run.print(out.report({ ...report, next: [] }).replace(/\n$/, ''));
+  const err = styleFor(input.io, 'stderr', input.values);
+  input.io.stderr(err.report({ headline: '', mark: false, next }).replace(/^\n/, ''));
 }
 
 /** `siren recipes preview <file|->`: what applying it would make. Writes nothing. */
@@ -221,20 +262,16 @@ export async function recipesPreview(input: CommandInput): Promise<number> {
   if (input.values.quiet === true) return 0;
   const out = styleFor(input.io, 'stdout', input.values);
   const copies = await copiesOf(run, read.recipe);
-  const apply = { text: out.command(run.command(`recipes apply ${given}`)), aside: copies.length > 0 ? 'apply it anyway, making the copies' : 'apply it, after asking' };
+  const apply = { text: out.command(run.command(`recipes apply ${given}`)), aside: 'apply it, after asking' };
   // The warning comes first, where it can't be missed under the sections and Next.
   for (const copy of copies) run.print(out.warning(copy.line));
-  run.print(
-    out
-      .report({
-        headline: `${out.bold(read.shown)} would make ${preview.sections.some((section) => section.count > 0) ? 'these' : 'nothing'} in ${orgNamed(run.current())}.`,
-        mark: false,
-        rows: [...sectionRows(preview), ...preview.variables.map((variable) => [`Needs`, `${say(variable.name)} (a ${say(variable.type)}, --var ${say(variable.key)}=<id>)`] as [string, string])],
-        // A recipe that copies records leads with the list of them, not with apply.
-        next: copies.length > 0 ? [...copies.map((copy) => ({ text: out.command(run.command(`${copy.list} list`)), aside: 'see the ones here' })), apply] : [apply],
-      })
-      .replace(/\n$/, ''),
-  );
+  printReport(run, input, out, {
+    headline: `${out.bold(read.shown)} would make ${preview.sections.some((section) => section.count > 0) ? 'these' : 'nothing'} in ${orgNamed(run.current())}.`,
+    mark: false,
+    rows: [...sectionRows(preview), ...preview.variables.map((variable) => [`Needs`, `${say(variable.name)} (a ${say(variable.type)}, --var ${say(variable.key)}=<id>)`] as [string, string])],
+    // A recipe that copies records leads with changing the one here, then making copies on purpose.
+    next: copies.length > 0 ? copySteps(run, out, given, copies) : [apply],
+  });
   return 0;
 }
 
@@ -319,7 +356,7 @@ export async function recipesApply(input: CommandInput): Promise<number> {
       io.stderr(
         err.rich
           ? `${err.warning("Nothing sent: there's no terminal to ask in.")}\n${err.next(`${err.command(yes)} applies it without asking.`)}\n`
-          : `siren: Nothing was sent. Run ${yes} to apply it without asking.\n`,
+          : `siren: Nothing was sent: there's no terminal to ask in. Run ${yes} to apply it without asking.\n`,
       );
       return 1;
     }
@@ -341,10 +378,14 @@ export async function recipesApply(input: CommandInput): Promise<number> {
   } catch (error) {
     const earlier = RecipesResource.earlierImport(error);
     if (error instanceof ConflictError && earlier !== undefined) {
+      // Applying again makes the records anew, so the way out names changing the one here, or copies on purpose (review round 2, C2-10).
+      const found = copies.length > 0 ? copies : await copiesOf(run, read.recipe).catch(() => [] as Copies[]);
+      const first = found.find((copy) => copy.ids.length > 0);
       throw new CliRefusal(`${read.shown} is applied in ${org} already.`, {
-        why: 'Siren applies the same recipe once under its import key, so it made nothing new.',
-        fix: run.command(`recipes status ${earlier.jobId}`),
-        fixWords: `to see it, or add --again to apply it again as an update`,
+        why: `Siren applies the same recipe once under its import key, so it made nothing new. ${run.command(`recipes status ${earlier.jobId}`)} shows that import.`,
+        fixLead: first === undefined ? 'Run' : `Change what it made with ${run.command(`${first.list} update ${first.ids[0]} -d <field>=<value>`)}, or run`,
+        fix: run.command(`recipes apply ${given} --again${found.length > 0 ? ' --copy' : ''}${values.yes === true ? ' --yes' : ''}`),
+        fixWords: found.length > 0 ? 'to make its records again as copies' : 'to apply it again, which makes its records anew',
       });
     }
     throw refusalOf(error, read, again);
@@ -488,7 +529,8 @@ export async function recipesImports(input: CommandInput): Promise<number> {
   await run.signedIn();
   const items = await run.siren().recipes.imports(limit === undefined ? {} : { limit });
   if (input.values.json === true) {
-    run.print(JSON.stringify(items, null, 2));
+    // Times in ISO 8601 with their offset, so a script can sort them (review round 2, C2-11).
+    run.print(JSON.stringify(withIsoTimes(items), null, 2));
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);
@@ -498,8 +540,12 @@ export async function recipesImports(input: CommandInput): Promise<number> {
     return 0;
   }
   const width = out.rich ? Math.min(input.io.screen?.size?.columns ?? REPORT_WIDTH, REPORT_WIDTH) : Number.POSITIVE_INFINITY;
-  const rows = items.map((item) => [item.jobId, say(item.dateCreated).slice(0, 16).replace('T', ' '), say(item.status), `${item.processedItems}/${item.totalItems}`, say(item.source?.fileName ?? item.source?.kind ?? '')]);
-  for (const line of out.table(['ID', 'STARTED', 'STATUS', 'DONE', 'FROM'], rows, width)) run.print(line);
+  // Review round 2, C2-11: Siren writes the start in UTC with no zone. A terminal shows it in the reader's zone and names
+  // the zone, and a pipe gets ISO 8601 with its offset, which sorts and compares.
+  const zone = input.io.env.TZ;
+  const started = (value: unknown) => (out.rich ? (typeof value === 'string' ? stamp(value, zone, input.io.now()) : say(value)) : (isoTime(value) ?? say(value)));
+  const rows = items.map((item) => [item.jobId, started(item.dateCreated), say(item.status), `${item.processedItems}/${item.totalItems}`, say(item.source?.fileName ?? item.source?.kind ?? '')]);
+  for (const line of out.table(['ID', out.rich ? `STARTED (${zoneName(zone)})` : 'STARTED', 'STATUS', 'DONE', 'FROM'], rows, width)) run.print(line);
   // Through a pipe, standard output holds the table alone (review of PR 94).
   hint(input, out, out.next(`${out.command(run.command(`recipes status ${items[0]!.jobId}`))} shows one.`));
   return 0;
@@ -523,16 +569,53 @@ export async function recipesExport(input: CommandInput): Promise<number> {
     return 0;
   }
   const include = typeof input.values.include === 'string' ? input.values.include.split(',').map((part) => part.trim()).filter((part) => part !== '') : [];
-  const exported = await recipes.export({ include });
+  const err = styleFor(input.io, 'stderr', input.values);
+  // Siren can take most of a minute to export, so standard error says what it is reading, with a spinner in a terminal (review round 2, C2-13).
+  const spinner = input.values.quiet === true ? undefined : err.spinner(`Reading the setup of ${orgNamed(run.current())}${include.length > 0 ? ` (${include.join(', ')})` : ''}`, (text) => input.io.stderr(text));
+  let exported: Awaited<ReturnType<typeof recipes.export>>;
+  try {
+    exported = await recipes.export({ include });
+  } finally {
+    spinner?.cancel();
+  }
   run.print(JSON.stringify(exported.recipe, null, 2));
-  // What the export left out goes to standard error, so the recipe on standard output stays whole.
+  // What the export left out goes to standard error as a note, so the recipe on standard output stays whole (review round 2, C2-33).
   const left = Object.entries(exported.skipped).filter(([, rows]) => Array.isArray(rows) && rows.length > 0);
   if (left.length > 0) {
-    const err = styleFor(input.io, 'stderr', input.values);
-    const line = `Left out: ${left.map(([section, rows]) => `${(rows as unknown[]).length} ${say(section)}`).join(', ')}, such as drafts.`;
-    input.io.stderr(`${err.rich ? err.dim(line) : `siren: ${line}`}\n`);
+    const line = `Left out of the recipe: ${andList(left.map(([section, rows]) => leftOutWords(section, rows as unknown[])))}.`;
+    input.io.stderr(`${err.rich ? err.dim(line) : line}\n`);
   }
   return 0;
+}
+
+/** Each section's words for one record and for more, such as enroller and enrollers. */
+const RECORD_WORDS: Readonly<Record<string, readonly [string, string]>> = {
+  programs: ['program', 'programs'],
+  programGroups: ['program group', 'program groups'],
+  distributors: ['distributor', 'distributors'],
+  collaborators: ['person', 'people'],
+  collaboratorGroups: ['group', 'groups'],
+  products: ['product', 'products'],
+  mappings: ['mapping', 'mappings'],
+  currencies: ['currency', 'currencies'],
+  autofulfillers: ['autofulfiller', 'autofulfillers'],
+  notifications: ['notification', 'notifications'],
+  customEvents: ['custom event', 'custom events'],
+  enrollers: ['enroller', 'enrollers'],
+  conditionSets: ['condition set', 'condition sets'],
+  coupons: ['coupon', 'coupons'],
+};
+
+/** One section the export left out, such as `1 enroller (draft)`, with the reasons Siren gave. */
+function leftOutWords(section: string, rows: readonly unknown[]): string {
+  const [one, many] = RECORD_WORDS[section] ?? [say(section).replace(/s$/, ''), say(section)];
+  const reasons = [...new Set(rows.map((row) => (typeof row === 'object' && row !== null && typeof (row as { reason?: unknown }).reason === 'string' ? say((row as { reason: string }).reason) : '')).filter((reason) => reason !== ''))];
+  return `${rows.length} ${rows.length === 1 ? one : many}${reasons.length > 0 ? ` (${reasons.join(', ')})` : ''}`;
+}
+
+/** `["a", "b", "c"]` as `a, b and c`. */
+function andList(words: readonly string[]): string {
+  return words.length <= 1 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 }
 
 /** The catalog filters from their flags: --type, --goal, --tier, --integrations, --features, --search and --limit. */

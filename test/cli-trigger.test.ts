@@ -105,10 +105,13 @@ describe('siren trigger <event>', () => {
   });
 
   it('runs on a sandbox only: a live target is refused with --live, and nothing is sent with the session', async () => {
-    const h = harness([reply(201, sale())], { edition: 'production' });
+    // The sandbox answers 401 for its test activity route, so it serves it and the fix names it (review round 2, C2-2).
+    const h = harness([reply(401, { error: { message: 'Authentication required.' } })], { edition: 'production' });
     h.signedIn(live());
     expect(await h.run(['trigger', 'sale', '--base-url', BASE, '--live'])).toBe(1);
-    expect(h.paths()).toEqual([]);
+    // The only request is that check of the sandbox's route, which carries no credential.
+    expect(h.http.requests.map((request) => request.url)).toEqual([`${SANDBOX_BASE_URL}/test-activity/sales/1`]);
+    expect(h.http.requests[0]!.headers.authorization).toBeUndefined();
     expect(h.err()).toContain('runs on a sandbox only');
     expect(h.err()).toContain('siren login --sandbox');
   });
@@ -259,10 +262,12 @@ describe('siren trigger ask <app> <feature>', () => {
   });
 
   it('refuses a payout method on a live organization outright, even with --yes, and names a sandbox', async () => {
-    const h = harness([reply(200, app([{ key: 'payout', kind: 'payoutMethod' }]))], { edition: 'production' });
+    // The sandbox answers 401 for /apps, so it serves sample asks and the fix names it (review round 2, C2-2).
+    const h = harness([reply(200, app([{ key: 'payout', kind: 'payoutMethod' }])), reply(401, { error: { message: 'Authentication required.' } })], { edition: 'production' });
     h.signedIn(live());
     expect(await h.run(['trigger', 'ask', 'acme-crm', 'payout', '--base-url', BASE, '--live', '--yes'])).toBe(1);
-    expect(h.paths()).toEqual(['GET /apps/acme-crm']);
+    expect(h.paths()).toEqual(['GET /apps/acme-crm', 'GET /apps']);
+    expect(h.http.requests[1]!.url).toBe(`${SANDBOX_BASE_URL}/apps`);
     expect(h.err()).toContain('acme-crm › payout is a payout method, so Siren sends it no sample in Acme (3), live.');
     expect(h.err()).toContain("An app that doesn't read the request's test flag could pay out on a sample.");
     expect(h.err()).toContain('siren login --sandbox');
@@ -387,7 +392,8 @@ describe('siren fixtures <file>', () => {
     h.signedIn(live());
     h.write('flow.json', JSON.stringify({ fixtures: [{ name: 'sale', trigger: 'sale' }] }));
     expect(await h.run(['fixtures', 'flow.json', '--base-url', BASE, '--live'])).toBe(1);
-    expect(h.paths()).toEqual([]);
+    // Only the check of the sandbox's route goes out, with no credential (review round 2, C2-2).
+    expect(h.http.requests.map((request) => request.url)).toEqual([`${SANDBOX_BASE_URL}/test-activity/sales/1`]);
   });
 
   it("checks an ask step's app and feature keys as trigger ask does, before sending it", async () => {
@@ -425,7 +431,8 @@ describe('siren fixtures <file>', () => {
     h.signedIn(live());
     h.write('flow.json', flow);
     expect(await h.run(['fixtures', 'flow.json', '--base-url', BASE, '--live', '--yes'])).toBe(1);
-    expect(h.paths()).toEqual(['GET /apps/acme-crm', 'POST /apps/acme-crm/features/notify/test', 'GET /apps/requests', 'GET /apps/acme-crm']);
+    // The last read is the check of the sandbox's /apps route (review round 2, C2-2).
+    expect(h.paths()).toEqual(['GET /apps/acme-crm', 'POST /apps/acme-crm/features/notify/test', 'GET /apps/requests', 'GET /apps/acme-crm', 'GET /apps']);
     expect(h.err()).toContain('acme-crm › notify receives a sample request marked test in Acme (3), live.');
     expect(h.err()).toContain('acme-crm › payout is a payout method');
 
@@ -441,10 +448,14 @@ describe('siren fixtures <file>', () => {
 describe('what Siren sends, printed', () => {
   /** Siren's text with an escape sequence, a link and a bell in it, which must never reach the screen. */
   const sly = (text: string) => `${text}\u001b[2J\u001b]8;;https://evil.example\u0007\u009b1A`;
-  /** No control character is left, only the line breaks, and no line passes 80 columns. */
-  const clear = (text: string) => {
+  /**
+   * No control character is left, only the line breaks, and no line passes 80
+   * columns, unless `wraps` is false: piped simulate output keeps each
+   * sentence whole (review round 2, C2-8, Source 16956).
+   */
+  const clear = (text: string, wraps = true) => {
     expect(text).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
-    for (const line of text.split('\n')) expect([...line].length, line).toBeLessThanOrEqual(80);
+    if (wraps) for (const line of text.split('\n')) expect([...line].length, line).toBeLessThanOrEqual(80);
   };
   const slySession = () => ({ [SANDBOX_BASE_URL]: session({ orgName: sly('Acme') }) });
   const slySale = (overrides: Record<string, unknown> = {}) =>
@@ -483,7 +494,7 @@ describe('what Siren sends, printed', () => {
     sim.signedIn(slySession());
     sim.write('flow.json', '{"actions":[]}');
     expect(await sim.run(['simulate', 'flow.json']), sim.err()).toBe(1);
-    clear(sim.out());
+    clear(sim.out(), false);
     expect(sim.out()).toContain('Partner program counted $5.00 USD of it');
 
     const steps = harness([reply(201, slySale()), reply(202, { test: true, request: { ...requestRow({ id: REQUEST, status: sly('applied') }), data: {}, answer: { note: sly('ok') }, answeredByUser: null } })]);
@@ -524,8 +535,8 @@ describe('siren trigger on a Siren without test activity', () => {
     h.signedIn();
     expect(await h.run(['trigger', 'sale', '--collaborator', '42', '--program', '3', '--amount', '4999', '--currency', 'USD'])).toBe(1);
     const flat = h.err().replace(/\s+/g, ' ');
-    expect(flat).toContain("This Siren doesn't have test activity yet.");
-    expect(flat).toContain('answered 404 for POST /test-activity');
+    // Review round 2, C2-2: it names the tool the Siren lacks and what makes it available.
+    expect(flat).toContain("sandbox.sirenaffiliates.com doesn't have Siren's developer tools yet, which siren trigger needs. They come in a later Siren release.");
     expect(h.out()).not.toContain('recorded');
   });
 

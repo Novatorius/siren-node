@@ -1,0 +1,159 @@
+{
+  "_source": "POST /simulations/scenario as PR 1254's preview answered it on 2026-11-28 in uat-org, for siren simulate --direct --line \"sku=TEE qty=2 price=2500\". Review round 2, C2-6 and C2-7 (Source 16956). The ledger line's value is {} and records.transactionDetails holds the amount.",
+  "validation": {
+    "valid": true,
+    "errors": []
+  },
+  "applied": {
+    "programs": [],
+    "programGroups": [],
+    "distributors": [],
+    "collaborators": [],
+    "collaboratorGroups": []
+  },
+  "appliedKeys": {
+    "programs": {},
+    "programGroups": {},
+    "distributors": {},
+    "collaborators": {},
+    "collaboratorGroups": {}
+  },
+  "actions": [
+    {
+      "type": "site_visited",
+      "label": "visit",
+      "event": "site_visited",
+      "created": {
+        "opportunity": 39722
+      },
+      "error": null
+    },
+    {
+      "type": "sale_triggered",
+      "label": "sale",
+      "event": "sale_triggered",
+      "created": {
+        "transaction": 7593
+      },
+      "error": null
+    }
+  ],
+  "ledgers": {
+    "opportunities": [
+      {
+        "id": 39722,
+        "status": "active",
+        "producedBy": {
+          "index": 0,
+          "type": "site_visited",
+          "label": "visit"
+        }
+      }
+    ],
+    "engagements": [],
+    "conversions": [],
+    "obligations": [],
+    "transactions": [
+      {
+        "id": 7593,
+        "opportunityId": 39722,
+        "status": "complete",
+        "lineItems": [
+          {
+            "id": 10255,
+            "name": "TEE",
+            "description": "TEE",
+            "type": "product",
+            "quantity": 2,
+            "value": {},
+            "units": "USD"
+          }
+        ],
+        "programs": [],
+        "producedBy": {
+          "index": 1,
+          "type": "sale_triggered",
+          "label": "sale"
+        }
+      }
+    ]
+  },
+  "records": {
+    "opportunities": [
+      {
+        "id": 39722,
+        "status": "active",
+        "lastTriggered": "2026-11-28 17:41:50",
+        "dateCreated": "2026-11-28 17:41:50",
+        "dateModified": "2026-11-28 17:41:50",
+        "producedBy": {
+          "index": 0,
+          "type": "site_visited",
+          "label": "visit"
+        }
+      }
+    ],
+    "engagements": [],
+    "conversions": [],
+    "obligations": [],
+    "transactions": [
+      {
+        "id": 7593,
+        "status": "complete",
+        "dateCreated": "2026-11-28 17:41:50",
+        "isTest": 0,
+        "opportunityId": 39722,
+        "producedBy": {
+          "index": 1,
+          "type": "sale_triggered",
+          "label": "sale"
+        }
+      }
+    ],
+    "transactionDetails": [
+      {
+        "id": 10255,
+        "transactionId": 7593,
+        "description": "TEE",
+        "type": "product",
+        "name": "TEE",
+        "value": 2500,
+        "valueFormatted": "$25.00 USD",
+        "quantity": 2,
+        "units": "USD",
+        "producedBy": {
+          "index": 1,
+          "type": "sale_triggered",
+          "label": "sale"
+        }
+      }
+    ],
+    "distributions": [],
+    "metrics": [],
+    "allocations": []
+  },
+  "why": [
+    {
+      "transactionId": 7593,
+      "conversionId": null,
+      "obligationId": null,
+      "collaboratorId": null,
+      "collaboratorName": null,
+      "programId": null,
+      "programName": null,
+      "action": null,
+      "reason": "nobody_named",
+      "message": "No collaborator was credited, because the scenario names none."
+    }
+  ],
+  "skipped": [],
+  "distributions": [],
+  "engine": {
+    "supportedFeatures": [],
+    "extensions": {
+      "siren-cloud-commerce": "siren-cloud-commerce",
+      "siren-cloud-connected-stores": "siren-cloud-connected-stores"
+    }
+  },
+  "simulated": true
+}

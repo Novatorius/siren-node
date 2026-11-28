@@ -150,6 +150,27 @@ async function collaboratorKey(given: string, signIn: () => Promise<Transport>):
   return `collaborator_${clean(String(found[0]!.id))}`;
 }
 
+/**
+ * The one currency every active program `collaboratorId` is enrolled in pays,
+ * or undefined when they pay several, none is found, or a read fails. A line
+ * that names no currency takes it, so a sale is in the currency the programs
+ * pay and Siren doesn't hold its reward as foreign currency (review round 2,
+ * C2-7). Reads GET /collaborator-programs and GET /programs once each.
+ */
+async function reachedCurrency(transport: Transport, collaboratorId: string): Promise<string | undefined> {
+  const items = (body: unknown) => list(Array.isArray(body) ? body : typeof body === 'object' && body !== null ? (body as { items?: unknown }).items : undefined);
+  try {
+    const enrolled = items(await parseJsonBody(await transport.request({ method: 'GET', path: '/collaborator-programs', query: { collaboratorId, orderBy: 'programId', number: '100' }, retriable: true })));
+    const ids = new Set(enrolled.filter((row) => String(row.collaboratorId) === collaboratorId).map((row) => String(row.programId)));
+    if (ids.size === 0) return undefined;
+    const programs = items(await parseJsonBody(await transport.request({ method: 'GET', path: '/programs', query: { number: '100', fields: 'id,units,status' }, retriable: true })));
+    const codes = new Set(programs.filter((program) => ids.has(String(program.id)) && program.status === 'active' && typeof program.units === 'string' && program.units !== '').map((program) => String(program.units).toUpperCase()));
+    return codes.size === 1 ? [...codes][0] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** What the flags wrote, and whether the older sale route could run it. */
 interface Written {
   document: { actions: Action[] };
@@ -186,16 +207,15 @@ async function writeScenario(input: CommandInput, signIn: () => Promise<Transpor
   let definition: CurrencyDefinition | undefined;
   if (lines.length > 0) {
     collaborator = referredBy === undefined ? undefined : await collaboratorKey(referredBy, signIn);
-    // Each line carries its currency. A line that names none takes the organization's, read from its registry.
+    // Each line carries its currency. A line that names none takes the one the referrer's programs pay, when they
+    // all pay one (review round 2, C2-7), else the organization's, read from its registry.
     const definitions = new Map<string, CurrencyDefinition>();
-    for (const line of lines) {
-      const code = lineCurrency(line);
-      if (code !== undefined) continue;
-      const key = code ?? '';
-      if (definitions.has(key)) continue;
-      const found = await currencyOf(code);
-      if (found === undefined) throw unreadCurrencies(code === undefined ? "the organization's currency" : `how many decimal places ${code} has`);
-      definitions.set(key, found);
+    const bare = lines.some((line) => lineCurrency(line) === undefined);
+    const reached = bare && collaborator !== undefined ? await reachedCurrency(await signIn(), collaborator.slice('collaborator_'.length)) : undefined;
+    if (bare) {
+      const found = await currencyOf(reached);
+      if (found === undefined) throw unreadCurrencies(reached === undefined ? "the organization's currency" : `how many decimal places ${reached} has`);
+      definitions.set('', found);
     }
     items = lines.map((line) => lineOf(line, definitions.get('')));
     const coded = lines.map(lineCurrency).find((code) => code !== undefined);
@@ -278,13 +298,24 @@ export async function simulate(input: CommandInput): Promise<number> {
   }
 
   const invalid = ((result.validation ?? {}) as { valid?: unknown }).valid === false;
-  const failed = invalid || (Array.isArray(result.actions) && result.actions.some((action) => typeof action === 'object' && action !== null && typeof (action as { error?: unknown }).error === 'string'));
+  const refused = list(result.actions)
+    .map((action, at) => ({ action, at }))
+    .filter(({ action }) => typeof action.error === 'string');
+  const failed = invalid || refused.length > 0;
   if (values.json === true) {
-    // Siren's integers stay as they are, each with its money text beside it (Alex, 2026-11-27).
-    io.stdout(`${JSON.stringify(holdsMoneyIn(result) ? withMoneyText(result, await registry()) : result, null, 2)}\n`);
-    return failed ? 1 : 0;
+    // Siren's integers stay as they are, each with its currency and money text beside it (Alex, 2026-11-27, Journal 34604).
+    io.stdout(`${JSON.stringify(holdsMoneyIn(result) ? scenarioJson(result, await registry()) : result, null, 2)}\n`);
+    if (!failed) return 0;
+    // Review round 2, C2-24: with --json the failure goes to standard error, as every other failure does.
+    const first = refused[0];
+    throw new CliRefusal(first === undefined ? 'Siren refused the recipe in the scenario.' : `Siren refused action ${first.at + 1}, ${clean(String(first.action.label ?? ''))} (${clean(String(first.action.type ?? ''))}).`, {
+      why: first === undefined ? 'validation.errors in the JSON names each problem.' : clean(String(first.action.error)),
+      fixText: 'Fix the scenario, then run it again. Nothing was written.',
+    });
   }
-  const report = scenarioReport(orgLabel(run), result, holdsMoneyIn(result) ? await registry() : undefined);
+  // Review round 2, C2-8: wrap at the terminal's own width, and never through a pipe.
+  const width = io.stdoutTty === true ? styleFor(io, 'stdout', {}).width : undefined;
+  const report = scenarioReport(orgLabel(run), result, holdsMoneyIn(result) ? await registry() : undefined, width);
   io.stdout(`${report.join('\n')}\n`);
   return failed ? 1 : 0;
 }
@@ -335,13 +366,81 @@ function aligned(rows: ReadonlyArray<readonly string[]>, indent = '  '): string[
   return rows.map((row) => `${indent}${row.map((cell, at) => (at < row.length - 1 ? cell.padEnd(widths[at]!) : cell)).join('  ')}`.trimEnd());
 }
 
-/** Text wrapped inside 80 columns under `indent`. */
-function wrapped(text: string, indent = '  '): string[] {
-  return wrapWords(clean(text), 80 - indent.length).map((line) => `${indent}${line}`);
+/** A number Siren sent, or undefined. */
+function amountOf(value: unknown): number | undefined {
+  const number = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN;
+  return Number.isFinite(number) ? number : undefined;
+}
+
+/** `name (type id)`, the way explain names a record, so piped output carries every id (review round 2, C2-3). */
+function named(name: unknown, type: string, id: unknown): string {
+  const words = clean(String(name ?? '')).trim();
+  const key = id === null || id === undefined || id === '' ? '' : `${type} ${clean(String(id))}`;
+  if (words === '') return key === '' ? `a ${type}` : key;
+  return key === '' ? words : `${words} (${key})`;
+}
+
+/** Each line item Siren kept for the run, by id: records.transactionDetails holds the amount even when the ledger line shows `{}`. */
+function detailsOf(result: Record<string, unknown>): Map<string, Record<string, unknown>> {
+  const records = (result.records ?? {}) as Record<string, unknown>;
+  return new Map(list(records.transactionDetails).map((detail) => [String(detail.id), detail]));
+}
+
+/**
+ * The result for --json (review round 2, C2-6). A ledger line whose `value`
+ * Siren sent as `{}` takes its amount from records.transactionDetails, or
+ * loses the field when Siren kept none, so no amount is an empty object.
+ * Each program's baseAmount and each counted line's lineTotal gets the
+ * sale's currency and its money text, and a distribution's amounts get
+ * theirs, so no amount stands without its currency. Every other field is
+ * Siren's own.
+ */
+export function scenarioJson(result: Record<string, unknown>, definitions: CurrencyDefinition[] | undefined): Record<string, unknown> {
+  const details = detailsOf(result);
+  const text = (amount: unknown, units: unknown) => moneyText(amount, typeof units === 'string' ? units : null, definitions);
+  const paired = (row: Record<string, unknown>, key: string, units: unknown): Record<string, unknown> => {
+    if (amountOf(row[key]) === undefined || typeof units !== 'string' || units === '') return row;
+    const formatted = text(row[key], units);
+    return { ...row, units: row.units ?? units, ...(formatted === undefined ? {} : { [`${key}Formatted`]: formatted }) };
+  };
+  const ledgers = (result.ledgers ?? {}) as Record<string, unknown>;
+  const transactions = list(ledgers.transactions).map((transaction) => {
+    const lineItems = list(transaction.lineItems).map((item) => {
+      if (amountOf(item.value) !== undefined) return item;
+      const detail = details.get(String(item.id));
+      const { value: _empty, ...rest } = item;
+      if (detail === undefined || amountOf(detail.value) === undefined) return rest;
+      const units = typeof item.units === 'string' && item.units !== '' ? item.units : detail.units;
+      return { ...rest, value: amountOf(detail.value), units };
+    });
+    const units = lineItems.find((item) => typeof item.units === 'string' && item.units !== '')?.units;
+    const programs = list(transaction.programs).map((program) => ({ ...paired(program, 'baseAmount', units), lines: list(program.lines).map((line) => paired(line, 'lineTotal', units)) }));
+    return { ...transaction, lineItems, programs };
+  });
+  const distributions = list(result.distributions).map((distribution) => {
+    const units = distribution.units;
+    let out: Record<string, unknown> = { ...distribution };
+    for (const key of ['allocated', 'unallocated']) {
+      const formatted = text(distribution[key], units);
+      if (formatted !== undefined) out = { ...out, [`${key}Formatted`]: formatted };
+    }
+    const pot = distribution.pot;
+    if (typeof pot === 'object' && pot !== null && !Array.isArray(pot)) out = { ...out, pot: { ...(pot as Record<string, unknown>), units: (pot as Record<string, unknown>).units ?? units } };
+    out = { ...out, recipients: list(distribution.recipients).map((recipient) => ({ ...recipient, units: recipient.units ?? units })) };
+    return out;
+  });
+  const shaped = {
+    ...result,
+    ...(result.ledgers === undefined ? {} : { ledgers: { ...ledgers, transactions } }),
+    ...(result.distributions === undefined ? {} : { distributions }),
+  };
+  return withMoneyText(shaped, definitions);
 }
 
 /** The run as Siren's screens say it: transaction, conversions, obligations, why, skipped, distributions, failures. */
-export function scenarioReport(org: string, result: Record<string, unknown>, definitions: CurrencyDefinition[] | undefined): string[] {
+export function scenarioReport(org: string, result: Record<string, unknown>, definitions: CurrencyDefinition[] | undefined, width?: number): string[] {
+  // Text wrapped to the terminal under `indent`, or kept whole through a pipe (review round 2, C2-8).
+  const wrapped = (text: string, indent = '  '): string[] => (width === undefined ? [`${indent}${clean(text)}`] : wrapWords(clean(text), Math.max(20, width - indent.length)).map((line) => `${indent}${line}`));
   const ledgers = (result.ledgers ?? {}) as Record<string, unknown>;
   const transactions = list(ledgers.transactions);
   const conversions = list(ledgers.conversions);
@@ -350,7 +449,9 @@ export function scenarioReport(org: string, result: Record<string, unknown>, def
   const money = (amount: unknown, units: unknown) => moneyText(amount, typeof units === 'string' ? units : null, definitions) ?? clean(String(amount ?? ''));
   const lines: string[] = [];
 
-  // Siren stores a line with no currency as an amount it can't read, `{}`. Its programs still count each line, so their line totals stand in (review round 1, C6).
+  // The ledger shows a line's amount as `{}`. records.transactionDetails holds it (review round 2, C2-6), and a program's
+  // counted line total stands in when Siren kept no detail either (review round 1, C6).
+  const details = detailsOf(result);
   const counted = new Map<string, number>();
   for (const transaction of transactions) {
     for (const program of list(transaction.programs)) {
@@ -359,10 +460,12 @@ export function scenarioReport(org: string, result: Record<string, unknown>, def
   }
   const lineTotal = (item: Record<string, unknown>): number | undefined => {
     const quantity = Number(item.quantity ?? 1);
-    if (typeof item.value === 'number' && Number.isFinite(item.value) && Number.isFinite(quantity)) return item.value * quantity;
+    const each = amountOf(item.value) ?? amountOf(details.get(String(item.id))?.value);
+    if (each !== undefined && Number.isFinite(quantity)) return each * quantity;
     return counted.get(String(item.id));
   };
-  const unitsOf = (items: Array<Record<string, unknown>>) => items.find((item) => typeof item.units === 'string' && item.units !== '')?.units;
+  const unitsOf = (items: Array<Record<string, unknown>>) =>
+    items.find((item) => typeof item.units === 'string' && item.units !== '')?.units ?? items.map((item) => details.get(String(item.id))?.units).find((units) => typeof units === 'string' && units !== '');
   const shown = (amount: number | undefined, units: unknown) => (amount === undefined ? 'an amount Siren left out' : money(amount, units));
 
   if (transactions.length > 0) {
@@ -397,7 +500,7 @@ export function scenarioReport(org: string, result: Record<string, unknown>, def
     for (const program of list(transaction.programs)) {
       const rate = program.percent === null || program.percent === undefined ? '' : `, at ${clean(String(program.percent))}%`;
       const base = typeof program.baseAmount === 'number' ? program.baseAmount : Number(program.baseAmount);
-      lines.push(...wrapped(`${clean(String(program.programName ?? 'A program'))} counted ${shown(Number.isFinite(base) ? base : undefined, units)} of it${rate}.`));
+      lines.push(...wrapped(`${named(program.programName ?? 'A program', 'program', program.programId)} counted ${shown(Number.isFinite(base) ? base : undefined, units)} of it${rate}.`));
       for (const line of list(program.lines)) {
         if (line.counted === true) continue;
         lines.push(...wrapped(`${clean(String(line.name ?? 'A line'))}: ${clean(String(line.message ?? words(line.reason)))}`, '    '));
@@ -405,9 +508,10 @@ export function scenarioReport(org: string, result: Record<string, unknown>, def
     }
   }
 
+  // Each row leads with the record's id and names each person and program with theirs (review round 2, C2-3).
   if (conversions.length > 0) {
     lines.push('', 'Conversions');
-    lines.push(...aligned(conversions.map((conversion) => [clean(String(conversion.collaboratorName ?? 'Nobody')), clean(String(conversion.programName ?? '')), capital(words(conversion.status))])));
+    lines.push(...aligned(conversions.map((conversion) => [clean(String(conversion.id ?? '')), conversion.collaboratorId == null && conversion.collaboratorName == null ? 'Nobody' : named(conversion.collaboratorName, 'collaborator', conversion.collaboratorId), named(conversion.programName, 'program', conversion.programId), capital(words(conversion.status))])));
   }
   if (obligations.length > 0) {
     lines.push('', 'Obligations');
@@ -415,20 +519,29 @@ export function scenarioReport(org: string, result: Record<string, unknown>, def
       ...aligned(
         obligations.map((obligation) => {
           const state = capital(words(obligation.status));
-          const hold = obligation.holdReason ? `, ${words(obligation.holdReason)}` : '';
-          return [money(obligation.value, obligation.awardType ?? obligation.units), `owed to ${clean(String(obligation.collaboratorName ?? 'nobody'))}`, `${state}${hold}`];
+          const hold = obligation.holdReason ? `, held: ${words(obligation.holdReason)}` : '';
+          // Only an approved reward is owed. A draft is a reward for someone, not yet owed (review round 2, C2-7).
+          const whom = named(obligation.collaboratorName ?? 'nobody', 'collaborator', obligation.collaboratorId);
+          return [clean(String(obligation.id ?? '')), money(obligation.value, obligation.awardType ?? obligation.units), obligation.status === 'approved' ? `owed to ${whom}` : `for ${whom}`, `${state}${hold}`];
         }),
       ),
     );
+    // Review round 2, C2-7: Siren holds a reward whose program pays another currency than the sale, and doesn't convert.
+    const saleUnits = unitsOf(transactions.flatMap((transaction) => list(transaction.lineItems)));
+    for (const obligation of obligations.filter((one) => one.holdReason === 'foreign_currency')) {
+      const pays = String(obligation.units ?? obligation.awardType ?? '');
+      const sale = typeof saleUnits === 'string' && saleUnits !== '' ? `the sale is in ${clean(saleUnits)}` : 'the sale is in another currency';
+      lines.push(...wrapped(`Siren holds the reward for ${named(obligation.collaboratorName, 'collaborator', obligation.collaboratorId)}, because ${sale} and ${named(obligation.programName, 'program', obligation.programId)} pays ${clean(pays)}, and Siren doesn't convert currencies. Add currency=${clean(pays)} to each --line to simulate a sale in ${clean(pays)}.`));
+    }
   }
 
   for (const distribution of distributions) {
-    const name = clean(String(distribution.distributorName ?? `distributor ${distribution.distributorId ?? ''}`));
+    const name = named(distribution.distributorName, 'distributor', distribution.distributorId);
     const pot = (distribution.pot ?? {}) as Record<string, unknown>;
     const units = distribution.units;
     lines.push('');
     if (distribution.closed === true) {
-      lines.push(...wrapped(`Closing ${name} would pay out ${money(distribution.allocated ?? 0, units)} of a ${money(pot.value ?? 0, units)} pot.`, transactions.length > 0 ? '' : ''));
+      lines.push(...wrapped(`Closing ${name} would pay out ${money(distribution.allocated ?? 0, units)} of a ${money(pot.value ?? 0, units)} pot.`, ''));
     } else {
       lines.push(...wrapped(`${name}'s open period, as it stands with this scenario's activity:`, ''));
     }
@@ -436,9 +549,10 @@ export function scenarioReport(org: string, result: Record<string, unknown>, def
       ...aligned(
         list(distribution.recipients).map((recipient) => {
           const outcome = recipient.outcome === 'nothing' ? `nothing: ${clean(String(recipient.message ?? words(recipient.reason)))}` : clean(String(recipient.outcome ?? ''));
-          return recipient.outcome === 'nothing' ? [clean(String(recipient.collaboratorName ?? '')), outcome] : [clean(String(recipient.collaboratorName ?? '')), money(recipient.amount, units), outcome];
+          const who = named(recipient.collaboratorName, 'collaborator', recipient.collaboratorId);
+          return recipient.outcome === 'nothing' ? [who, outcome] : [who, money(recipient.amount, units), outcome];
         }),
-      ).flatMap((line) => ([...line].length <= 80 ? [line] : wrapWords(line.trim(), 76).map((part, at) => (at === 0 ? `  ${part}` : `      ${part}`)))),
+      ).flatMap((line) => (width === undefined || [...line].length <= width ? [line] : wrapWords(line.trim(), Math.max(20, width - 4)).map((part, at) => (at === 0 ? `  ${part}` : `      ${part}`)))),
     );
     const left = Number(distribution.unallocated ?? 0);
     if (distribution.closed === true && left > 0) lines.push(...wrapped(`${money(left, units)} stays in the pot.`));

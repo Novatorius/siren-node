@@ -37,12 +37,17 @@ DEVELOPER TOOLS
   fixtures            Run a file of trigger steps
   apps test           Send the app's address a test delivery
 
+  listen, trigger, fixtures and logs tail need Siren's developer tools, which
+  come in a later Siren release.
+
 SANDBOX
   sandbox create      Copy a live setup into a sandbox
   sandbox list        List your sandbox organizations
   sandbox reset       Clear activity, keep setup
   sandbox inbox       Read the sandbox's caught emails
   seed                Fill a sandbox with sample sales
+
+  sandbox create, sandbox reset and seed need them too.
 
 RECIPES
   recipes preview     Show what a recipe would make

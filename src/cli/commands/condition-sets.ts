@@ -7,6 +7,8 @@ import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
 import { orgScope } from '../org';
 import { day, zoneName } from '../record-view';
+import { currenciesFor, moneyText } from '../money';
+import type { CurrencyDefinition } from '../money';
 import { clean, styleFor } from '../style';
 import type { Style } from '../style';
 import { CliRefusal, CliUsageError } from '../targets';
@@ -124,11 +126,13 @@ export function fieldRefusal(error: unknown, headline: string, help: string): un
 export function printNext(input: CommandInput, style: Style, next: readonly string[]): void {
   if (next.length === 0) return;
   const err = styleFor(input.io, 'stderr', input.values);
+  // A single step carries no number, as every other Next block (review round 1, C24, and round 2, C2-18).
+  const lead = (at: number) => (next.length === 1 ? '  ' : `  ${at + 1}  `);
   if (style.rich) {
-    input.io.stdout(`${['', style.bold('Next'), ...next.map((words, at) => `  ${at + 1}  ${style.command(input.command(words))}`)].join('\n')}\n`);
+    input.io.stdout(`${['', style.bold('Next'), ...next.map((words, at) => `${lead(at)}${style.command(input.command(words))}`)].join('\n')}\n`);
     return;
   }
-  input.io.stderr(`${['', err.bold('Next'), ...next.map((words, at) => `  ${at + 1}  ${input.command(words)}`)].join('\n')}\n`);
+  input.io.stderr(`${['', err.bold('Next'), ...next.map((words, at) => `${lead(at)}${input.command(words)}`)].join('\n')}\n`);
 }
 
 /** Rows padded to one width a column, the last column left whole. */
@@ -155,8 +159,23 @@ export interface ArgDefinition {
   recordType?: string | null;
 }
 
-/** One value in words: a choice by its label, record ids by their type, a list joined. */
-export function argInWords(definition: ArgDefinition | undefined, value: unknown): string {
+/** What the money words need: the organization's currencies, and the currency the condition names. */
+export interface MoneyContext {
+  definitions: CurrencyDefinition[] | undefined;
+  currency: string | null;
+}
+
+/**
+ * One value in words: a choice by its label, record ids by their type, a
+ * list joined, and a money amount, a whole number in the currency's
+ * smallest unit, as money with its currency, so 5000 reads $50.00 USD
+ * (review round 2, C2-5).
+ */
+export function argInWords(definition: ArgDefinition | undefined, value: unknown, money?: MoneyContext): string {
+  if (definition?.type === 'money' && money !== undefined && (typeof value === 'number' || typeof value === 'string')) {
+    const text = moneyText(value, money.currency, money.definitions);
+    if (text !== undefined) return clean(text);
+  }
   if (definition !== undefined && (definition.type === 'ids' || definition.type === 'records') && Array.isArray(value)) {
     return idsInWords(definition.recordType ?? 'record', value);
   }
@@ -169,8 +188,13 @@ export function argInWords(definition: ArgDefinition | undefined, value: unknown
   return clean(String(value));
 }
 
-/** A condition as the catalog's sentence with its values filled in, or its id and values when the catalog lacks it. */
-function conditionInWords(condition: Record<string, unknown>, catalog: ReadonlyMap<string, Record<string, unknown>>): string {
+/**
+ * A condition as the catalog's sentence with its values filled in, or its id
+ * and values when the catalog lacks it. A money amount reads as money with
+ * its currency, such as "Has at least $50.00 USD unpaid", so a developer
+ * can check an amount typed in the smallest unit (review round 2, C2-5).
+ */
+export function conditionInWords(condition: Record<string, unknown>, catalog: ReadonlyMap<string, Record<string, unknown>>, definitions?: CurrencyDefinition[]): string {
   const id = clean(String(condition.id ?? ''));
   const args = typeof condition.args === 'object' && condition.args !== null ? (condition.args as Record<string, unknown>) : {};
   const known = catalog.get(id);
@@ -178,9 +202,25 @@ function conditionInWords(condition: Record<string, unknown>, catalog: ReadonlyM
     const values = Object.entries(args).map(([key, value]) => `${clean(key)} ${argInWords(undefined, value)}`);
     return values.length === 0 ? id : `${id}  ${values.join(', ')}`;
   }
-  const definitions = Array.isArray(known.args) ? (known.args as ArgDefinition[]) : [];
-  return clean(known.summaryTemplate.replace(/\{([A-Za-z_]+)\}/g, (whole, key: string) => (args[key] === undefined || args[key] === null ? whole : argInWords(definitions.find((definition) => definition.key === key), args[key]))));
+  const argDefinitions = Array.isArray(known.args) ? (known.args as ArgDefinition[]) : [];
+  const currencyKey = argDefinitions.find((definition) => definition.type === 'currency')?.key;
+  const currency = currencyKey !== undefined && typeof args[currencyKey] === 'string' ? (args[currencyKey] as string) : null;
+  const money: MoneyContext = { definitions, currency };
+  let template = known.summaryTemplate;
+  // The money text carries its currency code, so "{amount} {currency}" reads once: "$50.00 USD", not "$50.00 USD USD".
+  for (const definition of argDefinitions.filter((one) => one.type === 'money')) {
+    if (currencyKey !== undefined && currency !== null && moneyText(args[definition.key], currency, definitions) !== undefined) template = template.replace(`{${definition.key}} {${currencyKey}}`, `{${definition.key}}`);
+  }
+  return clean(template.replace(/\{([A-Za-z_]+)\}/g, (whole, key: string) => (args[key] === undefined || args[key] === null ? whole : argInWords(argDefinitions.find((definition) => definition.key === key), args[key], money))));
 }
+
+/** The organization's currencies, for money in a condition, or undefined when Siren gives none. */
+async function currenciesOf(input: CommandInput, run: CommandContext, http: HttpTransport): Promise<CurrencyDefinition[] | undefined> {
+  return currenciesFor(input.io.configDir, `${run.target.baseUrl} ${run.current().orgId}`, input.io.now(), async () => (await call(http, 'GET', '/registries/currencies')).body).catch(() => undefined);
+}
+
+/** What a money argument takes, in the words of the money ruling (Journal 34604). */
+export const MONEY_ARG_WORDS = "a whole number in the currency's smallest unit: 5000 is $50.00";
 
 /** A set id from the line, a whole number. */
 function setIdOf(given: string): string {
@@ -197,7 +237,14 @@ export async function conditionSetsList(input: CommandInput): Promise<number> {
   } catch (error) {
     throw gated(error, SETS);
   }
-  const sets = itemsOf(answer.body);
+  const limit = listLimitOf(input.values.limit);
+  // Siren answers every set at once, so --limit keeps the first ones, as the other lists take it (review round 2, C2-27).
+  const all = itemsOf(answer.body);
+  const sets = limit === undefined ? all : all.slice(0, limit);
+  if (input.values.json === true && limit !== undefined) {
+    run.print(JSON.stringify({ items: sets, total: all.length, page: 1, perPage: limit, totalPages: Math.max(1, Math.ceil(all.length / limit)) }, null, 2));
+    return 0;
+  }
   if (input.values.json === true) {
     // Siren answers a bare array here. --json prints the page envelope every other list prints, so siblings read alike (review round 1, C12).
     run.print(JSON.stringify(Array.isArray(answer.body) ? { items: answer.body, total: answer.body.length, page: 1, perPage: answer.body.length, totalPages: 1 } : answer.body, null, 2));
@@ -224,6 +271,13 @@ export async function conditionSetsList(input: CommandInput): Promise<number> {
   return 0;
 }
 
+/** `--limit` for condition-sets list: a whole number of 1 or more, or undefined for every set. */
+function listLimitOf(value: string | boolean | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^\d+$/.test(value) || Number(value) < 1) throw new CliUsageError(`--limit takes a whole number of 1 or more, and got ${JSON.stringify(value)}.`);
+  return Number(value);
+}
+
 /** The condition catalog by id, or an empty map when Siren can't give it, so a set still prints. */
 async function catalogOf(http: HttpTransport): Promise<Map<string, Record<string, unknown>>> {
   try {
@@ -248,6 +302,7 @@ export async function conditionSetsGet(input: CommandInput): Promise<number> {
     return 0;
   }
   const catalog = await catalogOf(http);
+  const definitions = itemsOf(set.conditions).some((condition) => holdsMoneyArg(condition, catalog)) ? await currenciesOf(input, run, http) : undefined;
   let usedBy: Array<Record<string, unknown>> = [];
   try {
     const uses = (await call(http, 'GET', `/condition-sets/${id}/uses`)).body as { usedBy?: unknown };
@@ -271,7 +326,7 @@ export async function conditionSetsGet(input: CommandInput): Promise<number> {
     ...rows.map(([label, value]) => fit(`  ${out.dim(label.padEnd(labelWidth))}${value}`)),
     '',
     `  ${out.bold(`conditions (${conditions.length})`)}`,
-    ...(conditions.length === 0 ? ['    none'] : conditions.map((condition) => fit(`    ${conditionInWords(condition, catalog)}`))),
+    ...(conditions.length === 0 ? ['    none'] : conditions.map((condition) => fit(`    ${conditionInWords(condition, catalog, definitions)}`))),
   ];
   if (usedBy.length > 0) {
     lines.push('', `  ${out.bold(`used by (${usedBy.length})`)}`, ...columns(usedBy.map((use) => [`${clean(String(use.type ?? ''))} ${clean(String(use.id ?? ''))}`, clean(String(use.name ?? '')), clean(String(use.status ?? (use.enabled === false ? 'off' : '')))])).map((line) => fit(`    ${line}`)));
@@ -280,6 +335,12 @@ export async function conditionSetsGet(input: CommandInput): Promise<number> {
   const firstEnroller = usedBy.find((use) => use.type === 'enroller');
   printNext(input, out, [`condition-sets matches ${id}`, ...(firstEnroller === undefined ? [] : [`enrollers get ${clean(String(firstEnroller.id))}`])]);
   return 0;
+}
+
+/** True when the catalog types one of the condition's arguments as money. */
+function holdsMoneyArg(condition: Record<string, unknown>, catalog: ReadonlyMap<string, Record<string, unknown>>): boolean {
+  const known = catalog.get(String(condition.id ?? ''));
+  return Array.isArray(known?.args) && (known.args as ArgDefinition[]).some((arg) => arg.type === 'money');
 }
 
 /** `--limit` for matches: 1 to 25, 5 unless given. */
@@ -315,8 +376,16 @@ export async function conditionSetsMatches(input: CommandInput): Promise<number>
     } catch (error) {
       throw fieldRefusal(gated(error, SETS), "Siren couldn't count these conditions.", input.command('condition-sets conditions'));
     }
-    if (input.values.json === true) run.print(JSON.stringify(counted, null, 2));
-    else run.print(`${peopleCount(Number(counted.count ?? 0), counted.more === true)} would match these conditions now.`);
+    // Review round 2, C2-5: each condition reads back as a sentence, with a money amount as money, so 5000 typed for $50.00 shows.
+    const catalog = await catalogOf(http);
+    const conditions = itemsOf(draft.conditions);
+    const definitions = conditions.some((condition) => holdsMoneyArg(condition, catalog)) ? await currenciesOf(input, run, http) : undefined;
+    const sentences = conditions.map((condition) => conditionInWords(condition, catalog, definitions));
+    if (input.values.json === true) {
+      run.print(JSON.stringify({ ...counted, conditions: conditions.map((condition, at) => ({ id: condition.id, args: condition.args ?? {}, text: sentences[at] })) }, null, 2));
+      return 0;
+    }
+    run.print([`${peopleCount(Number(counted.count ?? 0), counted.more === true)} would match ${conditions.length === 1 ? 'this condition' : 'these conditions'} now:`, ...sentences.map((sentence) => `  ${sentence}`)].join('\n'));
     return 0;
   }
 
@@ -350,7 +419,10 @@ export async function conditionSetsMatches(input: CommandInput): Promise<number>
   const fit = (text: string) => out.fold(text);
   const lines = [`${peopleCount(count, more)} ${count === 1 && !more ? 'matches' : 'match'} condition set ${given} now.`];
   if (people.length > 0) {
-    lines.push('', ...columns(people.map((person) => [clean(String(person.id ?? '')), clean(String(person.fullName ?? person.name ?? '')), clean(String(person.email ?? ''))])).map((line) => fit(`  ${line}`)));
+    // A header row says the first column is each collaborator's id, not a row number (review round 2, C2-3).
+    const table = [['ID', 'NAME', 'EMAIL'], ...people.map((person) => [clean(String(person.id ?? '')), clean(String(person.fullName ?? person.name ?? '')), clean(String(person.email ?? ''))])];
+    // Through a pipe the rows are split by tabs, as every other list's.
+    lines.push('', ...(out.rich ? columns(table).map((line) => fit(`  ${line}`)) : table.map((row) => row.join('\t'))));
     const rest = count - people.length;
     if (more || rest > 0) {
       const lead = more ? '  and more.' : `  and ${rest.toLocaleString('en-US')} more.`;
@@ -405,10 +477,23 @@ export async function conditionSetsConditions(input: CommandInput): Promise<numb
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);
-  const rows = itemsOf(answer.body).map((condition) => {
-    const args = (Array.isArray(condition.args) ? (condition.args as ArgDefinition[]) : []).map((arg) => (arg.choices !== undefined && arg.choices.length > 0 ? `${arg.key} (${arg.choices.map((choice) => choice.key).join(', ')})` : arg.key));
+  const items = itemsOf(answer.body);
+  const rows = items.map((condition) => {
+    const args = (Array.isArray(condition.args) ? (condition.args as ArgDefinition[]) : []).map((arg) =>
+      arg.choices !== undefined && arg.choices.length > 0 ? `${arg.key} (${arg.choices.map((choice) => choice.key).join(', ')})` : arg.type === 'money' ? `${arg.key} (smallest unit)` : arg.key,
+    );
     return [clean(String(condition.id ?? '')), clean(String(condition.summaryTemplate ?? condition.name ?? '')), clean(args.join(', '))];
   });
-  for (const line of columns(rows)) run.print(line);
+  const header = ['ID', 'SENTENCE', 'VALUES'];
+  // Through a pipe the rows are split by tabs under a header row, as every other list (review round 2, C2-27).
+  if (!out.rich) {
+    for (const row of [header, ...rows]) run.print(row.join('\t'));
+  } else {
+    for (const line of out.table(header, rows, out.width)) run.print(line);
+  }
+  // Review round 2, C2-5: a money value takes the smallest unit, as every money field does (Journal 34604).
+  if (items.some((condition) => Array.isArray(condition.args) && (condition.args as ArgDefinition[]).some((arg) => arg.type === 'money'))) {
+    input.io.stderr(`${out.rich ? '\n' : ''}An amount is ${MONEY_ARG_WORDS}, in the currency the condition names.\n`);
+  }
   return 0;
 }
