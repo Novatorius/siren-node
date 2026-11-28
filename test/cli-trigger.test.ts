@@ -305,6 +305,24 @@ describe('siren apps test <app>', () => {
     expect(h.err()).toContain('HTTP 500');
     expect(h.err()).toContain('Internal Server Error');
   });
+
+  // Review round 2, C2-15 and C2-20 (Source 16956): the failure named only the app, and the key was needed even in the app's folder.
+  it("names the whole address it sent to, and takes siren.app.json's app when the key is left out", async () => {
+    const h = harness([
+      reply(200, { delivered: false, httpStatus: null, error: 'The host name in the URL could not be found.', eventType: 'webhook.test' }),
+      reply(200, { id: 9, key: 'acme-crm', url: 'https://acme.example/siren?token=secret', features: [] }),
+    ]);
+    h.signedIn();
+    h.write('siren.app.json', JSON.stringify({ version: 1, apps: { 'acme-crm': { name: 'Acme CRM', url: 'https://acme.example/siren', features: {} } } }));
+    expect(await h.run(['apps', 'test'])).toBe(1);
+    expect(h.paths()).toEqual(['POST /apps/acme-crm/test', 'GET /apps/acme-crm']);
+    expect(h.err()).toContain('Siren could not reach acme-crm at https://acme.example/siren in');
+    expect(h.err()).not.toContain('token=secret');
+    const none = harness([]);
+    none.signedIn();
+    expect(await none.run(['apps', 'test'])).toBe(2);
+    expect(none.err()).toContain('such as siren apps test acme-payouts');
+  });
 });
 
 describe('siren fixtures <file>', () => {

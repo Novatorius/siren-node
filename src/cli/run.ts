@@ -528,14 +528,14 @@ const SPECS: Record<Command, CommandSpec> = {
     run: logs.logsTail,
   },
   'apps test': {
-    usage: 'apps test <key> [--json]',
+    usage: 'apps test [key] [--json]',
     summary: "Send the app's address one signed test delivery, and print what it answered.",
     group: 'Developer tools',
     short: "Send the app's address a test delivery",
     options: { json: { type: 'boolean' } },
     flags: { json: JSON_FLAG },
-    examples: ['siren apps test acme-payouts'],
-    positionals: [1, 1],
+    examples: ['siren apps test', 'siren apps test acme-payouts'],
+    positionals: [0, 1],
     run: appsTest.appsTest,
   },
   trigger: {
