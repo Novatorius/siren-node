@@ -60,7 +60,8 @@ export const READ_STATUSES: Readonly<Record<string, StatusWords>> = {
 export const WRITE_VALUES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
   'collaborators POST': { status: ['active', 'inactive', 'pending'] },
   'collaborators PUT': { status: ['active', 'inactive', 'pending', 'rejected', 'invited'] },
-  'programs POST': { status: ['active', 'inactive'] },
+  // ProgramStatusProvider::getCreateStatuses.
+  'programs POST': { status: ['active', 'inactive', 'draft'] },
   'programs PUT': { status: ['active', 'inactive', 'draft', 'deleted'] },
 };
 
@@ -93,12 +94,16 @@ const CURRENCY: FieldGuide = { words: 'A currency code, such as USD. siren get /
 export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, FieldGuide>>>> = {
   // ValidatesProgramFields and CreateNewProgram.
   programs: {
-    // A live program must be ready to take sales, so an example makes an inactive one.
-    status: { words: 'One of active or inactive', sample: 'inactive' },
+    // ProgramStatusProvider::getCreateStatuses. Only a draft skips ProgramReadinessService, so the example makes a draft.
+    status: { words: 'One of active, inactive or draft. A draft needs only a name. Active and inactive need units, engagementTypes, incentiveResolverType, incentiveType and its incentiveTypeArgs', sample: 'draft' },
     units: { words: 'The currency the program pays in, such as USD. siren get /programs/currency-types lists them', sample: 'USD' },
     incentiveType: { words: 'How the program pays, such as saleTransactionPercentage. siren get /incentives/types lists them', sample: 'saleTransactionPercentage' },
     incentiveResolverType: { words: 'Which engagement wins a sale, such as newestBindingWins. siren get /programs/incentive-types lists them', sample: 'newestBindingWins' },
-    engagementTypes: { words: 'A JSON list of the engagements the program counts, each with a score, such as [{"type":"referredSiteVisit","value":100}]. siren get /engagements/types lists the types', sample: [{ type: 'referredSiteVisit', value: 100 }] },
+    // IsMap keyed by engagement type, each value checked by CalculationChecks::calculation. A read answers a list, a write takes this object.
+    engagementTypes: {
+      words: 'A JSON object of the engagements the program counts, keyed by type, each with how it scores, such as {"referredSiteVisit": {"calculationType": "fixed", "calculationArgs": {"value": 100}}}. siren get /engagements/types lists the types',
+      sample: { referredSiteVisit: { calculationType: 'fixed', calculationArgs: { value: 100 } } },
+    },
     removedEngagementTypes: { words: 'A JSON list of engagement types to drop, such as ["manual"]', sample: ['manual'] },
     incentiveTypeArgs: { words: 'A JSON object of the incentive\'s settings, such as {"transactionPercent":18}. Set one with -d incentiveTypeArgs[transactionPercent]=18' },
     'incentiveTypeArgs.payoutPerTransaction': { words: `The fixed payout for each sale, ${MONEY_WORDS}, in the program's units`, sample: 500 },
@@ -122,7 +127,11 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
     distributionPoolResolver: { words: 'Where the pool comes from, such as scoreTotal or revenueSinceLastDistribution', sample: 'scoreTotal' },
     units: { words: 'The currency the distributor pays in, such as USD. siren get /registries/currencies lists them', sample: 'USD' },
     schedule: { words: 'A JSON list of date phrases for when it pays, such as ["first day of next month"]', sample: ['first day of next month'] },
-    engagementTypes: { words: 'A JSON list of the metrics it counts, each with a score, such as [{"type":"referredSiteVisit","value":100}]. siren get /distributors/metric-types lists them', sample: [{ type: 'referredSiteVisit', value: 100 }] },
+    // IsListOf, each entry checked by CalculationChecks::typedCalculation.
+    engagementTypes: {
+      words: 'A JSON list of the metrics it counts, each with its type and how it scores, such as [{"type": "referredSiteVisit", "calculationType": "fixed", "calculationArgs": {"value": 100}}]. siren get /distributors/metric-types lists them',
+      sample: [{ type: 'referredSiteVisit', calculationType: 'fixed', calculationArgs: { value: 100 } }],
+    },
     removedEngagementTypes: { words: 'A JSON list of metric types to drop, such as ["manual"]', sample: ['manual'] },
     collaboratorIds: ID_LIST('collaborator', 'collaborators'),
     transactionCompilers: { words: 'A JSON list of transaction compilers, such as ["includeLineItems"]', sample: ['includeLineItems'] },
