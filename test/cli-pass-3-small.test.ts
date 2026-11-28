@@ -26,7 +26,9 @@ describe('should-fix 9: the bare siren screen is styled', () => {
     expect(text).toContain(`Logged in as ${ESC}1m${EMAIL}${ESC}0m.`);
     expect(strip(text)).toContain(`✓ Logged in as ${EMAIL}.`);
     expect(strip(text)).toContain('Siren: 127.0.0.1:33917, live.');
-    expect(text).not.toContain('http://');
+    expect(strip(text)).not.toContain('Siren: http://');
+    // The apply line names the Siren and --live, so it runs as printed (review round 1, C10).
+    expect(strip(text)).toContain('siren apps apply --base-url http://127.0.0.1:33917/siren/v1 --live');
     expect(text).toMatch(/\u001b\[[\d;]*m+live\u001b\[0m/);
   });
 
