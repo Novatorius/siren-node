@@ -76,7 +76,10 @@ describe('apps-cli: siren signup, login and the session', () => {
       expect(h.modeOf(h.configDir)).toBe(0o700);
     }
     for (const secret of [PASSWORD, ACCESS_1, REFRESH_1]) expect(h.printed()).not.toContain(secret);
-    expect(h.out()).toContain('Acme');
+    expect(h.out()).toContain('Acme');    // Review round 1, C18: a new sandbox has no program, so sign-up names the recipe commands that make one.
+    const said = h.out().replace(/\s+/g, ' ');
+    expect(said).toContain('siren recipes catalog lists ready-made setups');
+    expect(said).toContain('siren recipes show basic-affiliate-program > recipe.json, then make it with siren recipes apply recipe.json');
   });
 
   it('refuses sign-up without the terms accepted, before sending it', async () => {
