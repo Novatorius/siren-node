@@ -74,8 +74,9 @@ export function pickingWords(use: PickingRecord): string {
 }
 
 /**
- * The command that takes feature `ref` off `use`, as a sentence, or
- * undefined when this build has no command for that record. feat/apps has
+ * The command that takes `feature` off `use`, as a sentence, or undefined
+ * when this build has no command for that record. The feature's kind says
+ * which of the record's fields picks it (Apps screen review, round 2, item 4). feat/apps has
  * no record commands, so it answers undefined. pkt/cli-lean, which adds
  * `siren programs update` and the other record commands, fills this in.
  * `command` turns words into a command line with the flags that reach the
@@ -84,12 +85,12 @@ export function pickingWords(use: PickingRecord): string {
  */
 export async function unpickLine(
   use: PickingRecord,
-  ref: string,
+  feature: { ref: string; kind: string },
   command: (words: string) => string,
   read?: (path: string, query: Record<string, string>) => Promise<unknown>,
 ): Promise<string | undefined> {
   void use;
-  void ref;
+  void feature;
   void command;
   void read;
   return Promise.resolve(undefined);
