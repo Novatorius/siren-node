@@ -1207,7 +1207,55 @@ export async function appsDelete(input: CommandInput): Promise<number> {
   }
   const out = styleFor(io, 'stdout', values);
   run.print(out.success(`Deleted ${out.bold(key)}. Its key no longer works.`));
+  // Review round 2, C2-32: the env file kept the revoked key and secret, and nothing said so. The tool takes out
+  // the two lines it wrote there, leaving every other line, and says which file changed.
+  const envPath = await envFileOf(run, key);
+  if (envPath !== undefined) {
+    const where = shortPath(io.cwd, envPath);
+    try {
+      if (await dropEnvLines(envPath, ['SIREN_API_KEY', 'SIREN_SIGNING_SECRET'])) run.aside(out, out.next(`Took the revoked key and signing secret out of ${where}.`));
+    } catch {
+      run.aside(out, out.warning(`${where} still holds the revoked key and signing secret. Take out SIREN_API_KEY and SIREN_SIGNING_SECRET there.`));
+    }
+  }
   return 0;
+}
+
+/**
+ * The env file that holds `key`'s key on this machine: the one the session
+ * recorded when apply or rotate wrote it, else the one beside the app file
+ * in this folder when that file names `key`. Undefined when there is none.
+ */
+async function envFileOf(run: CommandContext, key: string): Promise<string | undefined> {
+  const recorded = run.current().envFiles?.[key];
+  if (recorded !== undefined && (await isFile(recorded))) return recorded;
+  if ((await appKeyInFolder(run.appFilePath)) !== key) return undefined;
+  const beside = join(dirname(run.appFilePath), run.envFileName());
+  return (await isFile(beside)) ? beside : undefined;
+}
+
+/**
+ * Takes the lines that set `names` out of the env file at `path`, keeping
+ * every other line, through a new file of mode 0600 and a rename, as
+ * {@link writeEnvLines} writes. Answers whether a line went. Refuses a
+ * symbolic link or a file that is not a regular one.
+ */
+async function dropEnvLines(path: string, names: readonly string[]): Promise<boolean> {
+  const problem = await envFileProblem(path);
+  if (problem !== undefined && problem.kind === 'link') throw new Error(problem.line);
+  const text = (await readText(path)) ?? '';
+  const lines = text === '' ? [] : text.replace(/\n$/, '').split('\n');
+  const kept = lines.filter((line) => !names.some((name) => line.startsWith(`${name}=`)));
+  if (kept.length === lines.length) return false;
+  const temporary = join(dirname(path), `${basename(path)}.${randomBytes(6).toString('hex')}.tmp`);
+  try {
+    await writeFile(temporary, kept.length === 0 ? '' : `${kept.join('\n')}\n`, { mode: 0o600, flag: 'wx' });
+    await rename(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+  return true;
 }
 
 /**

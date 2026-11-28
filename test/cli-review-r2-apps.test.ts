@@ -111,3 +111,29 @@ describe('review round 2, C2-12: a folder with no key for an app Siren has', () 
     expect(h.err()).not.toContain('holds no');
   });
 });
+
+/*
+ * Review round 2, C2-32 (Source 16956): apps delete left .env.live holding
+ * the key Siren had just revoked, and said nothing about it.
+ */
+describe('review round 2, C2-32: apps delete and the env file', () => {
+  it('takes the revoked key and secret out of the env file beside the app file, keeps the other lines, and says so', async () => {
+    const h = harness([reply(200, { success: true })]);
+    h.signedIn();
+    h.write('siren.app.json', JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'Acme' } } }));
+    h.write('.env.sandbox', 'SIREN_BASE_URL=https://sandbox.sirenaffiliates.com/siren/v1\nSIREN_API_KEY=sk_test_0a0a0a0a0a0a0a0a\nSIREN_SIGNING_SECRET=whsec_0a0a0a0a\nPORT=8787\n');
+    expect(await h.run(['apps', 'delete', APP_KEY, '--yes']), h.err()).toBe(0);
+    expect(h.file('.env.sandbox')).toBe('SIREN_BASE_URL=https://sandbox.sirenaffiliates.com/siren/v1\nPORT=8787\n');
+    expect(h.err()).toContain('Took the revoked key and signing secret out of .env.sandbox.');
+  });
+
+  it('leaves an env file alone when this folder holds another app', async () => {
+    const h = harness([reply(200, { success: true })]);
+    h.signedIn();
+    h.write('siren.app.json', JSON.stringify({ version: 1, apps: { 'other-app': { name: 'Other' } } }));
+    h.write('.env.sandbox', 'SIREN_API_KEY=sk_test_0b0b0b0b\n');
+    expect(await h.run(['apps', 'delete', APP_KEY, '--yes']), h.err()).toBe(0);
+    expect(h.file('.env.sandbox')).toBe('SIREN_API_KEY=sk_test_0b0b0b0b\n');
+    expect(h.err()).not.toContain('Took');
+  });
+});
