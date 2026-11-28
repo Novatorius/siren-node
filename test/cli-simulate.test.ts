@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
 import { SANDBOX_BASE_URL } from '../src/http';
+import { runCli } from '../src/cli/run';
+import { fakeScreen } from './cli-screen-fake';
 
 /*
  * `siren simulate` on Siren's POST /simulations/scenario (Siren PR 1253,
@@ -24,18 +26,20 @@ const signedIn = (replies: Parameters<typeof harness>[0], options: Parameters<ty
   h.signedIn({ [SANDBOX_BASE_URL]: session({ edition: 'production', baseUrl: SANDBOX_BASE_URL }) });
   return h;
 };
+/** GET /collaborator-programs for a referrer in no program, so a line takes the organization's currency (review round 2, C2-7). */
+const notEnrolled = () => reply(200, { items: [], total: 0, page: 1, perPage: 100, totalPages: 0 });
 const bodyAt = (h: ReturnType<typeof harness>, at: number) => JSON.parse(h.http.requests[at]!.body!) as Record<string, unknown>;
 const posts = (h: ReturnType<typeof harness>) => h.http.requests.filter((request) => request.method === 'POST');
 
 describe('siren simulate, from flags', () => {
   it('writes the scenario from --referred-by and --line, runs it on a live organization without --live, and prints what it would make', async () => {
-    const h = signedIn([registry(), reply(200, result)]);
+    const h = signedIn([notEnrolled(), registry(), reply(200, result)]);
     expect(
       await h.run(['simulate', '--referred-by', '39', '--line', 'sku=TEE name="Tee shirt" qty=2 price=5000', '--line', 'type=shipping name=Shipping price=2500']),
       h.err(),
     ).toBe(0);
-    expect(h.paths()).toEqual(['GET /registries/currencies', 'POST /simulations/scenario']);
-    expect(bodyAt(h, 1)).toEqual({
+    expect(h.paths()).toEqual(['GET /collaborator-programs', 'GET /registries/currencies', 'POST /simulations/scenario']);
+    expect(bodyAt(h, 2)).toEqual({
       actions: [
         { type: 'site_visited', as: 'visit', payload: { collaborator: 'collaborator_39' } },
         {
@@ -57,14 +61,35 @@ describe('siren simulate, from flags', () => {
     expect(flat).toContain('A $140.00 USD sale in Acme (3), live, would make 1 transaction, 1 conversion and 1 obligation.');
     expect(out).toMatch(/Tee shirt +2 x \$50\.00 USD +\$100\.00 USD/);
     expect(out).toMatch(/Shipping +1 x \$25\.00 USD +\$25\.00 USD/);
-    expect(out).toContain('Affiliate counted $100.00 USD of it, at 20%.');
+    // Review round 2, C2-3 (Source 16956): every person, program and record carries its id, since piped output is what an agent reads.
+    expect(out).toContain('Affiliate (program 1) counted $100.00 USD of it, at 20%.');
     expect(out).toContain('Shipping: The program does not count shipping.');
-    expect(out).toMatch(/Sam Referrer +Affiliate +Pending/);
-    expect(out).toMatch(/\$20\.00 USD +owed to Sam Referrer +Draft, awaiting conversion approval/);
+    expect(out).toMatch(/5701 +Sam Referrer \(collaborator 39\) +Affiliate \(program 1\) +Pending/);
+    // Review round 2, C2-7: a draft reward is for someone, not owed to them.
+    expect(out).toMatch(/6001 +\$20\.00 USD +for Sam Referrer \(collaborator 39\) +Draft, held: awaiting conversion approval/);
+    expect(out).not.toContain('owed to');
     expect(flat).toContain('Sam Referrer earned in Affiliate on this sale because the scenario credits their referral link (action "visit").');
     expect(out).toContain('Influencer counts coupon uses only. This sale used none.');
     expect(out.trimEnd().endsWith('Nothing was written.')).toBe(true);
-    for (const line of out.split('\n')) expect([...line].length, line).toBeLessThanOrEqual(80);
+    // Review round 2, C2-8: through a pipe no sentence is broken across lines.
+    expect(out).toContain('A $140.00 USD sale in Acme (3), live, would make 1 transaction, 1 conversion and 1 obligation.\n');
+  });
+
+  // Review round 2, C2-8 (Source 16956): simulate wrapped at a fixed 80 columns, even in a 120-column terminal.
+  it('wraps at the width of the terminal it prints to', async () => {
+    const at = async (columns: number) => {
+      const h = signedIn([notEnrolled(), registry(), reply(200, result)]);
+      const io = { ...h.io, stdoutTty: true, screen: fakeScreen({ columns }).screen };
+      expect(await runCli(['simulate', '--referred-by', '39', '--line', 'sku=TEE name="Tee shirt" qty=2 price=5000', '--line', 'type=shipping name=Shipping price=2500'], io), h.err()).toBe(0);
+      return h.out().split('\n');
+    };
+    const narrow = await at(60);
+    // Sentences wrap at 60. Table rows stay whole, so their columns line up.
+    const prose = narrow.filter((line) => !/^ {2}\S+ {2,}/.test(line));
+    for (const line of prose) expect([...line].length, line).toBeLessThanOrEqual(60);
+    expect(narrow[0]).not.toContain('would make 1 transaction, 1 conversion and 1 obligation.');
+    const wide = await at(120);
+    expect(wide[0]).toBe('A $140.00 USD sale in Acme (3), live, would make 1 transaction, 1 conversion and 1 obligation.');
   });
 
   it('prints the scenario with --print-scenario and sends nothing', async () => {
@@ -139,9 +164,9 @@ describe('siren simulate, from flags', () => {
     const h = signedIn([reply(200, closed), registry()]);
     expect(await h.run(['simulate', '--close', '5']), h.err()).toBe(0);
     expect(bodyAt(h, 0)).toEqual({ actions: [{ type: 'distribution_completed', as: 'close', payload: { distributorKey: 'distributor_5' } }] });
-    expect(h.out()).toContain('Closing Team pool would pay out $60.00 USD of a $100.00 USD pot.');
-    expect(h.out()).toMatch(/Sam Referrer +\$60\.00 USD +paid/);
-    expect(h.out()).toMatch(/Kim Lane +nothing: Kim Lane scored no sales this period\./);
+    expect(h.out()).toContain('Closing Team pool (distributor 5) would pay out $60.00 USD of a $100.00 USD pot.');
+    expect(h.out()).toMatch(/Sam Referrer \(collaborator 39\) +\$60\.00 USD +paid/);
+    expect(h.out()).toMatch(/Kim Lane \(collaborator 41\) +nothing: Kim Lane scored no sales this period\./);
     expect(h.out()).toContain('$40.00 USD stays in the pot.');
   });
 
@@ -175,9 +200,9 @@ describe('siren simulate <scenario.json|->', () => {
     h.write('flow.json', JSON.stringify(document));
     expect(await h.run(['simulate', 'flow.json', '--json']), h.err()).toBe(0);
     expect(bodyAt(h, 0)).toEqual(document);
-    // Siren's integers stay, each with its money text beside it.
+    // Siren's integers stay, each with its money text beside it, and every field Siren sent is kept.
     expect(h.out()).toContain('"valueFormatted": "$50.00 USD"');
-    expect(unformatted(JSON.parse(h.out()))).toEqual(result);
+    expect(unformatted(JSON.parse(h.out()))).toMatchObject(unformatted(result) as Record<string, unknown>);
   });
 
   it('reads the document from standard input with -', async () => {
@@ -231,11 +256,11 @@ describe('siren simulate, when Siren refuses the recipe or the tool cannot read 
   it("sends price= in the smallest unit on the older sale route, read in the organization's own currency", async () => {
     const PTS = { code: 'PTS', symbol: 'pts', symbolPosition: 'after', scale: 0, decimalPlaces: 0, type: 'internal', isDefault: true };
     const sale = { event: 'sale', simulated: true, status: 'created', message: null, opportunityId: null, transactionId: null, total: '500', currency: 'PTS', collaborator: { id: 39, name: 'Sam Referrer' }, conversions: [], obligations: [], waits: [] };
-    const h = signedIn([reply(200, [PTS]), reply(404, { error: { message: 'Not found.' } }), reply(200, sale)]);
+    const h = signedIn([notEnrolled(), reply(200, [PTS]), reply(404, { error: { message: 'Not found.' } }), reply(200, sale)]);
     expect(await h.run(['simulate', '--referred-by', '39', '--line', 'name=Mug price=500']), h.err()).toBe(0);
-    expect(bodyAt(h, 2)).toEqual({ collaboratorId: 39, amount: '500' });
+    expect(bodyAt(h, 3)).toEqual({ collaboratorId: 39, amount: '500' });
 
-    const blind = signedIn([reply(404, { error: { message: 'Not found.' } }), reply(404, { error: { message: 'Not found.' } })]);
+    const blind = signedIn([notEnrolled(), reply(404, { error: { message: 'Not found.' } }), reply(404, { error: { message: 'Not found.' } })]);
     expect(await blind.run(['simulate', '--referred-by', '39', '--line', 'name=Mug price=500'])).toBe(1);
     expect(blind.err()).toContain("can't read this organization's currencies");
     // Without the currency, Siren would store the line with no amount it can read, so nothing is sent (review round 1, C6).
@@ -256,10 +281,10 @@ describe('siren simulate, when Siren refuses the recipe or the tool cannot read 
 describe('siren simulate on a Siren without scenario simulation', () => {
   it('falls back to the sale route for a referred sale from flags, and says so', async () => {
     const sale = { event: 'sale', simulated: true, status: 'created', message: null, opportunityId: null, transactionId: null, total: '125.00', currency: 'USD', collaborator: { id: 39, name: 'Sam Referrer' }, conversions: [], obligations: [], waits: [] };
-    const h = signedIn([registry(), reply(404, { error: { message: 'Not found.' } }), reply(200, sale)]);
+    const h = signedIn([notEnrolled(), registry(), reply(404, { error: { message: 'Not found.' } }), reply(200, sale)]);
     expect(await h.run(['simulate', '--referred-by', '39', '--line', 'name=Mug qty=5 price=2500']), h.err()).toBe(0);
-    expect(h.paths()).toEqual(['GET /registries/currencies', 'POST /simulations/scenario', 'POST /simulations/sale']);
-    expect(bodyAt(h, 2)).toEqual({ collaboratorId: 39, amount: '125.00' });
+    expect(h.paths()).toEqual(['GET /collaborator-programs', 'GET /registries/currencies', 'POST /simulations/scenario', 'POST /simulations/sale']);
+    expect(bodyAt(h, 3)).toEqual({ collaboratorId: 39, amount: '125.00' });
     expect(h.err()).toContain("This Siren has no scenario simulation, so this is its older sale simulation: one total, with no line items.");
   });
 
@@ -285,16 +310,16 @@ describe('siren simulate, the amounts', () => {
   const EUR = { code: 'EUR', symbol: '€', symbolPosition: 'before', scale: 2, decimalPlaces: 2, type: 'monetary', isDefault: true };
 
   it("sends each line in the organization's currency, and prints Siren's own line totals with no NaN", async () => {
-    const h = signedIn([reply(200, [EUR]), reply(200, noUnits)]);
+    const h = signedIn([notEnrolled(), reply(200, [EUR]), reply(200, noUnits)]);
     expect(await h.run(['simulate', '--referred-by', '208', '--line', 'sku=STEIN qty=1 price=10900']), h.err()).toBe(0);
-    const sent = (bodyAt(h, 1).actions as Array<{ payload: { lineItems?: unknown[] } }>)[1]!.payload.lineItems;
+    const sent = (bodyAt(h, 2).actions as Array<{ payload: { lineItems?: unknown[] } }>)[1]!.payload.lineItems;
     expect(sent).toEqual([{ name: 'STEIN', description: 'STEIN', type: 'product', quantity: 1, value: 10900, units: 'EUR', attributes: { sku: 'STEIN' } }]);
     const out = h.out();
     expect(out).not.toMatch(/NaN|\[object Object\]|undefined/);
     expect(out.replace(/\s+/g, ' ')).toContain('A €109.00 EUR sale in Acme (3), live, would make 1 transaction, 1 conversion and 1 obligation.');
     expect(out).toMatch(/STEIN +1 x €109\.00 EUR +€109\.00 EUR/);
     expect(out).toContain('Transaction 7520 (simulated, not kept)');
-    expect(out).toMatch(/€19\.62 EUR +owed to Paolo Ricci/);
+    expect(out).toMatch(/€19\.62 EUR +for Paolo Ricci \(collaborator 208\) +Draft/);
   });
 
   it('takes currency= on a line, and keeps its decimal places for price=', async () => {
@@ -308,10 +333,83 @@ describe('siren simulate, the amounts', () => {
   it('says an amount Siren left out, rather than print NaN, when no program counted the line either', async () => {
     const bare = JSON.parse(JSON.stringify(noUnits)) as { ledgers: { transactions: Array<{ programs: unknown[] }> } };
     bare.ledgers.transactions[0]!.programs = [];
-    const h = signedIn([reply(200, [EUR]), reply(200, bare)]);
+    const h = signedIn([notEnrolled(), reply(200, [EUR]), reply(200, bare)]);
     expect(await h.run(['simulate', '--referred-by', '208', '--line', 'sku=STEIN qty=1 price=10900']), h.err()).toBe(0);
     expect(h.out()).not.toMatch(/NaN|\[object Object\]/);
     expect(h.out()).toContain('an amount Siren left out');
     expect(h.out().replace(/\s+/g, ' ')).toContain('A sale in Acme (3), live');
+  });
+});
+
+/*
+ * Review round 2 (Source 16956), against answers recorded from PR 1254's
+ * preview. C2-6: a direct sale printed "an amount Siren left out" and --json
+ * kept Siren's empty `value` object, though records.transactionDetails held
+ * the price. C2-7: a USD line for a program that pays EUR came back as a held
+ * EUR reward the report called "owed", with no word on why.
+ */
+describe('siren simulate, review round 2', () => {
+  const recorded = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/simulations/${name}`, import.meta.url), 'utf8')) as Record<string, any>;
+  const EUR = { code: 'EUR', symbol: '€', symbolPosition: 'before', scale: 2, decimalPlaces: 2, type: 'monetary', isDefault: false };
+  const emptyObjects = (value: unknown, path = ''): string[] => {
+    if (Array.isArray(value)) return value.flatMap((item, at) => emptyObjects(item, `${path}[${at}]`));
+    if (value === null || typeof value !== 'object') return [];
+    const entries = Object.entries(value);
+    return entries.length === 0 ? [path] : entries.flatMap(([key, item]) => emptyObjects(item, path === '' ? key : `${path}.${key}`));
+  };
+
+  it("prints a direct sale's price from the transaction details Siren kept", async () => {
+    const h = signedIn([registry(), reply(200, recorded('preview-direct-sale.json'))]);
+    expect(await h.run(['simulate', '--direct', '--line', 'sku=TEE qty=2 price=2500']), h.err()).toBe(0);
+    expect(h.out()).toMatch(/TEE +2 x \$25\.00 USD +\$50\.00 USD/);
+    expect(h.out()).not.toContain('an amount Siren left out');
+    expect(h.out()).toContain('A $50.00 USD sale in Acme (3), live, would make 1 transaction, 0 conversions and 0 obligations.');
+  });
+
+  it('fills a line amount Siren sent as {} in --json, and pairs every amount with its currency and text', async () => {
+    const direct = signedIn([registry(), reply(200, recorded('preview-direct-sale.json'))]);
+    expect(await direct.run(['simulate', '--direct', '--line', 'sku=TEE qty=2 price=2500', '--json']), direct.err()).toBe(0);
+    const line = JSON.parse(direct.out()).ledgers.transactions[0].lineItems[0];
+    expect(line).toMatchObject({ id: 10255, quantity: 2, value: 2500, units: 'USD', valueFormatted: '$25.00 USD' });
+
+    const referred = signedIn([notEnrolled(), reply(200, [USD, EUR]), reply(200, recorded('preview-referred-sale-usd.json'))]);
+    expect(await referred.run(['simulate', '--referred-by', '208', '--line', 'sku=STEIN qty=1 price=10900', '--json']), referred.err()).toBe(0);
+    const body = JSON.parse(referred.out());
+    const program = body.ledgers.transactions[0].programs[0];
+    expect(program).toMatchObject({ baseAmount: 10900, units: 'USD', baseAmountFormatted: '$109.00 USD' });
+    expect(program.lines[0]).toMatchObject({ lineTotal: 10900, units: 'USD', lineTotalFormatted: '$109.00 USD' });
+    // No amount is an empty object. The only empty objects left are Siren's own maps of what a recipe applied.
+    expect(emptyObjects(body).filter((path) => !path.startsWith('appliedKeys.') && !path.startsWith('engine.'))).toEqual([]);
+  });
+
+  it("defaults a line to the one currency the referrer's programs pay", async () => {
+    const enrolled = reply(200, { items: [{ collaboratorId: 208, programId: 16 }], total: 1 });
+    const programs = reply(200, { items: [{ id: 16, units: 'EUR', status: 'active' }, { id: 1, units: 'USD', status: 'active' }], total: 2 });
+    const h = signedIn([enrolled, programs, reply(200, [USD, EUR]), reply(200, recorded('preview-referred-sale-usd.json'))]);
+    expect(await h.run(['simulate', '--referred-by', '208', '--line', 'sku=STEIN qty=1 price=10900']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['GET /collaborator-programs', 'GET /programs', 'GET /registries/currencies', 'POST /simulations/scenario']);
+    const sent = (bodyAt(h, 3).actions as Array<{ payload: { lineItems?: Array<Record<string, unknown>> } }>)[1]!.payload.lineItems!;
+    expect(sent[0]).toMatchObject({ value: 10900, units: 'EUR' });
+  });
+
+  it('says why Siren holds a reward when the sale and the program pay different currencies, and never calls a draft owed', async () => {
+    const h = signedIn([notEnrolled(), reply(200, [USD, EUR]), reply(200, recorded('preview-referred-sale-usd.json'))]);
+    expect(await h.run(['simulate', '--referred-by', '208', '--line', 'sku=STEIN qty=1 price=10900']), h.err()).toBe(0);
+    const out = h.out();
+    expect(out).toMatch(/5953 +€19\.62 EUR +for Paolo Ricci \(collaborator 208\) +Draft, held: foreign currency/);
+    expect(out).not.toContain('owed');
+    expect(out).toContain(
+      "Siren holds the reward for Paolo Ricci (collaborator 208), because the sale is in USD and EU Partner Program (program 16) pays EUR, and Siren doesn't convert currencies. Add currency=EUR to each --line to simulate a sale in EUR.",
+    );
+  });
+
+  // Review round 2, C2-24: with --json a refused action printed its failure only inside the JSON on standard output.
+  it('puts a refused action on standard error with --json, and keeps the JSON on standard output', async () => {
+    const failed = { ...result, actions: [{ type: 'site_visited', label: 'visit', event: null, created: {}, error: "No collaborator with key 'collaborator_99999' exists in this organization." }], ledgers: { opportunities: [], engagements: [], conversions: [], obligations: [], transactions: [] }, why: [], skipped: [] };
+    const h = signedIn([reply(200, failed)]);
+    expect(await h.run(['simulate', '--referred-by', '99999', '--line', 'sku=TEE price=2500 currency=USD', '--json'])).toBe(1);
+    expect(JSON.parse(h.out()).actions[0].error).toContain('collaborator_99999');
+    expect(h.err()).toContain('siren: Siren refused action 1, visit (site_visited).');
+    expect(h.err()).toContain("No collaborator with key 'collaborator_99999' exists in this organization.");
   });
 });
