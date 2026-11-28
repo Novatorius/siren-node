@@ -90,7 +90,8 @@
     "openapi.json",
     "scripts/prepare.mjs",
     "siren.app.schema.json",
-    "siren.recipe.schema.json"
+    "siren.recipe.schema.json",
+    "skills"
   ],
   "sideEffects": false,
   "scripts": {

@@ -2424,6 +2424,29 @@ That image seeds a UAT organization when it starts, so give the override `comman
 /usr/local/bin/startup.sh`, Siren's ordinary start. Then point the tool at the stack with
 `--base-url http://localhost:18090/siren/v1`, or `SIREN_BASE_URL`.
 
+## Skills for coding agents
+
+The package ships two skills for coding agents such as Claude Code and Codex, in
+`node_modules/@novatorius/siren/skills/`. Each is a folder with a `SKILL.md` the agent reads when a
+task matches, and a small `scripts/secrets-check.mjs` that compares copies of the signing secret by
+fingerprint, without printing any of them.
+
+| Skill | For |
+| --- | --- |
+| `siren-build-app` | Building a Siren app or a new app feature: declare it in `siren.app.json`, write the signed handler, prove a round trip in a sandbox, and go live only on the developer's yes to `siren apps diff --live`. |
+| `siren-debug-app` | An app whose requests fail, or that Siren never calls: read the request record, name the fault, fix it in a sandbox and prove it with a resend or a new trigger. |
+
+Copy a skill into the project so the agent finds it. For Claude Code:
+
+```sh
+mkdir -p .claude/skills
+cp -r node_modules/@novatorius/siren/skills/siren-build-app .claude/skills/
+```
+
+Codex reads the same folders from `.agents/skills/`. Copy again after an upgrade, since the copy
+does not follow the package. Both skills keep every change on a sandbox organization until the
+developer approves the live plan, and never print a key or secret.
+
 ## Other SDKs
 
 Siren ships official SDKs in three languages, all built against the same API:
