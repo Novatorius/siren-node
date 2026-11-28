@@ -244,7 +244,8 @@ describe('siren get, post, put, patch and delete', () => {
   it('asks for the record id, not the last path segment, before a live raw delete', async () => {
     const h = signedInLive([reply(200, {})], { env: { SIREN_BASE_URL: LIVE }, interactive: true, typed: ['app_1'] });
     expect(await h.run(['delete', '/apps/app_1/key', '--live'])).toBe(0);
-    expect(h.prompts[0]).toBe('This deletes app_1 from Acme (3), live. Type app_1 to delete it: ');
+    // The question names the record by its type, and says it can't be undone (review round 2, C2-23, Source 16956).
+    expect(h.prompts[0]).toBe("This deletes app_1 at /apps/app_1/key from Acme (3), live, and it can't be undone. Type app_1 to delete it: ");
     expect(h.paths()).toEqual(['DELETE /apps/app_1/key']);
   });
 
@@ -301,7 +302,8 @@ describe('the live guard', () => {
   it('asks for the id to be typed before a live delete, and sends nothing when it is wrong', async () => {
     const h = signedInLive([reply(200, {})], { env: { SIREN_BASE_URL: LIVE }, interactive: true, typed: ['12'] });
     expect(await h.run(['programs', 'delete', '7', '--live'])).toBe(1);
-    expect(h.prompts[0]).toBe('This deletes 7 from Acme (3), live. Type 7 to delete it: ');
+    // The question names the record by its type, and says it can't be undone (review round 2, C2-23, Source 16956).
+    expect(h.prompts[0]).toBe("This deletes program 7 from Acme (3), live, and it can't be undone. Type 7 to delete it: ");
     expect(h.err()).toContain('Nothing was deleted. You typed "12", not "7".');
     expect(h.paths()).toEqual([]);
   });
@@ -312,15 +314,19 @@ describe('the live guard', () => {
     expect(h.paths()).toEqual(['DELETE /programs/7']);
   });
 
-  it('needs --confirm with the id for a live delete with no terminal', async () => {
-    const h = signedInLive([reply(200, { id: 7 })], { env: { SIREN_BASE_URL: LIVE } });
+  // Review round 2, C2-23 (Source 16956): with no terminal a delete takes --yes, as apps delete does.
+  // --confirm <id> still counts, so scripts that named the record twice keep working.
+  it('needs --yes, or --confirm with the id, for a live delete with no terminal', async () => {
+    const h = signedInLive([reply(200, { id: 7 }), reply(200, { id: 7 })], { env: { SIREN_BASE_URL: LIVE } });
     expect(await h.run(['programs', 'delete', '7', '--live'])).toBe(1);
-    expect(h.err()).toContain('Run siren programs delete 7 --confirm 7 --live.');
+    expect(h.err()).toContain('Nothing was deleted. Deleting program 7 from Acme (3), live needs a yes, and there is no terminal to ask in. Run siren programs delete 7 --yes --live.');
     expect(h.paths()).toEqual([]);
     expect(await h.run(['programs', 'delete', '7', '--live', '--confirm', '8'])).toBe(1);
     expect(h.paths()).toEqual([]);
     expect(await h.run(['programs', 'delete', '7', '--live', '--confirm', '7'])).toBe(0);
     expect(h.paths()).toEqual(['DELETE /programs/7']);
+    expect(await h.run(['programs', 'delete', '7', '--live', '--yes'])).toBe(0);
+    expect(h.paths()).toEqual(['DELETE /programs/7', 'DELETE /programs/7']);
   });
 
   it('asks nothing before a sandbox delete', async () => {

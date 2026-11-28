@@ -48,6 +48,7 @@ export const OPTIONS: Options = {
   all: { type: 'boolean' },
   'dry-run': { type: 'boolean' },
   confirm: { type: 'string' },
+  yes: { type: 'boolean' },
   ids: { type: 'boolean' },
   fields: { type: 'string' },
 };
@@ -60,7 +61,8 @@ const FLAG = {
   offset: ['--offset <n>', 'How many records to skip, sent as offset'],
   all: ['--all', 'Read every page of the list'],
   'dry-run': ['--dry-run', 'Print the request and send nothing'],
-  confirm: ['--confirm <id>', 'The id of the record a live delete removes, when there is no terminal to type it in'],
+  yes: ['--yes', 'Delete without asking. Needed on a live organization with no terminal'],
+  confirm: ['--confirm <id>', 'The id again, in place of --yes, so a script names the record twice'],
   ids: ['--ids', 'Print one id a line and nothing else'],
   fields: ['--fields <a,b,c>', 'Show only these fields, in the table and in --json'],
 } as const satisfies Record<string, readonly [string, string]>;
@@ -94,7 +96,7 @@ function optionsFor(method: HttpMethod, list: boolean): { options: Options; flag
   if (method !== 'GET' && method !== 'DELETE') keys.push('data');
   if (list) keys.push('limit', 'offset', 'all', 'ids', 'fields');
   keys.push('json', 'dry-run');
-  if (method === 'DELETE') keys.push('confirm');
+  if (method === 'DELETE') keys.push('yes', 'confirm');
   return {
     options: Object.fromEntries(keys.map((key) => [key, OPTIONS[key]!])),
     flags: Object.fromEntries(keys.map((key) => [key, FLAG[key]])),
@@ -102,7 +104,7 @@ function optionsFor(method: HttpMethod, list: boolean): { options: Options; flag
 }
 
 /** The flags a filter can't take, since a record command or every command already has them. */
-const RESERVED_FLAGS = new Set([...Object.keys(FLAG), 'sandbox', 'live', 'base-url', 'quiet', 'verbose', 'org', 'help', 'yes', 'stdin']);
+const RESERVED_FLAGS = new Set([...Object.keys(FLAG), 'sandbox', 'live', 'base-url', 'quiet', 'verbose', 'org', 'help', 'stdin']);
 
 type Filter = NonNullable<ResourceRoute['filters']>[number];
 
@@ -1016,21 +1018,27 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
 }
 
 /**
- * Asks the person to type the id before a delete on a live organization.
- * With no terminal, `--confirm <id>` must name it. A wrong id sends nothing.
+ * The yes a delete on a live organization needs, the same as apps delete
+ * takes (review round 2, C2-23): --yes, or the id typed in a terminal. With
+ * no terminal, --yes is the yes. --confirm <id> still counts, so a script
+ * that names the record twice keeps working, and a wrong one sends nothing.
+ * The question names the record by its type, as "This deletes program 26".
  */
 async function confirmLiveDelete(input: CommandInput, run: CommandContext, plan: Plan, id: string): Promise<void> {
-  const again = input.command(`${plan.words} ${plan.words.includes(' ') ? id : plan.outgoing.path} --confirm ${id}`);
+  const line = `${plan.words} ${plan.words.includes(' ') ? id : plan.outgoing.path}`;
   const confirm = input.values.confirm;
   if (typeof confirm === 'string') {
-    if (confirm !== id) throw new CliRefusal('Nothing was deleted.', { why: `--confirm names ${JSON.stringify(confirm)}, and the record is ${JSON.stringify(id)}.`, fix: again });
+    if (confirm !== id) throw new CliRefusal('Nothing was deleted.', { why: `--confirm names ${JSON.stringify(confirm)}, and the record is ${JSON.stringify(id)}.`, fix: input.command(`${line} --yes`) });
     return;
   }
+  if (input.values.yes === true) return;
+  const matched = plan.resource ?? routeOf('DELETE', plan.outgoing.path)?.resource;
+  const what = matched === undefined ? `${id} at ${plan.outgoing.path}` : `${singular(matched.name).replace(/-/g, ' ')} ${id}`;
   if (!input.io.interactive) {
-    throw new CliRefusal('Nothing was deleted.', { why: `Deleting from ${orgLabel(run)} needs the record's id typed, and there is no terminal to ask in.`, fix: again });
+    throw new CliRefusal('Nothing was deleted.', { why: `Deleting ${what} from ${orgLabel(run)} needs a yes, and there is no terminal to ask in.`, fix: input.command(`${line} --yes`) });
   }
-  const typed = (await input.io.prompt(`This deletes ${id} from ${orgLabel(run)}. Type ${id} to delete it: `)).trim();
-  if (typed !== id) throw new CliRefusal('Nothing was deleted.', { why: `You typed ${JSON.stringify(typed)}, not ${JSON.stringify(id)}.`, fix: again });
+  const typed = (await input.io.prompt(`This deletes ${what} from ${orgLabel(run)}, and it can't be undone. Type ${id} to delete it: `)).trim();
+  if (typed !== id) throw new CliRefusal('Nothing was deleted.', { why: `You typed ${JSON.stringify(typed)}, not ${JSON.stringify(id)}.`, fix: input.command(line), fixWords: 'to be asked again' });
 }
 
 /** The organization this run acts in, as apply names it: `Acme (acme), live`. */
