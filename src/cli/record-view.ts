@@ -1,4 +1,5 @@
 import { clean, wrapWords } from './style';
+import { isoTime } from './times';
 import type { Style } from './style';
 
 /*
@@ -39,6 +40,10 @@ export interface RecordViewOptions {
   zone?: string;
   /** The resource names that have a `get`, so a section such as `programs` points to `siren programs get <id>`. */
   resources?: readonly string[];
+  /** Times as ISO 8601 with their offset, as a script reads them through a pipe (review round 2, C2-11). */
+  iso?: boolean;
+  /** Keeps the name as a row, for a caller that writes its own headline, such as a write's answer. */
+  nameRow?: boolean;
 }
 
 /** A view's lines, without the trailing line break, and the Next commands, without `siren`. */
@@ -144,9 +149,10 @@ export function isSirenDate(value: unknown): value is string {
   return typeof value === 'string' && ISO.test(value);
 }
 
-/** A scalar as words: text whole, null as -, a date as its day. */
-function scalarText(value: string | number | boolean | null, zone: string | undefined): string {
+/** A scalar as words: text whole, null as -, a date as its day. With `iso`, as a script reads it, a date is ISO 8601 with its offset. */
+function scalarText(value: string | number | boolean | null, zone: string | undefined, iso = false): string {
   if (value === null) return '-';
+  if (iso && typeof value === 'string' && ISO.test(value)) return isoTime(value) ?? clean(value);
   // A timestamp keeps its time, as `Nov 25, 2026 18:57` (review of PR 94).
   // It names its zone, as Nov 25, 2026 18:57 UTC (review round 1, C25).
   if (typeof value === 'string') return ISO.test(value) ? `${day(value, zone)} ${minute(value, zone).split(' ').at(-1)} ${zoneName(zone, sirenDate(value))}` : clean(value.replace(/\s+/g, ' '));
@@ -162,30 +168,30 @@ function reference(value: Record<string, unknown>): string | undefined {
 }
 
 /** Each scalar in a nested object as dotted rows, deeper objects folded into the key. */
-function dotted(prefix: string, value: Record<string, unknown>, zone: string | undefined): Array<[string, string]> {
+function dotted(prefix: string, value: Record<string, unknown>, zone: string | undefined, iso = false): Array<[string, string]> {
   const rows: Array<[string, string]> = [];
   for (const [key, inner] of Object.entries(value)) {
     const label = `${prefix}.${clean(key)}`;
-    if (isScalar(inner)) rows.push([label, scalarText(inner, zone)]);
+    if (isScalar(inner)) rows.push([label, scalarText(inner, zone, iso)]);
     else if (isObject(inner)) {
       const named = reference(inner);
       if (named !== undefined) rows.push([label, named]);
       else if (Object.keys(inner).length === 0) rows.push([label, 'none']);
-      else rows.push(...dotted(label, inner, zone));
-    } else if (Array.isArray(inner)) rows.push([label, inner.length === 0 ? 'none' : inner.every(isScalar) ? inner.map((item) => scalarText(item, zone)).join(', ') : `${inner.length} items`]);
+      else rows.push(...dotted(label, inner, zone, iso));
+    } else if (Array.isArray(inner)) rows.push([label, inner.length === 0 ? 'none' : inner.every(isScalar) ? inner.map((item) => scalarText(item, zone, iso)).join(', ') : `${inner.length} items`]);
   }
   return rows;
 }
 
 /** The words an item of a section shows: its id, its name, then up to two short scalars. */
-function itemCells(item: Record<string, unknown>, zone: string | undefined): string[] {
+function itemCells(item: Record<string, unknown>, zone: string | undefined, iso = false): string[] {
   const nameKey = ITEM_NAME_KEYS.find((key) => typeof item[key] === 'string' && item[key] !== '');
   const cells = [nameKey === undefined ? '' : clean(String(item[nameKey]))];
   for (const [key, value] of Object.entries(item)) {
     if (cells.length >= 3) break;
     if (key === 'id' || key === nameKey || !isScalar(value) || value === null) continue;
-    const text = scalarText(value, zone);
-    if (text.length > 20) continue;
+    const text = scalarText(value, zone, iso);
+    if (text.length > (iso ? 25 : 20)) continue;
     cells.push(text);
   }
   return cells.filter((text, at) => at === 0 || text !== '');
@@ -198,8 +204,9 @@ function itemCells(item: Record<string, unknown>, zone: string | undefined): str
  */
 export function recordView(style: Style, record: Record<string, unknown>, options: RecordViewOptions, extra: readonly ViewSection[] = []): RecordView {
   const zone = options.zone;
+  const iso = options.iso === true;
   const id = record.id;
-  const nameKey = NAME_KEYS.find((key) => typeof record[key] === 'string' && record[key] !== '');
+  const nameKey = options.nameRow === true ? undefined : NAME_KEYS.find((key) => typeof record[key] === 'string' && record[key] !== '');
   const title = `${options.what}${id === undefined || id === null ? '' : ` ${clean(String(id))}`}${nameKey === undefined ? '' : ` · ${clean(String(record[nameKey]))}`}`;
 
   const keys = Object.keys(record).filter((key) => key !== 'id' && key !== nameKey);
@@ -213,21 +220,21 @@ export function recordView(style: Style, record: Record<string, unknown>, option
     const value = record[key];
     const label = clean(DATE_LABELS[key] ?? key);
     if (label === 'modified' && value === created) continue;
-    if (isScalar(value)) rows.push([label, scalarText(value, zone)]);
+    if (isScalar(value)) rows.push([label, scalarText(value, zone, iso)]);
     else if (isObject(value)) {
       const named = reference(value);
       if (named !== undefined) rows.push([label, named]);
       else if (Object.keys(value).length === 0) rows.push([label, 'none']);
-      else rows.push(...dotted(clean(key), value, zone));
+      else rows.push(...dotted(clean(key), value, zone, iso));
     } else if (Array.isArray(value)) {
       if (value.length === 0) rows.push([label, 'none']);
-      else if (value.every(isScalar)) rows.push([label, value.map((item) => scalarText(item, zone)).join(', ')]);
+      else if (value.every(isScalar)) rows.push([label, value.map((item) => scalarText(item, zone, iso)).join(', ')]);
       else {
         const items = value.filter(isObject);
         const shown = items.slice(0, SECTION_ITEMS);
         const ids = shown.map((item) => (item.id === undefined || item.id === null ? '' : clean(String(item.id))));
         const idWidth = Math.max(0, ...ids.map((text) => text.length));
-        const lines = shown.map((item, at) => `${ids[at]!.padEnd(idWidth)}  ${itemCells(item, zone).join('  ')}`.trimEnd());
+        const lines = shown.map((item, at) => `${ids[at]!.padEnd(idWidth)}  ${itemCells(item, zone, iso).join('  ')}`.trimEnd());
         if (value.length > shown.length) {
           lines.push(`and ${value.length - shown.length} more.${id === undefined || id === null ? '' : ` siren ${options.words} get ${clean(String(id))} --json lists them all.`}`);
         }

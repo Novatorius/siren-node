@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runCli } from '../src/cli/run';
+import { isoTime } from '../src/cli/times';
 import { harness } from './cli-fakes';
 import { reply } from './http-fakes';
 
@@ -24,10 +25,11 @@ const signedIn = (replies: Parameters<typeof harness>[0], options: Parameters<ty
 };
 
 describe('a generated list through a pipe', () => {
-  it('prints the table alone on standard output, with dates as dates, and the count and Next on standard error', async () => {
+  it('prints the table alone on standard output, with dates as ISO 8601, and the count and Next on standard error', async () => {
     const h = signedIn([reply(200, envelope(programs))]);
     expect(await h.run(['programs', 'list']), h.err()).toBe(0);
-    expect(h.out()).toBe(['ID\tNAME\tSTATUS\tCREATED (UTC)', '2\tPartner program\tdraft\tToday 09:58', '1\tReferral program\tactive\tMar 2, 2025', ''].join('\n'));
+    // "Today 09:58" and "Mar 2, 2025" can't be sorted or compared by a script, so a pipe gives ISO 8601 with its offset (review round 2, C2-11, Source 16956).
+    expect(h.out()).toBe(['ID\tNAME\tSTATUS\tCREATED', `2\tPartner program\tdraft\t${isoTime(programs[0]!.createdDate)}`, `1\tReferral program\tactive\t${isoTime(programs[1]!.createdDate)}`, ''].join('\n'));
     expect(h.err()).toContain('2 programs');
     expect(h.err()).toContain('siren programs get 2');
   });
@@ -134,13 +136,14 @@ describe('default columns (lean output, section 5)', () => {
   it('shows the id, status, money, the related name and the date, and leaves relation ids out, in a pipe as in a terminal', async () => {
     const h = signedIn([reply(200, envelope(conversions)), reply(200, registry)]);
     expect(await h.run(['conversions', 'list']), h.err()).toBe(0);
-    expect(h.out()).toBe(['ID\tSTATUS\tAMOUNT\tCOLLABORATOR\tCREATED (UTC)', '5632\tpending\t$5.00 USD\tShay Okonkwo\tToday 09:20', ''].join('\n'));
+    // A conversion's amount is its reward, so the header says REWARD (review round 2, C2-29), and a pipe gives the time as ISO 8601 (C2-11, Source 16956).
+    expect(h.out()).toBe(['ID\tSTATUS\tREWARD\tCOLLABORATOR\tCREATED', '5632\tpending\t$5.00 USD\tShay Okonkwo\t2026-11-17T09:20:41+00:00', ''].join('\n'));
   });
 
   it('shows the email when a record has no name', async () => {
     const h = signedIn([reply(200, envelope([{ id: 3, nickname: 'ana', email: 'ana@example.com', status: 'active', referralCode: 'ANA', dateCreated: '2026-11-17T09:20:41+00:00' }]))]);
     expect(await h.run(['collaborators', 'list']), h.err()).toBe(0);
-    expect(h.out().split('\n')[0]).toBe('ID\tEMAIL\tSTATUS\tCREATED (UTC)');
+    expect(h.out().split('\n')[0]).toBe('ID\tEMAIL\tSTATUS\tCREATED');
   });
 
   it('keeps every column a record has when none of them is a known kind', async () => {

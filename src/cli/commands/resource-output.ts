@@ -1,4 +1,5 @@
 import { isSirenDate, stamp, zoneName } from '../record-view';
+import { isoTime } from '../times';
 import { clean } from '../style';
 import type { Style } from '../style';
 
@@ -48,8 +49,14 @@ export function defaultColumns(keys: readonly string[]): string[] {
   const named = first(NAME_KEYS);
   // A person's email shows beside the name, since two people can share a name (review round 1, C13).
   const email = named !== undefined && named !== 'email' && keys.includes('email') ? 'email' : undefined;
-  const related = keys.find((key) => /[a-z]Name$/.test(key) && key !== named);
-  const chosen = [id, named, email, keys.includes('status') ? 'status' : undefined, ...MONEY_KEYS.filter((key) => keys.includes(key)), related, first(DATE_KEYS)].filter((key): key is string => key !== undefined);
+  // Each related record by name, with its id before it where the row has one, such as COLLABORATOR ID
+  // and COLLABORATOR, so a piped row carries every id (review round 2, C2-3). Separate columns split
+  // on a tab, where "Ana Ferreira (174)" would need a pattern to read.
+  const related = keys.filter((key) => /[a-z]Name$/.test(key) && key !== named).flatMap((key) => {
+    const idKey = key.replace(/Name$/, 'Id');
+    return keys.includes(idKey) ? [idKey, key] : [key];
+  });
+  const chosen = [id, named, email, keys.includes('status') ? 'status' : undefined, ...MONEY_KEYS.filter((key) => keys.includes(key)), ...related, first(DATE_KEYS)].filter((key): key is string => key !== undefined);
   if (chosen.length - (id === undefined ? 0 : 1) < 1) return keys.includes('id') ? ['id', ...keys.filter((key) => key !== 'id')] : [...keys];
   return chosen;
 }
@@ -85,6 +92,8 @@ export interface TableOptions {
   now?: number;
   /** Two spaces before each line, as a report has. Through a pipe the table starts at the margin. */
   indent?: boolean;
+  /** Header words for this list alone, such as REWARD for a conversion's amount. */
+  words?: Readonly<Record<string, string>>;
 }
 
 /** The header words for a field, where its name says less than a word does (review round 1, C25). */
@@ -111,8 +120,8 @@ const HEADER_WORDS: Readonly<Record<string, string>> = {
  * and COLLABORATOR ID for collaboratorId, with a date column's zone, as
  * CREATED (UTC). Two columns that would share words keep their field names.
  */
-export function headers(keys: readonly string[], rows: readonly Record<string, unknown>[], zone?: string, now?: number): string[] {
-  const words = (key: string) => (HEADER_WORDS[key] ?? key.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ')).toUpperCase();
+export function headers(keys: readonly string[], rows: readonly Record<string, unknown>[], zone?: string, now?: number, own: Readonly<Record<string, string>> = {}): string[] {
+  const words = (key: string) => (own[key] ?? HEADER_WORDS[key] ?? key.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ')).toUpperCase();
   const said = keys.map(words);
   const at = now === undefined ? new Date() : new Date(now);
   return keys.map((key, column) => {
@@ -123,8 +132,13 @@ export function headers(keys: readonly string[], rows: readonly Record<string, u
   });
 }
 
-/** A cell, with a Siren date read as `Today 13:58`, `Nov 24 19:58` or `Mar 2, 2025` when the clock is given. */
-function tableCell(value: unknown, options: TableOptions): string {
+/**
+ * A cell, with a Siren date read as `Today 13:58`, `Nov 24 19:58` or `Mar 2,
+ * 2025` when the clock is given. Through a pipe a date is ISO 8601 with its
+ * offset, which a script can sort and compare (review round 2, C2-11).
+ */
+function tableCell(value: unknown, options: TableOptions, rich: boolean): string {
+  if (!rich && isSirenDate(value)) return isoTime(value) ?? cell(value);
   return options.now !== undefined && isSirenDate(value) ? stamp(value, options.zone, options.now) : cell(value);
 }
 
@@ -135,8 +149,9 @@ export function table(style: Style, rows: readonly Record<string, unknown>[], op
   if (keys.length === 0) return [];
   const indent = options.indent ?? true;
   const lines = style.table(
-    headers(keys, rows, options.zone, options.now),
-    rows.map((row) => keys.map((key) => tableCell(row[key], options))),
+    // Through a pipe each time carries its offset, so the header names no zone.
+    headers(keys, rows, options.zone, style.rich ? options.now : undefined, options.words),
+    rows.map((row) => keys.map((key) => tableCell(row[key], options, style.rich))),
     width - (indent ? 2 : 0),
   );
   return indent ? lines.map((line) => `  ${line}`) : lines;

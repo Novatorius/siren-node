@@ -13,12 +13,14 @@ import type { DeleteRoute, ResourceCommand, ResourceOp, ResourceRoute } from '..
 import { fieldProblems, fieldsLine } from '../validation';
 import { CliRefusal, CliUsageError } from '../targets';
 import { clean, styleFor } from '../style';
-import { cell, recordRows, table } from './resource-output';
+import { cell, table } from './resource-output';
 import { recordView } from '../record-view';
 import { nearest } from '../suggest';
 import { FIELD_GUIDES, MONEY_WORDS, OPEN_BODY_FIELDS, READ_STATUSES, WRITE_NOTES, WRITE_VALUES } from '../record-values';
 import type { FieldGuide } from '../record-values';
 import { FORMATTED_SUFFIX, currenciesFor, holdsMoney, isAmountField, withMoney, withMoneyText } from '../money';
+import { holdsPayouts, pairedForJson, payoutsAsMoney } from '../record-money';
+import { withIsoTimes } from '../times';
 
 /*
  * `siren <resource> <op>`, generated from Siren's openapi.json into
@@ -208,10 +210,21 @@ function ordersNewestFirst(route: ResourceRoute): boolean {
  */
 const LIST_FIELDS: Readonly<Record<string, readonly string[]>> = {
   transactions: ['id', 'status', 'totalValue', 'currency', 'dateCreated'],
-  conversions: ['id', 'engagementId', 'transactionId', 'obligationId', 'collaboratorName', 'amount', 'obligationAwardType', 'isTest', 'status', 'type', 'programId', 'programName', 'dateCreated', 'dateModified'],
+  // collaboratorId, which Siren leaves out by default, so a row and --json name the person by id (review round 2, C2-3).
+  conversions: ['id', 'engagementId', 'transactionId', 'obligationId', 'collaboratorId', 'collaboratorName', 'amount', 'obligationAwardType', 'isTest', 'status', 'type', 'programId', 'programName', 'dateCreated', 'dateModified'],
   obligations: ['id', 'collaboratorId', 'collaboratorName', 'status', 'awardType', 'value', 'payoutId', 'dateCreated', 'dateModified'],
   collaborators: ['id', 'status', 'fullName', 'nickname', 'email', 'createdDate', 'modifiedDate'],
   programs: ['id', 'name', 'description', 'status', 'units', 'incentiveType', 'incentiveResolverType', 'createdDate', 'modifiedDate'],
+};
+
+/**
+ * Header words one list uses in place of the field's, where the field says
+ * the wrong thing: a conversion's amount is the reward it earned, not the
+ * sale (review round 2, C2-29).
+ */
+const LIST_WORDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  conversions: { amount: 'reward' },
+  obligations: { value: 'reward' },
 };
 
 /**
@@ -521,7 +534,8 @@ async function listResources(input: CommandInput): Promise<number> {
   if (!style.rich) {
     // Through a pipe, standard output holds one resource a line with its operations, and the rest goes to standard error (review round 1, C12).
     input.io.stdout(`${RESOURCE_COMMANDS.map((resource) => `${resource.name.padEnd(width)}  ${RESOURCE_OPS.filter((op) => resource.ops[op]).join(' ')}`).join('\n')}\n`);
-    input.io.stderr(`${RESOURCE_COMMANDS.length} resources, generated from Siren's API\n\nNext\n  1  siren programs list\n\nsiren get <path> reaches any other route.\n`);
+    // A single Next step carries no number (review round 2, C2-18).
+    input.io.stderr(`${RESOURCE_COMMANDS.length} resources, generated from Siren's API\n\nNext\n  siren programs list\n\nsiren get <path> reaches any other route.\n`);
     return 0;
   }
   const lines = [
@@ -983,7 +997,11 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     }
     // Amounts beside a currency print as money, read with the organization's currencies. --json keeps Siren's integers and adds the text beside each (review round 1, C4). --ids prints ids alone.
     const definitions = () => currenciesFor(input.io.configDir, `${run.target.baseUrl} ${run.current().orgId}`, input.io.now(), async () => parseJsonBody(await transport.request({ method: 'GET', path: '/registries/currencies', retriable: true }))).catch(() => undefined);
-    const shown = plan.ids || !holdsMoney(body) ? body : plan.json ? withMoneyText(body, await definitions()) : withMoney(body, await definitions());
+    // In --json each amount sits beside its currency and its text, a program's payouts too, and a time is ISO 8601 with its offset (review round 2, C2-5, C2-11 and C2-29).
+    const money = !plan.ids && (holdsMoney(body) || holdsPayouts(body));
+    const defined = money ? await definitions() : undefined;
+    let shown = !money ? body : plan.json ? withMoneyText(body, defined) : withMoney(payoutsAsMoney(body, defined), defined);
+    if (plan.json && !plan.ids) shown = withIsoTimes(pairedForJson(shown, defined));
     print(input, plan, status, shown, outgoing.method === 'GET' ? undefined : orgLabel(run));
     return 0;
   } catch (error) {
@@ -1114,7 +1132,8 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     const paged = isEnvelope(body) && body.totalPages !== undefined && body.totalPages > 1;
     const page = paged ? style.dim(`  page ${(body as Envelope).page ?? 1} of ${(body as Envelope).totalPages}`) : '';
     const headline = style.success(`${style.bold(`${rows.length} ${rows.length === 1 ? singular(name) : name}`)}${page}`);
-    const dated = { zone: input.io.env.TZ, now: input.io.now(), ...(plan.fields === undefined ? {} : { keys: plan.fields }) };
+    const own = LIST_WORDS[name];
+    const dated = { zone: input.io.env.TZ, now: input.io.now(), ...(plan.fields === undefined ? {} : { keys: plan.fields }), ...(own === undefined ? {} : { words: own }) };
     const firstId = records[0]?.id;
     const hints: string[] = [];
     if (firstId !== undefined && firstId !== null) {
@@ -1140,13 +1159,16 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
   if (typeof body === 'object' && body !== null) {
     const record = body as Record<string, unknown>;
     const id = record.id;
+    const viewOptions = { what: singular(name), words: name, zone: input.io.env.TZ, iso: !style.rich, resources: RESOURCE_COMMANDS.filter((resource) => resource.ops.get !== undefined).map((resource) => resource.name) };
     if (plan.outgoing.method !== 'GET') {
+      // A write's answer reads as the record view does, with labels and each time's zone, under what was done (review round 2, C2-19 and C2-11).
+      const written = recordView(style, record, { ...viewOptions, nameRow: true });
       const what = `${singular(name)}${id !== undefined && id !== null ? ` ${cell(id)}` : ''}`;
-      out(style.report({ headline: `${style.bold(what)} ${pastTense(plan.outgoing.method)} in ${org}`, rows: recordRows(style, record) }));
+      out([style.report({ headline: `${style.bold(what)} ${pastTense(plan.outgoing.method)} in ${org}` }).replace(/\n+$/, ''), ...written.lines.slice(1)].join('\n'));
       return;
     }
     // A record read prints as a record view (lean-output.md, section 1).
-    const view = recordView(style, record, { what: singular(name), words: name, zone: input.io.env.TZ, resources: RESOURCE_COMMANDS.filter((resource) => resource.ops.get !== undefined).map((resource) => resource.name) });
+    const view = recordView(style, record, viewOptions);
     const next = view.next;
     out(view.lines.join('\n'));
     if (next.length > 0) {

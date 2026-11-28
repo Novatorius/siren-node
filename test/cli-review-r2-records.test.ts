@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RESOURCE_COMMANDS } from '../src/cli/resources.generated';
+import { runCli } from '../src/cli/run';
 import { harness } from './cli-fakes';
 import { reply } from './http-fakes';
 
@@ -165,5 +166,71 @@ describe('an operation typo names the one it was near (C2-22)', () => {
     const h = signedIn();
     expect(await h.run(['collaborators', 'lsit'])).toBe(2);
     expect(h.err()).toContain('siren collaborators has no lsit. It has list, get, create, update, delete and bulk. Did you mean siren collaborators list?');
+  });
+});
+
+const envelope = (items: unknown[]) => ({ items, total: items.length, page: 1, perPage: 10, totalPages: 1 });
+const USD = [{ code: 'USD', symbol: '$', symbolPosition: 'before', scale: 2, decimalPlaces: 2, type: 'monetary', isDefault: true }];
+
+describe('piped rows and --json carry every id (C2-3)', () => {
+  it("asks Siren for a conversion's collaboratorId and prints it before the name, with the program's id too", async () => {
+    const row = { id: 5695, collaboratorId: 174, collaboratorName: 'Ana Ferreira', amount: 216, obligationAwardType: 'USD', status: 'pending', programId: 11, programName: 'Standard Affiliate', dateCreated: '2026-11-28T16:33:10+00:00' };
+    const h = signedIn([reply(200, envelope([row])), reply(200, USD)]);
+    expect(await h.run(['conversions', 'list']), h.err()).toBe(0);
+    expect(new URL(h.http.requests[0]!.url).searchParams.get('fields')?.split(',')).toContain('collaboratorId');
+    expect(h.out()).toBe(['ID\tSTATUS\tREWARD\tCOLLABORATOR ID\tCOLLABORATOR\tPROGRAM ID\tPROGRAM\tCREATED', '5695\tpending\t$2.16 USD\t174\tAna Ferreira\t11\tStandard Affiliate\t2026-11-28T16:33:10+00:00', ''].join('\n'));
+  });
+});
+
+describe('money in --json is an integer beside its currency and its text (C2-5, C2-29)', () => {
+  it("adds currency beside a conversion's amount, which Siren names by obligationAwardType", async () => {
+    const h = signedIn([reply(200, envelope([{ id: 5695, amount: 216, obligationAwardType: 'USD', status: 'pending' }])), reply(200, USD)]);
+    expect(await h.run(['conversions', 'list', '--json']), h.err()).toBe(0);
+    expect(JSON.parse(h.out()).items[0]).toEqual({ id: 5695, amount: 216, amountFormatted: '$2.16 USD', currency: 'USD', obligationAwardType: 'USD', status: 'pending' });
+  });
+
+  it("gives a program's fixed payout as {amount, currency, formatted}, prints it as money, and never prints an empty object", async () => {
+    const program = { id: 18, name: 'Lead Generation Program', units: 'USD', incentiveTypeArgs: { payoutPerLead: '800' }, lineItemFilters: {}, createdDate: '2025-08-01 13:00:00' };
+    const json = signedIn([reply(200, program), reply(200, USD)]);
+    expect(await json.run(['programs', 'get', '18', '--json']), json.err()).toBe(0);
+    expect(JSON.parse(json.out())).toEqual({
+      id: 18,
+      name: 'Lead Generation Program',
+      units: 'USD',
+      incentiveTypeArgs: { payoutPerLead: 800 },
+      lineItemFilters: null,
+      // Review round 2, C2-11: a time Siren sends without a zone is UTC, written with its offset.
+      createdDate: '2025-08-01T13:00:00+00:00',
+      payouts: { payoutPerLead: { amount: 800, currency: 'USD', formatted: '$8.00 USD' } },
+    });
+    const text = signedIn([reply(200, program), reply(200, USD)]);
+    expect(await text.run(['programs', 'get', '18']), text.err()).toBe(0);
+    expect(text.out()).toMatch(/incentiveTypeArgs\.payoutPerLead +\$8\.00 USD/);
+  });
+});
+
+describe("a write's answer reads like the record view (C2-19, C2-11)", () => {
+  const program = { id: 26, name: 'CLI fix r2', incentiveType: 'saleTransactionPercentage', status: 'inactive', units: 'USD', dateCreated: '2026-11-28 17:08:17', dateModified: '2026-11-28 17:08:17' };
+
+  it('labels the dates and gives each its zone in a terminal, and ISO 8601 through a pipe', async () => {
+    const piped = harness([reply(200, program)], { env: { TZ: 'America/New_York' } });
+    piped.signedIn();
+    expect(await piped.run(['programs', 'update', '26', '-d', 'status=inactive']), piped.err()).toBe(0);
+    expect(piped.out()).toContain('program 26 updated in');
+    expect(piped.out()).toMatch(/\n {2}created +2026-11-28T17:08:17\+00:00\n/);
+    expect(piped.out()).not.toContain('dateCreated');
+    expect(piped.out()).not.toContain('dateModified');
+    const shown = harness([reply(200, program)], { env: { TZ: 'America/New_York' } });
+    shown.signedIn();
+    expect(await runCli(['programs', 'update', '26', '-d', 'status=inactive'], { ...shown.io, stdoutTty: true })).toBe(0);
+    expect(shown.out().replace(/\u001b\[[\d;]*m/g, '')).toMatch(/created +Nov 28, 2026 12:08 EST/);
+  });
+});
+
+describe('a single Next step carries no number (C2-18)', () => {
+  it('names siren programs list alone after siren resources', async () => {
+    const h = signedIn();
+    expect(await h.run(['resources'])).toBe(0);
+    expect(h.err()).toContain('Next\n  siren programs list\n');
   });
 });
