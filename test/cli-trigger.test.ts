@@ -37,6 +37,14 @@ function sale(overrides: Record<string, unknown> = {}) {
   };
 }
 
+
+/** The answer without the money text --json adds beside each amount, to compare with Siren's body. */
+function unformatted(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(unformatted);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !key.endsWith('Formatted')).map(([key, member]) => [key, unformatted(member)]));
+}
+
 const wait = (status: string) => ({
   requestKey: REQUEST,
   app: 'acme-crm',
@@ -61,7 +69,7 @@ describe('siren trigger <event>', () => {
   it('records a sale on a sandbox and prints who earns what', async () => {
     const h = harness([reply(201, sale())]);
     h.signedIn();
-    expect(await h.run(['trigger', 'sale', '--collaborator', '42', '--program', '3', '--amount', '49.99', '--currency', 'USD']), h.err()).toBe(0);
+    expect(await h.run(['trigger', 'sale', '--collaborator', '42', '--program', '3', '--amount', '4999', '--currency', 'USD']), h.err()).toBe(0);
 
     // The org's apps are read last, to say what each was sent. These tests answer none.
     expect(h.paths()).toEqual(['POST /test-activity', 'GET /apps']);
@@ -138,19 +146,42 @@ describe('siren trigger <event>', () => {
     expect(none.out()).toContain(`siren apps requests ${REQUEST}`);
   });
 
+  it("takes --amount in the currency's smallest unit, as every amount the tool takes, and refuses a decimal before sending", async () => {
+    const decimal = harness([]);
+    decimal.signedIn();
+    expect(await decimal.run(['trigger', 'sale', '--amount', '49.99'])).toBe(2);
+    expect(decimal.err()).toContain("--amount takes a whole number in the currency's smallest unit, such as 4999 for $49.99");
+    expect(decimal.http.requests).toHaveLength(0);
+    // A currency with no decimal places takes its whole units.
+    const yen = harness([reply(201, sale())]);
+    yen.signedIn();
+    expect(await yen.run(['trigger', 'sale', '--amount', '500', '--currency', 'JPY']), yen.err()).toBe(0);
+    expect(bodyOf(yen.http.requests[0])).toMatchObject({ amount: '500', currency: 'JPY' });
+    // With no --currency it reads the organization's own from the registry.
+    const own = harness([reply(200, [{ code: 'EUR', name: 'Euro', symbol: '€', symbolPosition: 'before', scale: 2, decimalPlaces: 2, type: 'monetary', isDefault: true }]), reply(201, sale())]);
+    own.signedIn();
+    expect(await own.run(['trigger', 'sale', '--amount', '1962']), own.err()).toBe(0);
+    expect(own.paths()[0]).toBe('GET /registries/currencies');
+    expect(bodyOf(own.http.requests[1])).toEqual({ event: 'sale', amount: '19.62' });
+  });
+
   it('prints the last body and nothing else with --json', async () => {
     const h = harness([reply(201, sale())]);
     h.signedIn();
     expect(await h.run(['trigger', 'sale', '--json'])).toBe(0);
-    expect(JSON.parse(h.out())).toEqual(sale());
+    // Each amount keeps Siren's integer in the smallest unit, with its currency and its money text beside it.
+    const printed = JSON.parse(h.out()) as ReturnType<typeof sale> & { total: Record<string, unknown>; obligations: Array<Record<string, unknown>> };
+    expect(printed.total).toEqual({ value: 4999, units: 'USD', valueFormatted: '$49.99 USD' });
+    expect(printed.obligations[0]).toMatchObject({ value: 750, units: 'USD', valueFormatted: '$7.50 USD' });
+    expect(unformatted(printed)).toEqual(sale());
     expect(h.err()).toBe('');
   });
 
   it('records a refund of a named sale, and a visit with its opportunity', async () => {
     const refund = harness([reply(201, sale({ event: 'refund', conversions: [{ ...sale().conversions[0], status: 'rejected' }] }))]);
     refund.signedIn();
-    expect(await refund.run(['trigger', 'refund', '--transaction', '3307', '--amount', '10'])).toBe(0);
-    expect(bodyOf(refund.http.requests[0])).toEqual({ event: 'refund', transactionId: 3307, amount: '10' });
+    expect(await refund.run(['trigger', 'refund', '--transaction', '3307', '--amount', '1000', '--currency', 'USD'])).toBe(0);
+    expect(bodyOf(refund.http.requests[0])).toEqual({ event: 'refund', transactionId: 3307, amount: '10.00', currency: 'USD' });
     expect(refund.out()).toContain('Refund recorded in Acme (3), sandbox');
 
     const visit = harness([reply(200, sale({ event: 'visit', transactionId: null, total: null, conversions: [], obligations: [] }))]);
@@ -280,14 +311,14 @@ describe('siren fixtures <file>', () => {
       JSON.stringify({
         fixtures: [
           { name: 'visit', trigger: 'visit', params: { collaborator: 42 } },
-          { name: 'sale', trigger: 'sale', params: { opportunity: '${visit:opportunityId}', amount: '49.99', wait: 0 } },
+          { name: 'sale', trigger: 'sale', params: { opportunity: '${visit:opportunityId}', amount: 4999, currency: 'USD', wait: 0 } },
           { name: 'refund', trigger: 'refund', params: { transaction: '${sale:transactionId}', add: { note: 'order ${sale:transactionId}' } } },
         ],
       }),
     );
     expect(await h.run(['fixtures', 'flow.json']), h.err()).toBe(0);
     expect(bodyOf(h.http.requests[0])).toEqual({ event: 'visit', collaboratorId: 42 });
-    expect(bodyOf(h.http.requests[1])).toEqual({ event: 'sale', opportunityId: 615, amount: '49.99' });
+    expect(bodyOf(h.http.requests[1])).toEqual({ event: 'sale', opportunityId: 615, amount: '49.99', currency: 'USD' });
     expect(bodyOf(h.http.requests[2])).toEqual({ event: 'refund', transactionId: 3307, fields: { note: 'order 3307' } });
   });
 
@@ -312,7 +343,7 @@ describe('siren fixtures <file>', () => {
     json.signedIn();
     json.write('flow.json', JSON.stringify({ fixtures: [{ name: 'visit', trigger: 'visit' }, { name: 'sale', trigger: 'sale', params: { wait: 0 } }] }));
     expect(await json.run(['fixtures', 'flow.json', '--json'])).toBe(0);
-    expect(JSON.parse(json.out())).toEqual({ steps: [{ name: 'visit', trigger: 'visit', result: sale({ event: 'visit' }) }, { name: 'sale', trigger: 'sale', result: sale() }] });
+    expect(unformatted(JSON.parse(json.out()))).toEqual({ steps: [{ name: 'visit', trigger: 'visit', result: sale({ event: 'visit' }) }, { name: 'sale', trigger: 'sale', result: sale() }] });
   });
 
   it("refuses to send the tool's own settings or a secret-looking variable from the environment (review of PR 94)", () => {
@@ -328,7 +359,7 @@ describe('siren fixtures <file>', () => {
     h.signedIn();
     h.write('flow.json', JSON.stringify({ fixtures: [{ name: 'sale', trigger: 'sale', params: { wait: 0 } }, { name: 'refund', trigger: 'refund', params: { transaction: '${sael:transactionId}' } }] }));
     expect(await h.run(['fixtures', 'flow.json', '--json'])).toBe(1);
-    expect(JSON.parse(h.out())).toEqual({ steps: [{ name: 'sale', trigger: 'sale', result: sale() }] });
+    expect(unformatted(JSON.parse(h.out()))).toEqual({ steps: [{ name: 'sale', trigger: 'sale', result: sale() }] });
     expect(h.err()).toContain('no step before it is named "sael"');
   });
 
@@ -491,7 +522,7 @@ describe('siren trigger on a Siren without test activity', () => {
   it("says this Siren doesn't have test activity yet, with no success line", async () => {
     const h = harness([reply(404, { error: { message: 'Not found.' } })]);
     h.signedIn();
-    expect(await h.run(['trigger', 'sale', '--collaborator', '42', '--program', '3', '--amount', '49.99'])).toBe(1);
+    expect(await h.run(['trigger', 'sale', '--collaborator', '42', '--program', '3', '--amount', '4999', '--currency', 'USD'])).toBe(1);
     const flat = h.err().replace(/\s+/g, ' ');
     expect(flat).toContain("This Siren doesn't have test activity yet.");
     expect(flat).toContain('answered 404 for POST /test-activity');
@@ -501,7 +532,7 @@ describe('siren trigger on a Siren without test activity', () => {
   it('keeps a 404 that names a missing record in Siren\'s own words', async () => {
     const h = harness([reply(404, { error: { message: 'No collaborator 42 in this organization.', code: 'collaborator_unknown' } })]);
     h.signedIn();
-    expect(await h.run(['trigger', 'sale', '--collaborator', '42', '--program', '3', '--amount', '49.99'])).toBe(1);
+    expect(await h.run(['trigger', 'sale', '--collaborator', '42', '--program', '3', '--amount', '4999', '--currency', 'USD'])).toBe(1);
     expect(h.err()).toContain('No collaborator 42');
     expect(h.err()).not.toContain("doesn't have test activity");
   });
@@ -515,7 +546,7 @@ describe('siren trigger and the apps a program picks', () => {
   it('says no program picks the app, and names the update that picks it, keeping what the program had', async () => {
     const h = harness([reply(201, sale()), apps(), picks('bindCollaboratorToOpportunity')]);
     h.signedIn();
-    expect(await h.run(['trigger', 'sale', '--amount', '49.99']), h.err()).toBe(0);
+    expect(await h.run(['trigger', 'sale', '--amount', '4999', '--currency', 'USD']), h.err()).toBe(0);
     expect(h.paths()).toEqual(['POST /test-activity', 'GET /apps', 'GET /programs/3']);
     expect(new URL(h.http.requests[2]!.url).searchParams.get('fields')).toBe('postConversionActions');
     const flat = h.out().replace(/\s+/g, ' ');
@@ -527,7 +558,7 @@ describe('siren trigger and the apps a program picks', () => {
   it('says the app waits for approval and names the approve command, before the refund', async () => {
     const h = harness([reply(201, sale()), apps(), picks('app:11')]);
     h.signedIn();
-    expect(await h.run(['trigger', 'sale', '--amount', '49.99']), h.err()).toBe(0);
+    expect(await h.run(['trigger', 'sale', '--amount', '4999', '--currency', 'USD']), h.err()).toBe(0);
     const out = h.out();
     expect(out.replace(/\s+/g, ' ')).toContain('Acme › Tell the CRM: waits for conversion 1042 to be approved.');
     expect(out.indexOf('siren conversions update 1042 -d status=approved')).toBeGreaterThan(-1);
@@ -548,7 +579,7 @@ describe('siren trigger and the apps a program picks', () => {
     const tell = requestRow({ id: 'apr_aaaabbbbccccddddeeeeffff00001111', feature: 'app:11', kind: 'postConversionAction', mode: 'tell', subject: { type: 'conversion', id: '1042' }, status: 'delivered' });
     const h = harness([reply(201, sale()), reply(200, { id: 1042, status: 'approved' }), reply(200, approved), apps(), picks('app:11'), reply(200, { requests: [tell], total: 1 })]);
     h.signedIn();
-    expect(await h.run(['trigger', 'sale', '--amount', '49.99', '--approve']), h.err()).toBe(0);
+    expect(await h.run(['trigger', 'sale', '--amount', '4999', '--currency', 'USD', '--approve']), h.err()).toBe(0);
     expect(h.paths()).toEqual(['POST /test-activity', 'PUT /conversions/1042', 'GET /test-activity/sales/3307', 'GET /apps', 'GET /programs/3', 'GET /apps/requests']);
     expect(bodyOf(h.http.requests[1])).toEqual({ status: 'approved' });
     expect(new URL(h.http.requests[5]!.url).searchParams.get('appId')).toBe('4');

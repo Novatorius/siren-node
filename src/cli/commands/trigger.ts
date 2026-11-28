@@ -9,7 +9,8 @@ import { CliRefusal, CliUsageError } from '../targets';
 import { appTells, isApproved } from './trigger-tells';
 import { appKeyArgument } from './apply';
 import type { ActivityBody, ActivityResult } from './trigger-client';
-import { TestActivityClient, activityBody, activityReport, askAndWait, askReport, assertSandbox, confirmLiveAsk, openWaits, requestLabel, triggerAndWait, waitSeconds } from './trigger-client';
+import { withMoneyText } from '../money';
+import { TestActivityClient, activityBody, amountIn, amountText, activityReport, askAndWait, askReport, assertSandbox, confirmLiveAsk, openWaits, requestLabel, triggerAndWait, waitSeconds } from './trigger-client';
 
 /*
  * `siren trigger <sale|refund|visit|event-slug>` and `siren trigger ask
@@ -45,7 +46,8 @@ export async function trigger(input: CommandInput): Promise<number> {
   const event = input.args[0]!;
   if (!EVENT.test(event)) throw new CliUsageError(`siren trigger takes sale, refund, visit or a custom event's slug, and ${JSON.stringify(event)} is not one.`);
   const { values, io } = input;
-  const body = activityBody(event, values);
+  const minor = amountIn(values.amount);
+  activityBody(event, values);
   const seconds = waitSeconds(values.wait, TRIGGER_WAIT_SECONDS);
   const json = values.json === true;
   const approve = values.approve === true;
@@ -55,6 +57,7 @@ export async function trigger(input: CommandInput): Promise<number> {
   await assertSandbox(run, `trigger ${event}`);
   await run.signedIn();
   const client = new TestActivityClient(run);
+  const body = activityBody(event, values, minor === undefined ? undefined : await amountText(client, minor, typeof values.currency === 'string' ? values.currency : undefined));
   let result: ActivityResult;
   try {
     result = await orNotYet(run, 'trigger', () => triggerAndWait(client, io, body, seconds, json));
@@ -65,7 +68,8 @@ export async function trigger(input: CommandInput): Promise<number> {
   if (approve) result = await approveAll(client, result);
 
   if (json) {
-    io.stdout(`${JSON.stringify(result, null, 2)}\n`);
+    // Each amount stays Siren's integer in the smallest unit, with its money text beside it (Alex, 2026-11-27).
+    io.stdout(`${JSON.stringify(withMoneyText(result, await client.currencies()), null, 2)}\n`);
     return 0;
   }
   const style = styleFor(io, 'stdout', {});

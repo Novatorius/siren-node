@@ -6,7 +6,8 @@ import { styleFor } from '../style';
 import { CliRefusal } from '../targets';
 import { appKeyArgument } from './apply';
 import type { NextStep } from '../style';
-import { TestActivityClient, activityBody, activityNext, activityRows, askAndWait, assertSandbox, cleaned, confirmLiveAsk, eventName, openWaits, orgLabel, triggerAndWait, waitSeconds } from './trigger-client';
+import { withMoneyText } from '../money';
+import { TestActivityClient, activityBody, amountIn, amountText, activityNext, activityRows, askAndWait, assertSandbox, cleaned, confirmLiveAsk, eventName, openWaits, orgLabel, triggerAndWait, waitSeconds } from './trigger-client';
 import { idLabeller } from './requests';
 import { ASK_WAIT_SECONDS, TRIGGER_WAIT_SECONDS, featureKeyArgument } from './trigger';
 
@@ -157,7 +158,10 @@ export async function fixtures(input: CommandInput): Promise<number> {
         const label = json ? (id: string) => id : await labelFor(shown.id);
         next = [{ text: style.command(input.command(`apps requests ${label(shown.id)}`)), aside: 'each send and answer' }];
       } else {
-        const activity = await triggerAndWait(client, io, activityBody(step.trigger, params), waitSeconds(params.wait, TRIGGER_WAIT_SECONDS), json);
+        // A fixture's amount is in the currency's smallest unit, as every amount the tool takes is.
+        const minor = amountIn(params.amount);
+        const amount = minor === undefined ? undefined : await amountText(client, minor, typeof params.currency === 'string' ? params.currency : undefined);
+        const activity = await triggerAndWait(client, io, activityBody(step.trigger, params, amount), waitSeconds(params.wait, TRIGGER_WAIT_SECONDS), json);
         result = activity;
         const shown = cleaned(activity);
         const waiting = openWaits(activity)[0]?.requestKey;
@@ -173,11 +177,11 @@ export async function fixtures(input: CommandInput): Promise<number> {
       if (!json) io.stdout(`${style.success(line)}\n`);
     }
   } catch (error) {
-    if (json && done.length > 0) io.stdout(`${JSON.stringify({ steps: done }, null, 2)}\n`);
+    if (json && done.length > 0) io.stdout(`${JSON.stringify(withMoneyText({ steps: done }, await client.currencies()), null, 2)}\n`);
     throw error;
   }
 
-  if (json) io.stdout(`${JSON.stringify({ steps: done }, null, 2)}\n`);
+  if (json) io.stdout(`${JSON.stringify(withMoneyText({ steps: done }, await client.currencies()), null, 2)}\n`);
   else {
     // The last step's next move, such as the refund of the sale it made.
     io.stdout(
