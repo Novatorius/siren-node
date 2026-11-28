@@ -7,6 +7,7 @@ import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
 import { orgScope } from '../org';
 import { day, zoneName } from '../record-view';
+import { isoTime } from '../times';
 import { currenciesFor, moneyText } from '../money';
 import type { CurrencyDefinition } from '../money';
 import { clean, styleFor } from '../style';
@@ -256,17 +257,19 @@ export async function conditionSetsList(input: CommandInput): Promise<number> {
     return 0;
   }
   const zone = input.io.env.TZ;
+  // Through a pipe a time is ISO 8601 with its offset (review round 2, C2-11).
+  const when = (value: string) => (out.rich ? day(value, zone) : isoTime(value) ?? clean(value));
   const rows = sets.map((set) => {
     const count = Array.isArray(set.conditions) ? set.conditions.length : 0;
     return [
       clean(String(set.id ?? '')),
       clean(String(set.name ?? '')),
       `${count} ${count === 1 ? 'condition' : 'conditions'}`,
-      [typeof set.lastCheckedAt === 'string' ? day(set.lastCheckedAt, zone) : 'not yet', ...(set.archivedAt ? ['archived'] : [])].join('  '),
+      [typeof set.lastCheckedAt === 'string' ? when(set.lastCheckedAt) : 'not yet', ...(set.archivedAt ? ['archived'] : [])].join('  '),
     ];
   });
   // A header row names each column, as every other list's does (review round 1, C28).
-  for (const line of out.table(['ID', 'NAME', 'CONDITIONS', `LAST CHECKED (${zoneName(zone)})`], rows, out.rich ? out.width : Number.POSITIVE_INFINITY)) run.print(line);
+  for (const line of out.table(['ID', 'NAME', 'CONDITIONS', out.rich ? `LAST CHECKED (${zoneName(zone)})` : 'LAST CHECKED'], rows, out.rich ? out.width : Number.POSITIVE_INFINITY)) run.print(line);
   printNext(input, out, [`condition-sets matches ${clean(String(sets[0]!.id))}`]);
   return 0;
 }
@@ -313,10 +316,11 @@ export async function conditionSetsGet(input: CommandInput): Promise<number> {
   const out = styleFor(input.io, 'stdout', input.values);
   const zone = input.io.env.TZ;
   const fit = (text: string) => out.fold(text);
+  const when = (value: string) => (out.rich ? day(value, zone) : isoTime(value) ?? clean(value));
   const conditions = itemsOf(set.conditions);
   const rows: Array<[string, string]> = [
-    ['checked', typeof set.lastCheckedAt === 'string' ? day(set.lastCheckedAt, zone) : 'not yet'],
-    ...(typeof set.archivedAt === 'string' ? ([['archived', day(set.archivedAt, zone)]] as Array<[string, string]>) : []),
+    ['checked', typeof set.lastCheckedAt === 'string' ? when(set.lastCheckedAt) : 'not yet'],
+    ...(typeof set.archivedAt === 'string' ? ([['archived', when(set.archivedAt)]] as Array<[string, string]>) : []),
     ...(typeof set.sourceKey === 'string' ? ([['from recipe', clean(set.sourceKey)]] as Array<[string, string]>) : []),
   ];
   const labelWidth = Math.max(...rows.map(([label]) => label.length)) + 2;

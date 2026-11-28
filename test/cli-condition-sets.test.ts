@@ -24,7 +24,8 @@ describe('siren condition-sets list and get', () => {
     const h = signedIn([reply(200, recorded.sets)]);
     expect(await h.run(['condition-sets', 'list']), h.err()).toBe(0);
     expect(h.paths()).toEqual(['GET /condition-sets']);
-    expect(h.out()).toBe(['ID\tNAME\tCONDITIONS\tLAST CHECKED (UTC)', '1\tExample: in the Creator Circle group\t1 condition\tNov 24, 2026', ''].join('\n'));
+    // Through a pipe the time is ISO 8601 with its offset, so the header needs no zone (review round 2, C2-11).
+    expect(h.out()).toBe(['ID\tNAME\tCONDITIONS\tLAST CHECKED', '1\tExample: in the Creator Circle group\t1 condition\t2026-11-24T16:06:40+00:00', ''].join('\n'));
     expect(h.err()).toContain('siren condition-sets matches 1');
   });
 
@@ -36,7 +37,7 @@ describe('siren condition-sets list and get', () => {
       [
         'condition set 1 · Example: in the Creator Circle group',
         '',
-        '  checked  Nov 24, 2026',
+        '  checked  2026-11-24T16:06:40+00:00',
         '',
         '  conditions (1)',
         '    In collaborator group 2',
