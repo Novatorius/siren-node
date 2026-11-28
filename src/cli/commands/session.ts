@@ -96,28 +96,20 @@ async function signupHeld(input: CommandInput): Promise<number> {
   const made = `Made ${out.bold(clean(org.orgName))} (${clean(org.orgSlug)})`;
   const siren = `${hostName(run.target.baseUrl)}, ${edition === 'production' ? out.amber('live') : 'sandbox'}`;
   if (registered.tokens === null) {
-    run.print(
-      out
-        .report({
-          headline: made,
-          rows: [['Siren', siren], ['Email', clean(email)]],
-          next: [{ text: `Open the email Siren sent to your inbox, and confirm the address` }, { text: out.command(run.command('login')) }],
-        })
-        .replace(/\n$/, ''),
-    );
+    run.report(out, {
+      headline: made,
+      rows: [['Siren', siren], ['Email', clean(email)]],
+      next: [{ text: `Open the email Siren sent to your inbox, and confirm the address` }, { text: out.command(run.command('login')) }],
+    });
     return 0;
   }
 
   const session = await run.keep(registered.tokens, org, edition, email);
-  run.print(
-    out
-      .report({
-        headline: made,
-        rows: [['Signed in as', clean(session.email)], ['Siren', siren]],
-        next: [{ text: out.command(run.command('apps init')), aside: 'write siren.app.json in this folder' }],
-      })
-      .replace(/\n$/, ''),
-  );
+  run.report(out, {
+    headline: made,
+    rows: [['Signed in as', clean(session.email)], ['Siren', siren]],
+    next: [{ text: out.command(run.command('apps init')), aside: 'write siren.app.json in this folder' }],
+  });
   const pending = confirmationLine(registered.emailConfirmation ?? registered.tokens.emailConfirmation, io.now());
   if (pending !== null) run.print(pending);
   return 0;
@@ -276,7 +268,9 @@ async function keepLogin(input: CommandInput, result: LoginResult, edition: Edit
   const next = hasFile
     ? { text: style.command(run.command('apps apply')), aside: 'declare the app on Siren and save its key' }
     : { text: style.command(run.command('apps init')), aside: 'write siren.app.json in this folder' };
-  io.stdout(style.report({ headline: '', mark: false, next: [next] }).replace(/^\n/, ''));
+  // Through a pipe the Next step goes to standard error with the other notes (review round 2, C2-17).
+  if (style.rich) io.stdout(style.report({ headline: '', mark: false, next: [next] }).replace(/^\n/, ''));
+  else io.stderr(style.report({ headline: '', mark: false, next: [next] }).replace(/^\n+/, ''));
   return 0;
 }
 

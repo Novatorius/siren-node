@@ -12,7 +12,7 @@ import { kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
 import { askOrg, findOrg, membershipsOf, orgList } from '../org';
 import { recordsPicking, unpickedLine } from '../feature-picks';
-import { clean, styleFor, unbroken, visibleLength, wrapWords } from '../style';
+import { clean, printReport, styleFor, unbroken, visibleLength, wrapWords } from '../style';
 import type { Style } from '../style';
 import type { CommandContext, CommandInput } from '../context';
 import type { StoredSession } from '../credentials';
@@ -94,8 +94,7 @@ export async function appsInit(input: CommandInput): Promise<number> {
   }
   const missing = await keepEnvFilesOutOfGit(io.cwd);
   const style = styleFor(io, 'stdout', {});
-  io.stdout(
-    style.report({
+  printReport(io, style, {
       headline: `Created ${style.bold(APP_FILE_NAME)}`,
       rows: [
         ['App', key],
@@ -108,8 +107,7 @@ export async function appsInit(input: CommandInput): Promise<number> {
         { text: style.command(input.command('apps apply')) },
       ],
       tips: ['Siren sends requests only to https, so run your handler on an https address.', `Add features in ${APP_FILE_NAME}. Your editor completes them.`],
-    }),
-  );
+    });
   return 0;
 }
 
@@ -188,16 +186,12 @@ export async function appsPull(input: CommandInput): Promise<number> {
     ...(host !== undefined && urlEnv ? ["Set SIREN_APP_URL to the app's url in .env or your shell before you run apply."] : []),
     ...(host !== undefined && !urlEnv ? [`${unbroken('--url-env')} writes \${SIREN_APP_URL} in place of the url, for a url that differs per machine.`] : []),
   ];
-  run.print(
-    out
-      .report({
-        headline: `Wrote ${out.bold(shortPath(io.cwd, path))} from ${out.bold(clean(key))}`,
-        rows,
-        next: [{ text: out.command(run.command(input.args[1] === undefined ? 'apps diff' : `apps diff ${shown}`)), aside: 'check the file matches Siren' }],
-        tips,
-      })
-      .replace(/\n$/, ''),
-  );
+  run.report(out, {
+    headline: `Wrote ${out.bold(shortPath(io.cwd, path))} from ${out.bold(clean(key))}`,
+    rows,
+    next: [{ text: out.command(run.command(input.args[1] === undefined ? 'apps diff' : `apps diff ${shown}`)), aside: 'check the file matches Siren' }],
+    tips,
+  });
   return 0;
 }
 
@@ -653,7 +647,8 @@ export async function appsDiff(input: CommandInput): Promise<number> {
     return 0;
   }
   printPlan(run, out, plan);
-  run.print(out.next(`${out.command(run.command(input.args[0] === undefined ? 'apps apply' : `apps apply ${plan.shown}`))} makes these changes.`));
+  // Through a pipe the hint goes to standard error, so standard output holds the plan alone (review round 2, C2-17).
+  run.aside(out, out.next(`${out.command(run.command(input.args[0] === undefined ? 'apps apply' : `apps apply ${plan.shown}`))} makes these changes.`));
   return 3;
 }
 
@@ -761,18 +756,18 @@ export async function appsList(input: CommandInput): Promise<number> {
   const out = styleFor(input.io, 'stdout', {});
   if (apps.length === 0) {
     // Pass 3 re-check, must-fix 2: a sentence that wrapped mid-word becomes a headline and a Next.
-    run.print(
-      out
-        .report({
-          headline: `No apps in ${orgNamed(session)} yet.`,
-          mark: false,
-          next: [
-            { text: out.command(run.command('apps init')), aside: 'write siren.app.json in this folder' },
-            { text: out.command(run.command('apps apply')), aside: 'declare the app on Siren and save its key' },
-          ],
-        })
-        .replace(/\n$/, ''),
-    );
+    const empty = out
+      .report({
+        headline: `No apps in ${orgNamed(session)} yet.`,
+        mark: false,
+        next: [
+          { text: out.command(run.command('apps init')), aside: 'write siren.app.json in this folder' },
+          { text: out.command(run.command('apps apply')), aside: 'declare the app on Siren and save its key' },
+        ],
+      })
+      .replace(/\n$/, '');
+    // An empty list puts nothing on standard output through a pipe, as the count goes to standard error (review round 2, C2-17).
+    run.aside(out, empty);
     return 0;
   }
   run.aside(out, out.bold(`${apps.length} ${apps.length === 1 ? 'app' : 'apps'} in ${orgNamed(session)}`));

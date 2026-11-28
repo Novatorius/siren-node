@@ -66,6 +66,7 @@ describe('siren apps init: the success output', () => {
   it('says what it made, what it ignored, and what comes next, in the report shape', async () => {
     const h = harness([]);
     expect(await h.run(['apps', 'init', '--key', 'acme-payouts']), h.err()).toBe(0);
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error, so standard output holds the result alone.
     expect(h.out()).toBe(
       [
         'Created siren.app.json',
@@ -74,6 +75,10 @@ describe('siren apps init: the success output', () => {
         '  Feature   notify · Post-conversion action',
         '  Ignored   .env.sandbox, .env.live, .env.*.tmp (added to .gitignore)',
         '',
+      ].join('\n'),
+    );
+    expect(h.err()).toBe(
+      [
         'Next',
         "  1  Set SIREN_APP_URL to your handler's https address   in .env or your shell",
         '  2  siren apps apply',
@@ -143,13 +148,10 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
         '  siren apps requests --follow   watch what Siren sends it',
         '',
         // Review round 1, C3 and C24: what picks each new feature, and the env file, with no server file init never wrote.
-        'No program picks notify-crm yet, so Siren never sends it. Pick it on a program',
-        '  in the dashboard, or in a recipe with',
-        '  "postConversionActions":[{"type":"app:11"}].',
-        'No autofulfiller picks acme-ledger yet, so Siren never sends it. Pick it on an',
-        '  autofulfiller in the dashboard, or in a recipe with "method":"app:12".',
-        'Your handler reads its key and secret from .env.sandbox. With Node, start it',
-        '  with --env-file=.env.sandbox.',
+        // Review round 2, C2-8: through a pipe each tip stays one whole line.
+        'No program picks notify-crm yet, so Siren never sends it. Pick it on a program in the dashboard, or in a recipe with "postConversionActions":[{"type":"app:11"}].',
+        'No autofulfiller picks acme-ledger yet, so Siren never sends it. Pick it on an autofulfiller in the dashboard, or in a recipe with "method":"app:12".',
+        'Your handler reads its key and secret from .env.sandbox. With Node, start it with --env-file=.env.sandbox.',
         '',
       ].join('\n'),
     );
@@ -181,8 +183,9 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
     const h = harness([appMissing()], { env: URL_ENV, interactive: true, typed: ['n'] });
     h.signedIn();
     await h.run(['apps', 'init', '--key', APP_KEY]);
+    const before = h.err().length;
     expect(await h.run(['apps', 'apply'])).toBe(1);
-    expect(h.err()).toBe('siren: Nothing was sent.\n');
+    expect(h.err().slice(before)).toBe('siren: Nothing was sent.\n');
     expect(h.paths()).toEqual([`GET /apps/${APP_KEY}`]);
   });
 });

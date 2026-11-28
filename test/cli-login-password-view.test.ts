@@ -188,7 +188,7 @@ describe('password login screen: how it ends', () => {
     expect(fake.writes[ending]).toContain(LAST[3]!.trim());
     expect(fake.writes.slice(ending + 1).join('')).not.toMatch(/Logged in as|\u001b7/);
     expect(fake.waits).toEqual([KEY_DRAIN_MS]);
-    expect(h.out()).toContain('siren apps init');
+    expect(h.printed()).toContain('siren apps init');
     expect(strip(text)).toContain(`✓ Logged in as ${EMAIL} · 1 organization`);
     expect(fake.text().endsWith(SHOW)).toBe(true);
     expect(fake.log).toEqual(['listen', 'stop']);

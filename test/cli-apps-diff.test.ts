@@ -54,7 +54,8 @@ describe('siren apps diff', () => {
     expect(h.out()).toContain('Acme payouts');
     expect(h.prompts).toEqual([]);
     expect(h.paths()).toEqual([`GET /apps/${KEY}`]);
-    expect(h.err()).toBe('');
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error, so standard output holds the result alone.
+    expect(h.err()).toBe('siren apps apply makes these changes.\n');
   });
 
   it('exits 3 for an app Siren does not have yet', async () => {

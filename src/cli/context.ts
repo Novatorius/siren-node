@@ -13,7 +13,8 @@ import type { Edition, EditionSource, Membership, PersonalToken, SessionTokens }
 import { SANDBOX_BASE_URL } from '../http';
 import { CliRefusal, LIVE_BASE_URL, assertEditionAllowed, assertSessionMatches, commandLine, hostName } from './targets';
 import type { Target } from './targets';
-import { clean, styleFor } from './style';
+import { clean, printReport, styleFor } from './style';
+import type { Report, Style } from './style';
 
 /** How long before the access token's `exp` the tool refreshes it, in seconds. */
 const REFRESH_EARLY_SECONDS = 60;
@@ -199,6 +200,17 @@ export class CommandContext {
   aside(out: { rich: boolean }, line: string): void {
     if (out.rich) this.print(line);
     else this.warn(line);
+  }
+
+  /**
+   * A {@link Report} on standard output. Through a pipe its Next steps and
+   * tips go to standard error, so standard output holds the result alone,
+   * as the lists do (CLI review round 2, C2-17). A report with no headline
+   * and no rows is all notes, so through a pipe it goes to standard error
+   * whole.
+   */
+  report(out: Style, report: Report): void {
+    printReport(this.io, out, report);
   }
 
   /** Writes one line to standard error. */

@@ -208,9 +208,10 @@ describe('cli pass 1, finding 5: apps init writes a first app a newcomer can app
     const features = Object.values(file.apps[APP_KEY].features) as Array<{ kind: string }>;
     expect(features.map((feature) => feature.kind)).toEqual(['postConversionAction']);
     expect(parseAppFile(h.file('siren.app.json'), { SIREN_APP_URL: 'https://acme.example/siren' }).problems).toEqual([]);
-    expect(h.out()).toContain('.env');
-    expect(h.out()).toContain('Your editor completes them.');
-    expect(h.out()).toContain('run your handler on an https address');
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error.
+    expect(h.err()).toContain('.env');
+    expect(h.err()).toContain('Your editor completes them.');
+    expect(h.err()).toContain('run your handler on an https address');
   });
 
   it('keeps the two env files out of git by name, so .env.example can still be committed', async () => {

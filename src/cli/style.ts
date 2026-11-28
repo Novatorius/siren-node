@@ -173,6 +173,12 @@ export class Style {
    * boundaries and is never cut (CLI review round 1, C8 and C23).
    */
   readonly width: number;
+  /**
+   * The columns prose wraps to: {@link width} in a terminal, and no limit
+   * through a pipe, so a script never reads a path or a command split in
+   * two (CLI review round 2, C2-8). Help keeps {@link width}.
+   */
+  readonly room: number;
   private readonly greenCode: string;
 
   constructor(options: StyleOptions) {
@@ -182,11 +188,12 @@ export class Style {
     const depth = (env.COLORTERM ?? '').toLowerCase();
     this.greenCode = depth === 'truecolor' || depth === '24bit' ? SIREN_GREEN.truecolor : SIREN_GREEN.ansi256;
     this.width = options.tty && options.columns !== undefined && options.columns >= 20 ? options.columns : REPORT_WIDTH;
+    this.room = options.tty && options.json !== true ? this.width : Number.POSITIVE_INFINITY;
   }
 
-  /** `text` wrapped at word boundaries to this stream's width, as {@link hanging} does. */
+  /** `text` wrapped at word boundaries to this stream's width in a terminal, as {@link hanging} does, and never through a pipe. */
   wrap(lead: string, text: string, indent = '  '): string {
-    return hanging(lead, text, indent, this.width);
+    return hanging(lead, text, indent, this.room);
   }
 
   private paint(code: string, text: string): string {
@@ -279,7 +286,7 @@ export class Style {
       const width = Math.max(...rows.map(([label]) => label.length)) + 3;
       lines.push('');
       for (const [label, value] of rows) {
-        const [first = '', ...rest] = wrapWords(value, Math.max(20, this.width - 2 - width));
+        const [first = '', ...rest] = wrapWords(value, Math.max(20, this.room - 2 - width));
         lines.push(`  ${this.dim(label)}${' '.repeat(width - label.length)}${first}`, ...rest.map((line) => `${' '.repeat(2 + width)}${line}`));
       }
     }
@@ -293,14 +300,16 @@ export class Style {
         if (step.aside === undefined) return lines.push(lead);
         const gap = ' '.repeat(width - visibleLength(step.text) + 3);
         const beside = `${lead}${gap}${this.dim(step.aside)}`;
-        return lines.push(visibleLength(beside) <= this.width ? beside : lead, ...(visibleLength(beside) <= this.width ? [] : [`${next.length === 1 ? '  ' : '     '}${this.dim(step.aside)}`]));
+        // Where the aside sits is layout, not wrapping, so it keeps the stream's width even through a pipe.
+        const fits = visibleLength(beside) <= this.width;
+        return lines.push(fits ? beside : lead, ...(fits ? [] : [`${next.length === 1 ? '  ' : '     '}${this.dim(step.aside)}`]));
       });
     }
     const tips = report.tips ?? [];
     if (tips.length > 0) {
       lines.push('');
       for (const tip of tips) {
-        const [first = '', ...rest] = wrapWords(tip, this.width - 2);
+        const [first = '', ...rest] = wrapWords(tip, this.room - 2);
         lines.push(this.rich ? this.dim(`› ${first}`) : first, ...rest.map((line) => (this.rich ? this.dim(`  ${line}`) : `  ${line}`)));
       }
     }
@@ -392,6 +401,25 @@ export class Style {
 }
 
 /** The style for one of the command's streams. */
+/**
+ * A {@link Report} on standard output. Through a pipe its Next steps and
+ * tips go to standard error, so standard output holds the result alone, as
+ * the lists do (CLI review round 2, C2-17). A report with no headline and
+ * no rows is all notes, so through a pipe nothing of it reaches standard
+ * output.
+ */
+export function printReport(io: Pick<CliIo, 'stdout' | 'stderr'>, out: Style, report: Report): void {
+  if (out.rich) {
+    io.stdout(out.report(report));
+    return;
+  }
+  const { next, tips, ...result } = report;
+  if (result.headline !== '' || (result.rows ?? []).length > 0) io.stdout(out.report(result));
+  if ((next ?? []).length > 0 || (tips ?? []).length > 0) {
+    io.stderr(out.report({ headline: '', mark: false, ...(next === undefined ? {} : { next }), ...(tips === undefined ? {} : { tips }) }).replace(/^\n+/, ''));
+  }
+}
+
 export function styleFor(io: CliIo, stream: 'stdout' | 'stderr', flags: { json?: boolean }): Style {
   const tty = stream === 'stdout' ? io.stdoutTty === true : io.stderrTty === true;
   return new Style({ tty, env: io.env, json: flags.json, columns: io.screen?.size?.columns });
