@@ -220,13 +220,15 @@ export async function create(input: CommandInput): Promise<number> {
   if (live.target.baseUrl === run.target.baseUrl) {
     throw new CliRefusal(`${hostOf(run.target.baseUrl)} is the sandbox, so it cannot be the live Siren too.`, {
       why: 'Name the live Siren the setup comes from.',
-      fix: `siren sandbox create --from ${from} --live-url <live address>`,
+      // Review round 2: a hint holds no placeholder, so it names an example address.
+      fixText: 'Name the live Siren with --live-url, such as --live-url siren.acme.example.',
     });
   }
   if ((await live.targetEdition()) !== 'production') {
     throw new CliRefusal(`${hostOf(live.target.baseUrl)} is a sandbox Siren, and --from copies from a live one.`, {
       why: 'Nothing was made.',
-      fix: `siren sandbox create --from ${from} --live-url <live address>`,
+      // Review round 2: a hint holds no placeholder, so it names an example address.
+      fixText: 'Name the live Siren with --live-url, such as --live-url siren.acme.example.',
     });
   }
   // --from names the live organization the way --org names one anywhere else.

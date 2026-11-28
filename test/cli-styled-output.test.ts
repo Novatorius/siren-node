@@ -66,6 +66,7 @@ describe('siren apps init: the success output', () => {
   it('says what it made, what it ignored, and what comes next, in the report shape', async () => {
     const h = harness([]);
     expect(await h.run(['apps', 'init', '--key', 'acme-payouts']), h.err()).toBe(0);
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error, so standard output holds the result alone.
     expect(h.out()).toBe(
       [
         'Created siren.app.json',
@@ -74,15 +75,17 @@ describe('siren apps init: the success output', () => {
         '  Feature   notify · Post-conversion action',
         '  Ignored   .env.sandbox, .env.live, .env.*.tmp (added to .gitignore)',
         '',
+      ].join('\n'),
+    );
+    expect(h.err()).toBe(
+      [
         'Next',
-        '  1  siren apps apply',
-        '  2  siren listen --forward-to localhost:3000/siren',
+        // Review round 2, C2-2 (Source 16956): siren listen runs on no Siren today, so init names the address, which works on every Siren.
+        '  1  Set SIREN_APP_URL to your https address   in .env',
+        '  2  siren apps apply',
         '',
-        // Review round 1, C2: the advice holds on a sandbox with siren listen and one without.
-        'On a sandbox, you may leave SIREN_APP_URL unset, and siren listen sends its',
-        '  requests to your machine. A sandbox without siren listen yet needs the',
-        '  address, and apply says so.',
-        'A live organization needs SIREN_APP_URL set to an https address.',
+        // Review round 2, C2-8: through a pipe a tip stays on one line.
+        "Siren sends requests only to https, so run your handler on an https address. On a sandbox with Siren's developer tools, the listen command can forward them to your machine instead, and apply says whether this one has them.",
         'Add features in siren.app.json. Your editor completes them.',
         '',
       ].join('\n'),
@@ -134,7 +137,8 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
         '',
         '  + makes the app with a key, an address and 1 feature',
         '  + adds feature notify, Post-conversion action (postConversionAction), named Tell my service about each approved conversion',
-        '  → sends its requests to https://acme.example',
+        // Review round 2, C2-15: the whole address, path and all.
+        '  → sends its requests to https://acme.example/siren',
         '',
         'Made acme-payouts in Acme',
         '',
@@ -147,13 +151,10 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
         '  siren apps requests --follow   watch what Siren sends it',
         '',
         // Review round 1, C3 and C24: what picks each new feature, and the env file, with no server file init never wrote.
-        'No program picks notify-crm yet, so Siren never sends it. Pick it on a program',
-        '  in the dashboard, or in a recipe with',
-        '  "postConversionActions":[{"type":"app:11"}].',
-        'No autofulfiller picks acme-ledger yet, so Siren never sends it. Pick it on an',
-        '  autofulfiller in the dashboard, or in a recipe with "method":"app:12".',
-        'Your handler reads its key and secret from .env.sandbox. With Node, start it',
-        '  with --env-file=.env.sandbox.',
+        // Review round 2, C2-8: through a pipe each tip stays one whole line.
+        'No program picks notify-crm yet, so Siren never sends it. Pick it on a program in the dashboard, or in a recipe with "postConversionActions":[{"type":"app:11"}].',
+        'No autofulfiller picks acme-ledger yet, so Siren never sends it. Pick it on an autofulfiller in the dashboard, or in a recipe with "method":"app:12".',
+        'Your handler reads its key and secret from .env.sandbox. With Node, start it with --env-file=.env.sandbox.',
         '',
       ].join('\n'),
     );
@@ -185,8 +186,9 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
     const h = harness([appMissing()], { env: URL_ENV, interactive: true, typed: ['n'] });
     h.signedIn();
     await h.run(['apps', 'init', '--key', APP_KEY]);
+    const before = h.err().length;
     expect(await h.run(['apps', 'apply'])).toBe(1);
-    expect(h.err()).toBe('siren: Nothing was sent.\n');
+    expect(h.err().slice(before)).toBe('siren: Nothing was sent.\n');
     expect(h.paths()).toEqual([`GET /apps/${APP_KEY}`]);
   });
 });
@@ -198,7 +200,8 @@ describe('siren apps list and show: tables (catalog mockup 2)', () => {
     const h = harness([reply(200, [appRecord({ needsAttention: 2 }), second])]);
     h.signedIn();
     expect(await h.run(['apps', 'list']), h.err()).toBe(0);
-    expect(h.out()).toBe(['APP\tSTATE\tFEATURES\tATTENTION\tADDRESS', 'acme-payouts\ton\t2\t2 requests\tacme.example', 'ledger-sync\toff\t0\t–\tkey only', ''].join('\n'));
+    // Review round 2, C2-15 and C2-34: the whole address, and ATTENTION as a number through a pipe.
+    expect(h.out()).toBe(['APP\tSTATE\tFEATURES\tATTENTION\tADDRESS', 'acme-payouts\ton\t2\t2\thttps://acme.example/siren', 'ledger-sync\toff\t0\t0\tkey only', ''].join('\n'));
     expect(h.err()).toBe(['2 apps in Acme (3), sandbox', 'siren apps requests --app acme-payouts --attention lists the 2 that need you.', ''].join('\n'));
   });
 
@@ -212,7 +215,7 @@ describe('siren apps list and show: tables (catalog mockup 2)', () => {
         'acme-payouts  Acme',
         '',
         '  State     on',
-        '  Address   acme.example',
+        '  Address   https://acme.example/siren',
         '  Key       sk_test_0a0a0a0a…',
         '',
         'ID\tKEY\tKIND\tNAME',

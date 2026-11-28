@@ -54,13 +54,14 @@ describe('should-fix 11: tips keep --live on a live Siren', () => {
     expect(await h.run(['login', '--base-url', UAT, '--live', '--email', EMAIL, '--password-stdin']), h.err()).toBe(0);
     h.write('siren.app.json', appFile);
     expect(await h.run(['apps', 'diff'])).toBe(3);
-    expect(h.out()).toContain('siren apps apply --live makes these changes.');
+    expect(h.err()).toContain('siren apps apply --live makes these changes.');
 
     const fresh = harness([AuthAnswers.oneOrg()], { edition: 'production', stdin: PASSWORD });
     expect(await fresh.run(['login', '--base-url', UAT, '--live', '--email', EMAIL, '--password-stdin']), fresh.err()).toBe(0);
-    const before = fresh.out().length;
+    // Through a pipe init's Next block is on standard error (review round 2, C2-17).
+    const before = fresh.err().length;
     expect(await fresh.run(['apps', 'init', '--key', 'acme-payouts']), fresh.err()).toBe(0);
-    expect(fresh.out().slice(before)).toContain('siren apps apply --live');
+    expect(fresh.err().slice(before)).toContain('siren apps apply --live');
   });
 });
 
@@ -79,12 +80,13 @@ describe('should-fix 14: login ends with what to do next', () => {
   it('names siren apps init, or siren apps apply when the folder has siren.app.json', async () => {
     const h = harness([AuthAnswers.oneOrg(), AuthAnswers.oneOrg()], { stdin: PASSWORD });
     expect(await h.run(['login', '--email', EMAIL, '--password-stdin']), h.err()).toBe(0);
-    expect(h.out()).toMatch(/\nNext\n {2}siren apps init +write siren\.app\.json in this folder\n/);
+    // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error, so standard output holds the result alone.
+    expect(h.err()).toMatch(/^Next\n {2}siren apps init +write siren\.app\.json in this folder\n/);
 
     h.write('siren.app.json', appFile);
-    const before = h.out().length;
+    const before = h.err().length;
     expect(await h.run(['login', '--email', EMAIL, '--password-stdin']), h.err()).toBe(0);
-    expect(h.out().slice(before)).toMatch(/\nNext\n {2}siren apps apply +declare the app on Siren and save its key\n/);
+    expect(h.err().slice(before)).toMatch(/^Next\n {2}siren apps apply +declare the app on Siren and save its key\n/);
   });
 });
 

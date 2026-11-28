@@ -63,6 +63,13 @@ export interface CredentialsFile {
    * talks to when it names none and `SIREN_BASE_URL` is not set.
    */
   current?: string;
+  /**
+   * The Siren the person last logged out of, with no token, so the next
+   * command and its hints go back to that Siren rather than to the public
+   * sandbox, and nobody types one Siren's password into another (CLI
+   * review round 2, C2-9). A sign-in that becomes the Siren in use drops it.
+   */
+  last?: { baseUrl: string; edition: 'sandbox' | 'production' };
   sessions: Record<string, StoredSession>;
 }
 
@@ -102,7 +109,10 @@ export class CredentialStore {
   async put(baseUrl: string, session: StoredSession, current = false): Promise<void> {
     const file = await this.read();
     file.sessions[baseUrl] = session;
-    if (current) file.current = baseUrl;
+    if (current) {
+      file.current = baseUrl;
+      delete file.last;
+    }
     await this.write(file);
   }
 
@@ -110,9 +120,19 @@ export class CredentialStore {
   async remove(baseUrl: string): Promise<void> {
     const file = await this.read();
     if (!Object.prototype.hasOwnProperty.call(file.sessions, baseUrl)) return;
+    const session = file.sessions[baseUrl]!;
     delete file.sessions[baseUrl];
-    if (file.current === baseUrl) delete file.current;
+    if (file.current === baseUrl) {
+      delete file.current;
+      file.last = { baseUrl, edition: session.edition };
+    }
     await this.write(file);
+  }
+
+  /** The Siren the person last logged out of, when no Siren is in use, or null. It holds no token. */
+  async lastUsed(): Promise<{ baseUrl: string; edition: 'sandbox' | 'production' } | null> {
+    const file = await this.read();
+    return file.current === undefined && file.last !== undefined ? file.last : null;
   }
 
   /** The Siren in use and its session, or null when none is remembered or its session is gone. */
@@ -161,7 +181,9 @@ export class CredentialStore {
     }
     const sessions = Object.create(null) as Record<string, StoredSession>;
     for (const [base, session] of Object.entries(parsed.sessions)) sessions[base] = session;
-    return { version: 1, ...(typeof parsed.current === 'string' ? { current: parsed.current } : {}), sessions };
+    const last = parsed.last;
+    const kept = typeof last === 'object' && last !== null && typeof last.baseUrl === 'string' && (last.edition === 'sandbox' || last.edition === 'production') ? { last: { baseUrl: last.baseUrl, edition: last.edition } } : {};
+    return { version: 1, ...(typeof parsed.current === 'string' ? { current: parsed.current } : {}), ...kept, sessions };
   }
 
   /** Writes the whole file through a temporary file and a rename, mode 0600 in a folder of mode 0700. */

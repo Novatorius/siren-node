@@ -374,9 +374,10 @@ const SPECS: Record<Command, CommandSpec> = {
       all: ['--all', "Every app's requests, in an app's folder too"],
       attention: ['--attention', 'Only requests that need a person'],
       follow: ['--follow', 'Keep watching, and print each change. Ctrl-C stops'],
-      json: ['--json', 'With a request id: the whole request, its app and feature keys, and its sends, as JSON'],
+      // Review round 2, C2-25: the list takes --json too.
+      json: ['--json', 'Print JSON: the list as an array, one line a change with --follow, or with a request id the whole request, its app and feature keys, and its sends'],
     },
-    examples: ['siren apps requests --follow', 'siren apps requests <id> --json > request.json'],
+    examples: ['siren apps requests --follow', 'siren apps requests ec16a240 --json > request.json'],
     positionals: [0, 1],
     readsOnly: true,
     run: requests.appsRequests,
@@ -486,7 +487,7 @@ const SPECS: Record<Command, CommandSpec> = {
       events: ['--events <types>', 'Only these, as a comma list of event types and app.request.'],
       json: ['--json', 'Print one JSON object per line, for a script.'],
     },
-    examples: ['siren listen --forward-to localhost:8787/siren', 'siren listen --app acme-payouts --events app.request --json'],
+    examples: ['siren listen --forward-to localhost:8787/siren', 'siren listen --forward-to localhost:8787/siren --events app.request --json'],
     positionals: [0, 0],
     run: listen.listen,
   },
@@ -724,7 +725,7 @@ const SPECS: Record<Command, CommandSpec> = {
       'no-wait': ['--no-wait', 'Print the import id and stop, without following it'],
       json: ['--json', 'Print the preview, or the finished import, as JSON'],
     },
-    examples: ['siren recipes apply launch.recipe.json', 'siren recipes show gold-partners | siren recipes apply - --yes'],
+    examples: ['siren recipes apply launch.recipe.json', 'siren recipes show basic-affiliate-program | siren recipes apply - --yes'],
     positionals: [1, 1],
     sessionOnly: true,
     run: recipes.recipesApply,
@@ -810,7 +811,7 @@ const SPECS: Record<Command, CommandSpec> = {
     short: 'Print one ready-made recipe',
     options: {},
     flags: {},
-    examples: ['siren recipes show gold-partners > partners.recipe.json'],
+    examples: ['siren recipes show basic-affiliate-program > recipe.json'],
     positionals: [1, 1],
     readsOnly: true,
     sessionOnly: true,
@@ -823,7 +824,7 @@ const SPECS: Record<Command, CommandSpec> = {
     short: 'Print the recipe a Beacon handoff carries',
     options: {},
     flags: {},
-    examples: ['siren recipes fetch <link> > beacon.recipe.json'],
+    examples: ['siren recipes fetch eyJhbGciOiJIUzI1NiJ9.eyJyZWNpcGUiOjQyfQ.c2ln > beacon.recipe.json'],
     positionals: [1, 1],
     readsOnly: true,
     sessionOnly: true,
@@ -1168,6 +1169,7 @@ async function statusCard(io: CliIo, target: Target): Promise<HookCard> {
   const hasFile = (await readFile(join(io.cwd, APP_FILE_NAME), 'utf8').catch(() => undefined)) !== undefined;
   // Review round 1, C10: on a live session apply needs --live, so the line names it and runs as printed.
   const apply = commandLine({ ...target, live: target.live || kept?.edition === 'production' }, 'apps apply');
+  const loginLine = target.addressFlag === '' && target.baseUrl !== SANDBOX_BASE_URL ? `siren login --base-url ${target.baseUrl}` : commandLine(target, 'login');
   const next: Array<readonly [string, string]> = kept || token
     ? hasFile
       ? [
@@ -1181,7 +1183,8 @@ async function statusCard(io: CliIo, target: Target): Promise<HookCard> {
           ['siren apps requests --follow', 'watch what Siren sends it'],
         ]
     : [
-        ['siren login', 'log in, or siren signup to make an organization'],
+        // Review round 2, C2-9: the login line names a Siren other than the sandbox, so it never sends a password elsewhere.
+        [loginLine, 'log in, or siren signup to make an organization'],
         ['siren apps init', 'write siren.app.json in this folder'],
         ['siren apps apply', 'declare the app on Siren and save its key'],
       ];
@@ -1193,7 +1196,7 @@ async function statusCard(io: CliIo, target: Target): Promise<HookCard> {
     ? ['SIREN_TOKEN is set, so commands act with it.', ...(isDefault ? [] : [`Siren: ${host}`])]
     : kept
       ? [style.success(`Logged in as ${style.bold(clean(kept.email))}.`), `Siren: ${host}, ${kept.edition === 'production' ? style.amber('live') : 'a sandbox'}.`]
-      : [style.warning('Not logged in. Run siren login to log in.'), ...(isDefault ? [] : [`Siren: ${host}`])];
+      : [style.warning(target.signedOut === true ? `Not logged in. You logged out of ${host}. Run ${loginLine} to log in there again.` : `Not logged in. Run ${loginLine} to log in.`), ...(isDefault ? [] : [`Siren: ${host}`])];
   return { version: CLI_VERSION, where, next, footer: 'siren --help lists every command.' };
 }
 
@@ -1459,7 +1462,10 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: s
     return new CliRefusal(`This organization has no app ${first}.`, { why: 'Siren found none with that key.', fix: typed.command('apps list'), fixWords: 'to list the apps', detail });
   }
   if (error.statusCode !== undefined && error.statusCode >= 500) {
-    return new CliRefusal(`${host} had a problem answering.`, { why: message, fixText: 'Try again in a minute. --verbose shows what Siren answered.', detail });
+    // Review round 2, C2-28: the why is a whole sentence, and --verbose promises only what it shows, the status and the host.
+    // It never shows the body, which may hold what the request sent.
+    const why = /[.!?]$/.test(message.trim()) ? message.trim() : `${message.trim()}.`;
+    return new CliRefusal(`${host} had a problem answering.`, { why, fixText: 'Try again in a minute. --verbose shows the status Siren answered with.', detail });
   }
   return new CliRefusal(message, { why: `${host} refused it, so nothing more was sent.`, fixText: 'Fix what it names, then run the command again. --verbose shows the code.', detail });
 }
@@ -1481,11 +1487,15 @@ function targetFlags(values: Record<string, unknown>) {
 }
 
 /** The Siren the last sign-in was for, and whether it is live, or undefined. A file the tool would refuse names none here, and the command refuses it later. */
-async function remembered(io: CliIo): Promise<{ baseUrl: string; live: boolean } | undefined> {
+async function remembered(io: CliIo): Promise<{ baseUrl: string; live: boolean; signedOut?: boolean } | undefined> {
   // A personal access token goes only to the Siren the command line or SIREN_BASE_URL names.
   if (io.env.SIREN_TOKEN !== undefined && io.env.SIREN_TOKEN !== '') return undefined;
-  const current = await new CredentialStore(io.configDir).current().catch(() => null);
-  return current === null ? undefined : { baseUrl: current.baseUrl, live: current.session.edition === 'production' };
+  const store = new CredentialStore(io.configDir);
+  const current = await store.current().catch(() => null);
+  if (current !== null) return { baseUrl: current.baseUrl, live: current.session.edition === 'production' };
+  // Review round 2, C2-9: after a logout, the Siren the person used, so a bare siren login never sends its password to the sandbox.
+  const last = await store.lastUsed().catch(() => null);
+  return last === null ? undefined : { baseUrl: last.baseUrl, live: last.edition === 'production', signedOut: true };
 }
 
 /** The flags that keep the hook still. */

@@ -475,7 +475,8 @@ describe('what Siren sends, printed', () => {
     const h = harness([reply(201, slySale())]);
     h.signedIn(slySession());
     expect(await h.run(['trigger', 'sale', '--wait', '0']), h.err()).toBe(0);
-    clear(h.out());
+    // Review round 2, C2-8 (Source 16956): piped output is never wrapped, so only the control characters are checked here.
+    clear(h.out(), false);
     expect(h.out()).toContain('Sale recorded in Acme (3), sandbox');
     expect(h.out()).toMatch(/Collaborator\s+Sam Lee \(42\)/);
 

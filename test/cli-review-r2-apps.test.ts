@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+import { harness, session } from './cli-fakes';
+import { APP_KEY, appRecord } from './apps-siren-answers';
+import { reply } from './http-fakes';
+
+/*
+ * Review round 2 (Source 16956), the apps views: where a feature is picked
+ * (C2-4), the whole address Siren sends to (C2-15), and apps list in the
+ * order and shape the other lists use (C2-34).
+ */
+const flat = (text: string) => text.replace(/\s+/g, ' ');
+const pickedBy = (usedBy: unknown[]) => {
+  const record = appRecord();
+  const [notify, ledger] = record.features as Array<Record<string, unknown>>;
+  return appRecord({ status: 'inactive', features: [{ ...notify, uses: usedBy.length, openRequests: 0, usedBy }, { ...ledger, uses: 0, openRequests: 0, usedBy: [] }] });
+};
+const IN_USE = {
+  error: {
+    message: 'Records still select items of "Acme", so it can\'t be deleted. Turn it off instead.',
+    code: 'app_in_use',
+    context: { reason: 'app_in_use', uses: { 'app:11': 1 }, openRequests: 0 },
+  },
+};
+
+describe('review round 2, C2-4: the views say which record picks a feature', () => {
+  it('apps delete names the program that still picks it, deleted or not, instead of a count', async () => {
+    const h = harness([reply(409, IN_USE), reply(200, pickedBy([{ record: 'program', id: 26 }])), reply(200, { id: 26, name: 'CLI review r2', status: 'deleted' })]);
+    h.signedIn();
+    expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
+    expect(h.paths()).toEqual([`DELETE /apps/${APP_KEY}`, `GET /apps/${APP_KEY}`, 'GET /programs/26']);
+    expect(flat(h.err())).toContain('Records still select its features: app:11 by program 26 · CLI review r2, deleted.');
+    expect(h.err()).not.toContain('app:11 (1)');
+  });
+
+  it('still refuses in words when the names cannot be read', async () => {
+    const h = harness([reply(409, IN_USE), reply(200, pickedBy([{ record: 'program', id: 26 }])), reply(404, { error: { message: 'No record found with that ID.' } })]);
+    h.signedIn();
+    expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
+    expect(flat(h.err())).toContain('Records still select its features: app:11 by program 26.');
+  });
+});
+
+describe('review round 2, C2-15: the whole address Siren sends to', () => {
+  it('shows the path, and never a query, which may hold a secret', async () => {
+    const h = harness([reply(200, [appRecord({ url: 'https://acme.example/siren/hook?token=abc' })])]);
+    h.signedIn();
+    expect(await h.run(['apps', 'list']), h.err()).toBe(0);
+    expect(h.out()).toContain('\thttps://acme.example/siren/hook\n');
+    expect(h.printed()).not.toContain('token=abc');
+  });
+});
+
+describe('review round 2, C2-34: apps list reads like the other lists', () => {
+  it('lists the newest app first, in the table and in --json', async () => {
+    const older = appRecord({ id: 3, key: 'older-app', dateCreated: '2026-11-10 09:00:00' });
+    const newer = appRecord({ id: 7, key: 'newer-app', dateCreated: '2026-11-25 23:42:14' });
+    const h = harness([reply(200, [older, newer]), reply(200, [older, newer])]);
+    h.signedIn();
+    expect(await h.run(['apps', 'list']), h.err()).toBe(0);
+    expect(h.out().split('\n').slice(1, 3).map((line) => line.split('\t')[0])).toEqual(['newer-app', 'older-app']);
+    const before = h.out().length;
+    expect(await h.run(['apps', 'list', '--json']), h.err()).toBe(0);
+    const listed = JSON.parse(h.out().slice(before)) as Array<{ key: string; dateCreated: string }>;
+    expect(listed.map((app) => app.key)).toEqual(['newer-app', 'older-app']);
+    // Review round 2, C2-11: --json times carry their offset.
+    expect(listed[0]!.dateCreated).toBe('2026-11-25T23:42:14+00:00');
+  });
+});
+
+/*
+ * Review round 2, C2-28 (Source 16956): a 502 read "Request failed with
+ * status 502 Try again in a minute." with no full stop, and promised that
+ * --verbose shows what Siren answered, which it didn't.
+ */
+describe('review round 2, C2-28: a server error reads as sentences and keeps its promise', () => {
+  it('ends the why with a full stop, and --verbose adds the status and the host', async () => {
+    const h = harness([reply(502, ''), reply(502, ''), reply(502, ''), reply(502, '')]);
+    h.signedIn();
+    expect(await h.run(['apps', 'list', '--verbose'])).toBe(1);
+    expect(h.err()).toMatch(/had a problem answering\. Request failed with status 502\. Try again in a minute\. --verbose shows the status Siren answered with\.\n/);
+    expect(h.err()).toContain('HTTP 502 · sandbox.sirenaffiliates.com');
+  });
+});
+
+/*
+ * Review round 2, C2-12 (Source 16956): in a fresh checkout, a teammate's or
+ * a coding agent's, apply said "already matches siren.app.json. Nothing to
+ * send." and pull said "Wrote siren.app.json", while the folder held no key,
+ * since the env file stays out of git. Both now say so, and name the
+ * command that saves one, with what it does to the other copies.
+ */
+describe('review round 2, C2-12: a folder with no key for an app Siren has', () => {
+  it('pull, then apply that matches, each say the folder holds no key and what rotate-key revokes', async () => {
+    const h = harness([reply(200, appRecord()), reply(200, appRecord()), reply(200, appRecord())], { env: { SIREN_APP_URL: 'https://acme.example/siren' } });
+    h.signedIn();
+    expect(await h.run(['apps', 'pull', APP_KEY]), h.err()).toBe(0);
+    const tip = `.env.sandbox holds no key for ${APP_KEY}, which is fine when your service has one. siren apps rotate-key ${APP_KEY} would save a new one here and revoke the one in use.`;
+    expect(flat(h.err())).toContain(tip);
+    expect(flat(h.err())).toContain(`siren apps rotate-secret ${APP_KEY} would save a new signing secret here, and every other copy would then need it.`);
+    const before = h.err().length;
+    expect(await h.run(['apps', 'apply']), h.err()).toBe(0);
+    expect(h.out()).toContain('already matches siren.app.json. Nothing to send.');
+    expect(flat(h.err().slice(before))).toContain(tip);
+  });
+
+  it('says nothing about keys when the env file holds the key and the secret', async () => {
+    const h = harness([reply(200, appRecord())]);
+    h.signedIn();
+    h.write('.env.sandbox', 'SIREN_API_KEY=sk_test_0a0a0a0a0a0a0a0a0a0a0a0a\nSIREN_SIGNING_SECRET=whsec_0a0a0a0a\n');
+    expect(await h.run(['apps', 'pull', APP_KEY]), h.err()).toBe(0);
+    expect(h.err()).not.toContain('holds no');
+  });
+});
+
+/*
+ * Review round 2, C2-32 (Source 16956): apps delete left .env.live holding
+ * the key Siren had just revoked, and said nothing about it.
+ */
+describe('review round 2, C2-32: apps delete and the env file', () => {
+  it('takes the revoked key and secret out of the env file beside the app file, keeps the other lines, and says so', async () => {
+    const h = harness([reply(200, { success: true })]);
+    h.signedIn();
+    h.write('siren.app.json', JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'Acme' } } }));
+    h.write('.env.sandbox', 'SIREN_BASE_URL=https://sandbox.sirenaffiliates.com/siren/v1\nSIREN_API_KEY=sk_test_0a0a0a0a0a0a0a0a\nSIREN_SIGNING_SECRET=whsec_0a0a0a0a\nPORT=8787\n');
+    expect(await h.run(['apps', 'delete', APP_KEY, '--yes']), h.err()).toBe(0);
+    expect(h.file('.env.sandbox')).toBe('SIREN_BASE_URL=https://sandbox.sirenaffiliates.com/siren/v1\nPORT=8787\n');
+    expect(h.err()).toContain('Took the revoked key and signing secret out of .env.sandbox.');
+  });
+
+  it('leaves an env file alone when this folder holds another app', async () => {
+    const h = harness([reply(200, { success: true })]);
+    h.signedIn();
+    h.write('siren.app.json', JSON.stringify({ version: 1, apps: { 'other-app': { name: 'Other' } } }));
+    h.write('.env.sandbox', 'SIREN_API_KEY=sk_test_0b0b0b0b\n');
+    expect(await h.run(['apps', 'delete', APP_KEY, '--yes']), h.err()).toBe(0);
+    expect(h.file('.env.sandbox')).toBe('SIREN_API_KEY=sk_test_0b0b0b0b\n');
+    expect(h.err()).not.toContain('Took');
+  });
+});
+
+/*
+ * Review round 2, C2-33 (Source 16956): apps apply without --live on a live
+ * session read Siren before it refused. It now refuses first.
+ */
+describe('review round 2, C2-33: a live write without --live sends nothing', () => {
+  it('refuses apps apply before any request when the session is for a live Siren', async () => {
+    const live = 'https://uat.example.com/siren/v1';
+    const h = harness([], { env: { SIREN_BASE_URL: live } });
+    h.signedIn({ [live]: session({ baseUrl: live, edition: 'production' }) });
+    h.write('siren.app.json', JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'Acme' } } }));
+    expect(await h.run(['apps', 'apply'])).toBe(1);
+    expect(flat(h.err())).toContain('uat.example.com is a live Siren. A change to a live organization needs --live');
+    expect(h.http.requests).toHaveLength(0);
+  });
+});
+
+/*
+ * Review round 2, C2-12 (Source 16956): the tip in a fresh checkout names
+ * siren apps rotate-key, which refused there, since this machine had no
+ * record of the env file. The app file here that names the app now says
+ * where the key goes.
+ */
+describe('review round 2, C2-12: rotate-key in a fresh checkout', () => {
+  it('saves the new key beside the app file that names the app', async () => {
+    const h = harness([reply(200, { ...appRecord(), rawKey: 'sk_test_1b1b1b1b1b1b1b1b1b1b1b1b' })]);
+    h.signedIn();
+    h.write('siren.app.json', JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'Acme' } } }));
+    expect(await h.run(['apps', 'rotate-key', APP_KEY, '--yes']), h.err()).toBe(0);
+    expect(h.file('.env.sandbox')).toContain('SIREN_API_KEY=sk_test_1b1b1b1b1b1b1b1b1b1b1b1b');
+  });
+});

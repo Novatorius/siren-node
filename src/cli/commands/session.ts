@@ -6,7 +6,8 @@ import { contextOf, jwtClaim, notSignedIn, planRefusal, tokenFrom, tokenRefusal 
 import type { CommandContext, CommandInput } from '../context';
 import type { CliIo } from '../io';
 import { findOrg, orgList } from '../org';
-import { clean, styleFor } from '../style';
+import { SANDBOX_BASE_URL } from '../../http';
+import { clean, styleFor, unbroken } from '../style';
 import { loginView, passwordView } from '../login-view';
 import type { LoginEnd } from '../login-view';
 import type { Style } from '../style';
@@ -96,35 +97,27 @@ async function signupHeld(input: CommandInput): Promise<number> {
   const made = `Made ${out.bold(clean(org.orgName))} (${clean(org.orgSlug)})`;
   const siren = `${hostName(run.target.baseUrl)}, ${edition === 'production' ? out.amber('live') : 'sandbox'}`;
   if (registered.tokens === null) {
-    run.print(
-      out
-        .report({
-          headline: made,
-          rows: [['Siren', siren], ['Email', clean(email)]],
-          next: [{ text: `Open the email Siren sent to your inbox, and confirm the address` }, { text: out.command(run.command('login')) }],
-        })
-        .replace(/\n$/, ''),
-    );
+    run.report(out, {
+      headline: made,
+      rows: [['Siren', siren], ['Email', clean(email)]],
+      next: [{ text: `Open the email Siren sent to your inbox, and confirm the address` }, { text: out.command(run.command('login')) }],
+    });
     return 0;
   }
 
   const session = await run.keep(registered.tokens, org, edition, email);
-  run.print(
-    out
-      .report({
-        headline: made,
-        rows: [['Signed in as', clean(session.email)], ['Siren', siren]],
-        next: [{ text: out.command(run.command('apps init')), aside: 'write siren.app.json in this folder' }],
-        // Review round 1, C18: a new sandbox has no program, so trigger and seed have nothing to credit until a recipe makes one.
-        tips:
-          edition === 'production'
-            ? []
-            : [
-                `A new sandbox has no program yet. ${run.command('recipes catalog')} lists ready-made setups. Save one with ${run.command('recipes show basic-affiliate-program')} > recipe.json, then make it with ${run.command('recipes apply recipe.json')}.`,
-              ],
-      })
-      .replace(/\n$/, ''),
-  );
+  run.report(out, {
+    headline: made,
+    rows: [['Signed in as', clean(session.email)], ['Siren', siren]],
+    next: [{ text: out.command(run.commandAfterSignIn('apps init')), aside: 'write siren.app.json in this folder' }],
+    // Review round 1, C18: a new sandbox has no program, so trigger and seed have nothing to credit until a recipe makes one.
+    tips:
+      edition === 'production'
+        ? []
+        : [
+            `A new sandbox has no program yet. ${run.commandAfterSignIn('recipes catalog')} lists ready-made setups. Save one with ${run.commandAfterSignIn('recipes show basic-affiliate-program')} > recipe.json, then make it with ${run.commandAfterSignIn('recipes apply recipe.json')}.`,
+          ],
+  });
   const pending = confirmationLine(registered.emailConfirmation ?? registered.tokens.emailConfirmation, io.now());
   if (pending !== null) run.print(pending);
   return 0;
@@ -196,6 +189,11 @@ async function loginHeld(input: CommandInput): Promise<number> {
   const edition = await run.targetEdition();
   const note = run.editionNote();
   if (note !== undefined) run.warn(styleFor(io, 'stderr', {}).warning(note));
+  // Review round 2, C2-9: after a logout, bare login goes back to the Siren the person used, never to the public
+  // sandbox, and says so before it asks for anything.
+  if (run.target.signedOut === true && run.target.baseUrl !== SANDBOX_BASE_URL) {
+    run.warn(styleFor(io, 'stderr', {}).warning(`Logging in to ${hostName(run.target.baseUrl)}, the Siren you last used. ${unbroken('siren login --sandbox')} logs in to the sandbox instead.`));
+  }
 
   const style = styleFor(io, 'stdout', {});
   const host = new URL(run.target.baseUrl).host;
@@ -281,9 +279,11 @@ async function keepLogin(input: CommandInput, result: LoginResult, edition: Edit
   // CLI pass 3, should-fix 14: what comes next, as the bare screen says it. A folder with siren.app.json is one step further on.
   const hasFile = await access(join(io.cwd, APP_FILE_NAME)).then(() => true, () => false);
   const next = hasFile
-    ? { text: style.command(run.command('apps apply')), aside: 'declare the app on Siren and save its key' }
-    : { text: style.command(run.command('apps init')), aside: 'write siren.app.json in this folder' };
-  io.stdout(style.report({ headline: '', mark: false, next: [next] }).replace(/^\n/, ''));
+    ? { text: style.command(run.commandAfterSignIn('apps apply')), aside: 'declare the app on Siren and save its key' }
+    : { text: style.command(run.commandAfterSignIn('apps init')), aside: 'write siren.app.json in this folder' };
+  // Through a pipe the Next step goes to standard error with the other notes (review round 2, C2-17).
+  if (style.rich) io.stdout(style.report({ headline: '', mark: false, next: [next] }).replace(/^\n/, ''));
+  else io.stderr(style.report({ headline: '', mark: false, next: [next] }).replace(/^\n+/, ''));
   return 0;
 }
 
