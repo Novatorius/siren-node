@@ -4,7 +4,7 @@ import { NotFoundError, SirenError } from '../../errors';
 import { parseJsonBody } from '../../http';
 import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
-import { currenciesFor, currencyScale, moneyText, resolveCurrencyDefinition, toShownAmount, toStoredAmount } from '../money';
+import { currenciesFor, currencyScale, isoDefinition, moneyText, resolveCurrencyDefinition, toShownAmount, withMoneyText } from '../money';
 import type { CurrencyDefinition } from '../money';
 import { clean, styleFor, wrapWords } from '../style';
 import { CliRefusal, CliUsageError } from '../targets';
@@ -52,11 +52,11 @@ const SEARCH_PAGE = 25;
 function unreadCurrencies(what: string): CliRefusal {
   return new CliRefusal("The tool can't read this organization's currencies.", {
     why: `Siren answered no currency registry, so the tool can't tell ${what}, and won't guess.`,
-    fixText: 'Give each --line its currency and its amount in stored units, such as currency=USD value=2500 for $25.00, or try again in a moment.',
+    fixText: 'Give each --line its currency, such as currency=USD price=2500 for $25.00, or try again in a moment.',
   });
 }
 
-const LINE_KEYS = ['name', 'sku', 'type', 'qty', 'price', 'value', 'category', 'currency'];
+const LINE_KEYS = ['name', 'sku', 'type', 'qty', 'price', 'category', 'currency'];
 
 /** The currency a --line names with currency=, upper-cased, or undefined. */
 function lineCurrency(text: string): string | undefined {
@@ -64,18 +64,23 @@ function lineCurrency(text: string): string | undefined {
   return given === undefined || given.trim() === '' ? undefined : given.trim().toUpperCase();
 }
 
-/** `sku=TEE name="Tee shirt" qty=2 price=25.00` as its key and value pairs. */
+/** `sku=TEE name="Tee shirt" qty=2 price=2500` as its key and value pairs. */
 function linePairs(text: string): Array<[string, string]> {
   const pairs: Array<[string, string]> = [];
   const rest = text.replace(/([A-Za-z]+)=("([^"]*)"|'([^']*)'|(\S+))/g, (_whole, key: string, _value, double?: string, single?: string, bare?: string) => {
     pairs.push([key, double ?? single ?? bare ?? '']);
     return '';
   });
-  if (rest.trim() !== '') throw new CliUsageError(`--line takes key=value pairs, such as "sku=TEE qty=2 price=25.00", and ${JSON.stringify(rest.trim())} isn't one.`);
+  if (rest.trim() !== '') throw new CliUsageError(`--line takes key=value pairs, such as "sku=TEE qty=2 price=2500", and ${JSON.stringify(rest.trim())} isn't one.`);
   return pairs;
 }
 
-/** A --line as a line item. `price` is in the currency's units, `value` in Siren's stored units, and both in `definition`'s currency. */
+/**
+ * A --line as a line item. `price` is a whole number in the currency's
+ * smallest unit, as Siren stores it: 2500 is $25.00 (Alex, 2026-11-27:
+ * "currency int is always the smallest unit"). The line's currency is its
+ * own, or `definition`'s.
+ */
 function lineOf(text: string, definition: CurrencyDefinition | undefined): LineItem {
   const fields = new Map<string, string>();
   for (const [key, value] of linePairs(text)) {
@@ -85,11 +90,8 @@ function lineOf(text: string, definition: CurrencyDefinition | undefined): LineI
   const quantity = fields.get('qty') ?? '1';
   if (!/^[1-9]\d*$/.test(quantity)) throw new CliUsageError(`qty takes a whole number of 1 or more, and ${JSON.stringify(quantity)} isn't one.`);
   const price = fields.get('price');
-  const stored = fields.get('value');
-  if (price !== undefined && stored !== undefined) throw new CliUsageError('A --line takes price or value, not both.');
-  if (price === undefined && stored === undefined) throw new CliUsageError('A --line needs a price, such as price=25.00, or value=2500 in stored units.');
-  if (price !== undefined && !/^-?\d+(\.\d+)?$/.test(price)) throw new CliUsageError(`price takes an amount such as 25.00, and ${JSON.stringify(price)} isn't one.`);
-  if (stored !== undefined && !/^-?\d+$/.test(stored)) throw new CliUsageError(`value takes a whole number of stored units, such as 2500, and ${JSON.stringify(stored)} isn't one.`);
+  if (price === undefined) throw new CliUsageError("A --line needs a price in the currency's smallest unit, such as price=2500 for $25.00.");
+  if (!/^\d+$/.test(price)) throw new CliUsageError(`price takes a whole number in the currency's smallest unit, such as 2500 for $25.00, and ${JSON.stringify(price)} isn't one.`);
   const name = fields.get('name') ?? fields.get('sku') ?? 'Item';
   const attributes: Record<string, unknown> = {};
   if (fields.has('sku')) attributes.sku = fields.get('sku');
@@ -99,7 +101,7 @@ function lineOf(text: string, definition: CurrencyDefinition | undefined): LineI
     description: name,
     type: fields.get('type') ?? 'product',
     quantity: Number(quantity),
-    value: price !== undefined ? toStoredAmount(price, definition) : Number(stored),
+    value: Number(price),
     units: lineCurrency(text) ?? definition?.code ?? '',
     ...(Object.keys(attributes).length > 0 ? { attributes } : {}),
   };
@@ -167,7 +169,7 @@ async function writeScenario(input: CommandInput, signIn: () => Promise<Transpor
   // Read every line first, so a typo is named before anything is sent.
   for (const line of lines) lineOf(line, undefined);
   const named = referredBy !== undefined || coupon !== undefined || direct;
-  if (lines.length === 0 && named) throw new CliUsageError('Describe the sale with --line, such as --line "sku=TEE qty=2 price=25.00".');
+  if (lines.length === 0 && named) throw new CliUsageError('Describe the sale with --line, such as --line "sku=TEE qty=2 price=2500".');
   if (lines.length > 0 && !named) {
     throw new CliRefusal("Can't simulate a sale nobody referred.", {
       why: 'The tool never picks a collaborator, since any default reads as the one who always earns.',
@@ -184,19 +186,20 @@ async function writeScenario(input: CommandInput, signIn: () => Promise<Transpor
   let definition: CurrencyDefinition | undefined;
   if (lines.length > 0) {
     collaborator = referredBy === undefined ? undefined : await collaboratorKey(referredBy, signIn);
-    // Each line carries its currency. A line that names none takes the organization's, and price= needs the currency's decimal places.
+    // Each line carries its currency. A line that names none takes the organization's, read from its registry.
     const definitions = new Map<string, CurrencyDefinition>();
     for (const line of lines) {
       const code = lineCurrency(line);
-      if (code !== undefined && !/(^|\s)price=/.test(line)) continue;
+      if (code !== undefined) continue;
       const key = code ?? '';
       if (definitions.has(key)) continue;
       const found = await currencyOf(code);
       if (found === undefined) throw unreadCurrencies(code === undefined ? "the organization's currency" : `how many decimal places ${code} has`);
       definitions.set(key, found);
     }
-    items = lines.map((line) => lineOf(line, definitions.get(lineCurrency(line) ?? '') ?? definitions.get('')));
-    definition = definitions.get('') ?? [...definitions.values()][0];
+    items = lines.map((line) => lineOf(line, definitions.get('')));
+    const coded = lines.map(lineCurrency).find((code) => code !== undefined);
+    definition = definitions.get('') ?? isoDefinition(coded);
     actions.push({ type: 'site_visited', as: 'visit', payload: collaborator === undefined ? {} : { collaborator } });
     if (coupon !== undefined) actions.push({ type: 'coupon_used', as: 'coupon', payload: { code: coupon, opportunity: '@visit' } });
     actions.push({ type: 'sale_triggered', as: 'sale', payload: { opportunity: '@visit', source: 'simulation', lineItems: items } });
@@ -277,7 +280,8 @@ export async function simulate(input: CommandInput): Promise<number> {
   const invalid = ((result.validation ?? {}) as { valid?: unknown }).valid === false;
   const failed = invalid || (Array.isArray(result.actions) && result.actions.some((action) => typeof action === 'object' && action !== null && typeof (action as { error?: unknown }).error === 'string'));
   if (values.json === true) {
-    io.stdout(`${JSON.stringify(result, null, 2)}\n`);
+    // Siren's integers stay as they are, each with its money text beside it (Alex, 2026-11-27).
+    io.stdout(`${JSON.stringify(holdsMoneyIn(result) ? withMoneyText(result, await registry()) : result, null, 2)}\n`);
     return failed ? 1 : 0;
   }
   const report = scenarioReport(orgLabel(run), result, holdsMoneyIn(result) ? await registry() : undefined);
@@ -287,7 +291,7 @@ export async function simulate(input: CommandInput): Promise<number> {
 
 /** A referred sale on a Siren with only the older route: one total, through POST /simulations/sale. */
 async function olderSale(input: CommandInput, run: CommandContext, sale: NonNullable<Written['plainSale']>, currencyOf: () => Promise<CurrencyDefinition | undefined>): Promise<number> {
-  // The older route takes the total in the currency's units, so value= lines need the organization's scale.
+  // The older route takes the total as decimal text, so the tool shifts the smallest unit by the currency's scale.
   const definition = sale.definition ?? (await currencyOf());
   if (definition === undefined) throw unreadCurrencies('the total');
   const amount = toShownAmount(sale.total, definition).toFixed(currencyScale(definition));

@@ -1,6 +1,9 @@
 import { CallbackAccessTokenSource } from '../../auth/callback-access-token-source';
 import { createHttpTransport } from '../../client';
+import { parseJsonBody } from '../../http';
 import type { HttpTransport } from '../../http';
+import { currenciesFor, currencyScale, isoDefinition, resolveCurrencyDefinition, toShownAmount } from '../money';
+import type { CurrencyDefinition } from '../money';
 import type { AppRequestDetail } from '../../record-types';
 import type { CommandContext, CommandInput } from '../context';
 import type { CliIo } from '../io';
@@ -114,6 +117,13 @@ export class TestActivityClient {
       httpClient: run.io.httpClient,
       baseUrl: run.target.baseUrl,
     });
+  }
+
+  /** The organization's currencies, read once an hour, or undefined when Siren answers none. */
+  currencies(): Promise<CurrencyDefinition[] | undefined> {
+    return currenciesFor(this.run.io.configDir, `${this.run.target.baseUrl} ${this.run.current().orgId}`, this.run.io.now(), async () =>
+      parseJsonBody(await this.http.request({ method: 'GET', path: '/registries/currencies', retriable: true })),
+    ).catch(() => undefined);
   }
 
   trigger(body: ActivityBody): Promise<ActivityResult> {
@@ -259,8 +269,40 @@ export function addedFields(values: unknown): Record<string, unknown> {
   return fields;
 }
 
-/** The body for these flags, with only what was given. `fields` may be an object, from a fixture. */
-export function activityBody(event: string | undefined, flags: ActivityFlags): ActivityBody {
+/**
+ * The amount a flag or a fixture gives, as a whole number in the
+ * currency's smallest unit (4999 is $49.99 USD), or undefined when none
+ * was given. Siren's money is always an integer in its smallest unit
+ * (Alex, 2026-11-27: "currency int is always the smallest unit").
+ */
+export function amountIn(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const raw = String(value).trim();
+  if (!/^\d+$/.test(raw)) {
+    throw new CliUsageError(`--amount takes a whole number in the currency's smallest unit, such as 4999 for $49.99, and ${JSON.stringify(raw)} isn't one.`);
+  }
+  return Number(raw);
+}
+
+/**
+ * The decimal text POST /test-activity reads, such as "49.99", for an
+ * amount in the currency's smallest unit. The scale comes from the
+ * organization's registry, or the runtime's ISO data for a code it lacks.
+ */
+export async function amountText(client: Pick<TestActivityClient, 'currencies'>, minor: number, code: string | undefined): Promise<string> {
+  // An ISO code the runtime knows needs no read. Any other, or none, takes the organization's registry.
+  const definition = isoDefinition(code) ?? resolveCurrencyDefinition(code ?? null, await client.currencies()) ?? isoDefinition(code);
+  if (definition === undefined) {
+    throw new CliRefusal(`siren couldn't read how many decimal places ${code ?? "the organization's currency"} has.`, {
+      why: `So it can't tell what ${minor} in the smallest unit is, and nothing was sent.`,
+      fixText: 'Name an ISO currency with --currency, such as --currency USD, and run it again.',
+    });
+  }
+  return toShownAmount(minor, definition).toFixed(currencyScale(definition));
+}
+
+/** The body for these flags, with only what was given. `fields` may be an object, from a fixture. `amount` is the decimal text {@link amountText} made. */
+export function activityBody(event: string | undefined, flags: ActivityFlags, amount?: string): ActivityBody {
   const fields = flags.add !== undefined && typeof flags.add === 'object' && !Array.isArray(flags.add) ? { ...(flags.add as Record<string, unknown>) } : addedFields(flags.add);
   const body: ActivityBody = {};
   if (event !== undefined) body.event = event;
@@ -269,7 +311,7 @@ export function activityBody(event: string | undefined, flags: ActivityFlags): A
   };
   set('collaboratorId', wholeNumber(flags.collaborator, 'collaborator'));
   set('programId', wholeNumber(flags.program, 'program'));
-  set('amount', text(flags.amount));
+  set('amount', amount);
   set('currency', text(flags.currency));
   set('opportunityId', wholeNumber(flags.opportunity, 'opportunity'));
   set('transactionId', wholeNumber(flags.transaction, 'transaction'));
