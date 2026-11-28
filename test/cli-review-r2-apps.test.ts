@@ -153,3 +153,19 @@ describe('review round 2, C2-33: a live write without --live sends nothing', () 
     expect(h.http.requests).toHaveLength(0);
   });
 });
+
+/*
+ * Review round 2, C2-12 (Source 16956): the tip in a fresh checkout names
+ * siren apps rotate-key, which refused there, since this machine had no
+ * record of the env file. The app file here that names the app now says
+ * where the key goes.
+ */
+describe('review round 2, C2-12: rotate-key in a fresh checkout', () => {
+  it('saves the new key beside the app file that names the app', async () => {
+    const h = harness([reply(200, { ...appRecord(), rawKey: 'sk_test_1b1b1b1b1b1b1b1b1b1b1b1b' })]);
+    h.signedIn();
+    h.write('siren.app.json', JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'Acme' } } }));
+    expect(await h.run(['apps', 'rotate-key', APP_KEY, '--yes']), h.err()).toBe(0);
+    expect(h.file('.env.sandbox')).toContain('SIREN_API_KEY=sk_test_1b1b1b1b1b1b1b1b1b1b1b1b');
+  });
+});

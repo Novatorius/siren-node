@@ -1055,7 +1055,8 @@ async function rotatePart(input: CommandInput, part: 'key' | 'secret' | 'add-key
     }
     envPath = join(dirname(appFile), run.envFileName());
   } else {
-    envPath = session.envFiles?.[key];
+    // Review round 2, C2-12: a fresh checkout has no record of the env file, so the app file here that names the app says where it goes.
+    envPath = session.envFiles?.[key] ?? ((await appKeyInFolder(run.appFilePath)) === key ? join(dirname(run.appFilePath), run.envFileName()) : undefined);
   }
   if (envPath === undefined) {
     throw new CliRefusal(`The tool doesn't know where ${key}'s ${part === 'secret' ? 'signing secret' : 'key'} is kept.`, {
