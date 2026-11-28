@@ -184,7 +184,8 @@ export async function appsPull(input: CommandInput): Promise<number> {
   const out = styleFor(io, 'stdout', values);
   const active = app.features.filter((item) => item.status !== 'archived');
   const archived = app.features.filter((item) => item.status === 'archived');
-  const host = typeof app.url === 'string' && app.url !== '' ? hostOf(app.url) : undefined;
+  // Review round 2, C2-15: the whole address, path and all, as apply and show print it.
+  const host = typeof app.url === 'string' && app.url !== '' ? (shownUrl(app.url) ?? hostOf(app.url)) : undefined;
   const rows: Array<readonly [string, string]> = [
     ...(org === undefined ? [] : [['Org', clean(org)] as const]),
     ['Features', active.length === 0 ? out.dim('none') : clean(active.map((item) => item.key).join(', '))],
