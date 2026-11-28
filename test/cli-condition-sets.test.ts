@@ -79,7 +79,8 @@ describe('siren condition-sets matches', () => {
     expect(h.paths()).toEqual(['GET /condition-sets/1/matches', 'GET /condition-sets/1/people', 'GET /collaborators/39', 'GET /collaborators/177', 'GET /collaborators/195']);
     expect(queryOf(h, 1)).toEqual({ limit: '5' });
     expect(h.out()).toBe(
-      ['3 people match condition set 1 now.', '', '  39   Marcus Bell   hw.marcus@example.com', '  177  Ana Ferreira  hw.ana@example.com', '  195  Lena Vogel    hw.lena@example.com', ''].join('\n'),
+      // Review round 2, C2-3 (Source 16956): a header row says the first column holds each collaborator's id, not a row number.
+      ['3 people match condition set 1 now.', '', 'ID\tNAME\tEMAIL', '39\tMarcus Bell\thw.marcus@example.com', '177\tAna Ferreira\thw.ana@example.com', '195\tLena Vogel\thw.lena@example.com', ''].join('\n'),
     );
   });
 
@@ -93,11 +94,28 @@ describe('siren condition-sets matches', () => {
 
   it('counts the matches of conditions not yet saved, from a file or standard input', async () => {
     const conditions = [{ id: 'joined_days', args: { comparison: 'less_than', days: 30 } }];
-    const h = signedIn([reply(200, { count: 12, more: false })], { stdin: JSON.stringify({ name: 'New', conditions }) });
+    const h = signedIn([reply(200, { count: 12, more: false }), reply(200, recorded.conditions)], { stdin: JSON.stringify({ name: 'New', conditions }) });
     expect(await h.run(['condition-sets', 'matches', '-']), h.err()).toBe(0);
-    expect(h.paths()).toEqual(['POST /condition-sets/matches']);
+    expect(h.paths()).toEqual(['POST /condition-sets/matches', 'GET /condition-sets/conditions']);
     expect(bodyOf(h, 0)).toEqual({ conditions });
-    expect(h.out()).toBe('12 people would match these conditions now.\n');
+    // Review round 2, C2-5: each condition reads back as a sentence.
+    expect(h.out()).toBe('12 people would match this condition now:\n  Joined less than 30 days ago\n');
+  });
+
+  /*
+   * Review round 2, C2-5 (Source 16956): a money amount in a condition is a
+   * whole number in the smallest unit, and Siren read 5000 as $50.00, but
+   * nothing said so and matches never echoed the amount back.
+   */
+  it('reads a money amount back as money with its currency, so 5000 shows as $50.00', async () => {
+    const conditions = [{ id: 'unpaid_balance', args: { amount: 5000, currency: 'USD' } }];
+    const usd = { code: 'USD', symbol: '$', symbolPosition: 'before', scale: 2, decimalPlaces: 2, type: 'monetary', isDefault: true };
+    const h = signedIn([reply(200, { count: 15, more: false }), reply(200, recorded.conditions), reply(200, [usd])], { stdin: JSON.stringify({ name: 'Owed', conditions }) });
+    expect(await h.run(['condition-sets', 'matches', '-']), h.err()).toBe(0);
+    expect(h.out()).toBe('15 people would match this condition now:\n  Has at least $50.00 USD unpaid\n');
+    const json = signedIn([reply(200, { count: 15, more: false }), reply(200, recorded.conditions), reply(200, [usd])], { stdin: JSON.stringify({ name: 'Owed', conditions }) });
+    expect(await json.run(['condition-sets', 'matches', '-', '--json']), json.err()).toBe(0);
+    expect(JSON.parse(json.out())).toEqual({ count: 15, more: false, conditions: [{ id: 'unpaid_balance', args: { amount: 5000, currency: 'USD' }, text: 'Has at least $50.00 USD unpaid' }] });
   });
 
   it('prints the count and the people as JSON with --json', async () => {
@@ -160,6 +178,33 @@ describe('siren condition-sets on a Siren without them', () => {
     const h = signedIn([reply(200, recorded.conditions)]);
     expect(await h.run(['condition-sets', 'conditions']), h.err()).toBe(0);
     expect(h.out()).toContain('in_collaborator_group');
-    expect(h.out()).toMatch(/joined_days +Joined {comparison} {days} days ago +comparison \(more_than, less_than\), days\n/);
+    // Review round 2, C2-27: through a pipe the rows are split by tabs under a header row.
+    expect(h.out().split('\n')[0]).toBe('ID\tSENTENCE\tVALUES');
+    expect(h.out()).toContain('joined_days\tJoined {comparison} {days} days ago\tcomparison (more_than, less_than), days\n');
+    // Review round 2, C2-5: a money value says it takes the smallest unit.
+    expect(h.out()).toContain('unpaid_balance\tHas at least {amount} {currency} unpaid\tamount (smallest unit), currency\n');
+    expect(h.err()).toContain("An amount is a whole number in the currency's smallest unit: 5000 is $50.00, in the currency the condition names.");
+  });
+
+  it('takes --limit on the list, as the other lists do (review round 2, C2-27)', async () => {
+    const h = signedIn([reply(200, recorded.sets)]);
+    expect(await h.run(['condition-sets', 'list', '--limit', '1', '--json']), h.err()).toBe(0);
+    expect(JSON.parse(h.out()).items).toHaveLength(1);
+    expect(await h.run(['condition-sets', 'list', '--limit', 'all'])).toBe(2);
+  });
+});
+
+// Review round 2, C2-18 (Source 16956): a single Next step carried a number, "1  siren ...", as no other Next block does.
+describe('a single Next step', () => {
+  it('carries no number in condition-sets list, condition-sets get and enrollers list', async () => {
+    const list = signedIn([reply(200, recorded.sets)]);
+    expect(await list.run(['condition-sets', 'list']), list.err()).toBe(0);
+    expect(list.err()).toMatch(/Next\n {2}siren condition-sets matches \d+\n/);
+    const get = signedIn([reply(200, { ...recorded.set1 }), reply(200, recorded.conditions), reply(200, { usedBy: [] })]);
+    expect(await get.run(['condition-sets', 'get', '1']), get.err()).toBe(0);
+    expect(get.err()).toMatch(/Next\n {2}siren condition-sets matches 1\n/);
+    const enrollers = signedIn([reply(200, recorded.enrollers)]);
+    expect(await enrollers.run(['enrollers', 'list']), enrollers.err()).toBe(0);
+    expect(enrollers.err()).toMatch(/Next\n {2}siren enrollers get \d+\n/);
   });
 });

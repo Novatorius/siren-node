@@ -830,12 +830,13 @@ const SPECS: Record<Command, CommandSpec> = {
     run: recipes.recipesFetch,
   },
   'condition-sets list': {
-    usage: 'condition-sets list [--json]',
+    usage: 'condition-sets list [--limit <n>] [--json]',
     summary: 'List the condition sets, the saved lists of conditions Siren checks each day, such as joined in the last 30 days, with when Siren last checked each.',
     group: 'Condition sets',
     short: 'List the condition sets',
-    options: { json: { type: 'boolean' } },
-    flags: { json: JSON_FLAG },
+    options: { limit: { type: 'string' }, json: { type: 'boolean' } },
+    // Review round 2, C2-27: it takes --limit, as the other lists do.
+    flags: { limit: ['--limit <n>', 'How many sets to list'], json: JSON_FLAG },
     examples: ['siren condition-sets list'],
     positionals: [0, 0],
     readsOnly: true,
@@ -855,7 +856,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'condition-sets matches': {
     usage: 'condition-sets matches (<id> | <file> | -) [--limit <n>] [--json]',
-    summary: 'Count who matches a condition set now and name the first few. Given a file, or - for standard input, it counts who would match conditions not yet saved, and saves nothing.',
+    summary: "Count who matches a condition set now and name the first few. Given a file, or - for standard input, it counts who would match conditions not yet saved, reads each condition back as a sentence, and saves nothing. A money amount in a condition is a whole number in the currency's smallest unit: 5000 is $50.00.",
     group: 'Condition sets',
     short: 'Count and name who matches now',
     options: { limit: { type: 'string' }, json: { type: 'boolean' } },
@@ -867,7 +868,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'condition-sets create': {
     usage: 'condition-sets create (<file> | -) [--json]',
-    summary: 'Make a condition set from JSON with name and conditions. siren condition-sets conditions lists the conditions and the values each takes, and siren condition-sets matches <file> counts its matches before you make it.',
+    summary: "Make a condition set from JSON with name and conditions. siren condition-sets conditions lists the conditions and the values each takes, and siren condition-sets matches <file> counts its matches before you make it. A money amount in a condition is a whole number in the currency's smallest unit: 5000 is $50.00.",
     group: 'Condition sets',
     short: 'Make a condition set from JSON',
     options: { json: { type: 'boolean' } },
@@ -878,7 +879,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'condition-sets conditions': {
     usage: 'condition-sets conditions [--json]',
-    summary: 'List the conditions a set can use, each with its sentence and the values it takes.',
+    summary: "List the conditions a set can use, each with its sentence and the values it takes. A money amount is a whole number in the currency's smallest unit: 5000 is $50.00, in the currency the condition names.",
     group: 'Condition sets',
     short: 'List the conditions a set can use',
     options: { json: { type: 'boolean' } },
