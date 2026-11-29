@@ -125,7 +125,8 @@ describe('review round 11: Siren refuses a change while app requests wait, and t
     const h = live(siren(app, [r10.ask15872cf0], ACTIVE, (request, path) => (request.method === 'DELETE' && path === `/apps/${KEY}` ? reply(409, refused) : undefined)));
     expect(await h.run(['apps', 'delete', KEY, '--yes', '--base-url', UAT, '--live'])).toBe(1);
     const err = h.err();
-    expect(err).toContain(`7 more requests wait, which siren apps requests --all --base-url ${UAT} lists.`);
+    // Review round 13, R13-n3: every request is to one app, so the count line names that app's list.
+    expect(err).toContain(`7 more requests wait, which siren apps requests --app ${KEY} --base-url ${UAT} lists.`);
     expect(err).toContain(`  siren apps close 15872cf0 --yes${LIVE}\n`);
   });
 
@@ -139,7 +140,8 @@ describe('review round 11: Siren refuses a change while app requests wait, and t
     expect(err).toContain(`Once those 4 are cleared too, run siren apps off ${KEY} --yes${LIVE} again.`);
     expect(err).toContain(`  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\n`);
     expect(err.match(/^ {2}siren apps close /gm)).toHaveLength(5);
-    expect(err).toContain(`4 more requests wait, which siren apps requests --all --base-url ${UAT} lists.`);
+    // Review round 13, R13-n3: every request is to one app, so the count line names that app's list.
+    expect(err).toContain(`4 more requests wait, which siren apps requests --app ${KEY} --base-url ${UAT} lists.`);
   });
 
   it('a code only in context.reason still reads as the guard (R11-n6)', async () => {
