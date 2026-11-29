@@ -7,7 +7,7 @@ import type { CurrencyDefinition } from '../money';
 import type { AppRequestDetail } from '../../record-types';
 import type { CommandContext, CommandInput } from '../context';
 import type { CliIo } from '../io';
-import { clean, styleFor } from '../style';
+import { clean, styleFor, unbroken } from '../style';
 import type { NextStep, Style } from '../style';
 import { CliRefusal, CliUsageError, hostName } from '../targets';
 import { liveRefusal } from '../sandboxes';
@@ -344,7 +344,9 @@ export async function assertSandbox(run: CommandContext, words: string, tool: De
     why: `${hostName(run.target.baseUrl)} is a live Siren, and test activity there would be real sales.`,
     fix: 'siren login --sandbox',
     fixWords: 'and try it there',
-    ...(tool === 'listen' ? {} : { otherwise: `${run.command('simulate --help')} shows how to run a sale through this organization's setup that keeps nothing.` }),
+    // Review round 5, C5-4: simulate needs the developer tools too, so the refusal never points at it. A sale that asks the
+    // organization's apps runs here through POST /event/sale, which siren post --help shows.
+    ...(tool === 'listen' ? {} : { otherwise: `${unbroken('siren post --help')} shows how to send a real sale here, which asks your apps.` }),
   });
 }
 

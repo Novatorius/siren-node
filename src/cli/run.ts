@@ -594,7 +594,7 @@ const SPECS: Record<Command, CommandSpec> = {
   simulate: {
     usage: 'simulate [<scenario.json|->] [flags]',
     summary:
-      "Run a scenario through your organization's setup, keep nothing, and print the transaction, what each program counted, conversions, obligations, and why. Give Beacon's scenario document, {recipe?, actions}, or write one with the flags. The tool never picks who referred the sale.",
+      "Run a scenario through your organization's setup, keep nothing, and print the transaction, what each program counted, conversions, obligations, and why. Give Beacon's scenario document, {recipe?, actions}, or write one with the flags. The tool never picks who referred the sale. It needs Siren's developer tools, which come in a later Siren release.",
     group: 'Developer tools',
     short: 'Show what a scenario would make, writing nothing',
     options: {

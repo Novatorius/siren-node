@@ -87,7 +87,9 @@ export async function trigger(input: CommandInput): Promise<number> {
 export async function emptyOrgRefusal(input: Pick<CommandInput, 'command'>, run: CommandContext, error: unknown, body: ActivityBody): Promise<CliRefusal | undefined> {
   if (!(error instanceof SirenError) || error.code === undefined) return undefined;
   const said = clean(error.message.replace(/^Siren: /, ''));
-  const program = body.programId ?? Number(/^Program (\d+)/.exec(said)?.[1] ?? NaN);
+  // Review round 5, C5-1: the program is the one the person named, or a structured field of Siren's answer, never read out of its sentence.
+  const context = typeof error.data === 'object' && error.data !== null ? (error.data as { programId?: unknown }) : {};
+  const program = body.programId ?? (typeof context.programId === 'number' ? context.programId : NaN);
   if (error.code === 'no_collaborator' && Number.isInteger(program)) {
     // Someone may be active in the org and not in this program. Enrolling them clears it.
     let someone: number | undefined;
