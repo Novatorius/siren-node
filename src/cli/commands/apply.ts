@@ -1889,8 +1889,9 @@ export async function inUseRefusal(run: CommandContext, key: string, error: Sire
         ? { steps: [], closing: [], rest: 0 }
         : openAskSteps(run, key, asks);
   // Review round 8, C8-n1: with more asks than close lines, the delete waits for the rest too, so its lead says so.
-  // Review round 12, R12-n4: an answer or a send clears a request as well as a close does.
-  const thenRun = ending.rest > 0 ? 'Once every open request is cleared, run' : 'Then run';
+  // Review round 12, R12-n4: the requests Siren lists clear by an answer or a send as well as a close. An older
+  // Siren's asks get close lines only.
+  const thenRun = ending.rest === 0 ? 'Then run' : listed === undefined ? 'Once every open ask is closed, run' : 'Once every open request is cleared, run';
   const why: string[] = [];
   if (uses.length > 0) why.push(`Records still select its features: ${uses.map(([ref, count]) => `${ref} (${String(count)})`).join(', ')}.`);
   if (open > 0) {
