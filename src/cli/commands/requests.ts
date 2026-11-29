@@ -8,7 +8,7 @@ import { APP_FILE_NAME } from '../app-file';
 import { kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
-import { clean, styleFor, visibleLength, wrapWords } from '../style';
+import { clean, styleFor, unbroken, visibleLength, wrapWords } from '../style';
 import { isoTime, withIsoTimes } from '../times';
 import type { Style } from '../style';
 import { CliRefusal, CliUsageError, hostName } from '../targets';
@@ -303,8 +303,10 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     if (out.rich) run.print('');
     const hidden = rows.length - listed.length;
     if (hidden > 0) run.aside(out, out.dim(`${hidden} older ${hidden === 1 ? 'request is' : 'requests are'} not shown. --json prints them all.`));
-    const one = out.command(run.command(`apps requests ${newest}`));
-    run.aside(out, out.next(attention ? `${one} shows it, and ${out.command(run.command(`apps resend ${newest}`))} sends it again.` : `${one} shows one.`));
+    const one = out.command(unbroken(run.command(`apps requests ${newest}`)));
+    // Review round 5, C5-4: each command on its own line.
+    run.aside(out, out.next(`${one} shows ${attention ? 'it' : 'one'}.`));
+    if (attention && appsById.get(rows.at(-1)!.appId)?.status === 'active') run.aside(out, out.next(`${out.command(unbroken(run.command(`apps resend ${newest}`)))} sends it again.`));
     if (fromFile !== undefined) run.aside(out, out.next(`${out.command(run.command('apps requests --all'))} lists every app's.`));
     if (missing.length > 0) run.aside(out, ['', ...missing].join('\n'));
     return 0;
@@ -518,13 +520,16 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   // Review round 4, C4-n13: the words explain uses for an app that is gone.
   const appCell = app === undefined ? 'a deleted app' : clean(app.key);
   const featureCell = feature === undefined ? clean(request.feature) : `${clean(feature.key)} (${clean(request.feature)})`;
+  // Review round 5, C5-n4: a request Siren closed takes no answer now, and its note, in Siren's own words, says who or what closed it.
+  const closed = request.status === 'dropped';
   const rows: Array<readonly [string, string]> = [
     ['State', out.rich ? paint(`${mark} ${state}`) : state],
     ['Kind', `${clean(request.mode)} · ${clean(kindLabel(request.kind))}`],
     ['App', `${appCell} · ${featureCell}`],
     ...(request.subject ? [['About', clean(subjectWords(request.subject))] as const] : []),
     ['Created', when(request.createdAt, zone, out)],
-    ['Answer', answer],
+    ['Answer', closed && (request.answer === null || request.answer === undefined) ? (request.mode === 'tell' ? 'a tell takes none' : 'none, and it takes none now') : answer],
+    ...(closed && typeof request.lastError === 'string' && request.lastError !== '' ? [['Note', clean(request.lastError)] as const] : []),
     ...(request.answer !== null && request.answer !== undefined ? [['From', `${who}${request.answeredAt ? ` at ${when(request.answeredAt, zone, out)}` : ''}`] as const] : []),
   ];
   run.print(out.report({ headline: out.dim(request.id), rows, mark: false }).replace(/\n$/, ''));
@@ -563,20 +568,34 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
     if (shortened) run.aside(out, out.rich ? out.dim(out.wrap('  ', whole)) : whole);
   }
 
-  // An answered or applied request prints no tip, so it needs no lookup.
-  if (request.status === 'answered' || request.status === 'applied') return 0;
+  // Review round 5, C5-3: the tip names resend only for a request Siren will send again (AppRequestService::resend
+  // on Siren PR 1188), and only while its app and feature are there to take it. Every command sits on its own line.
+  // An answered request is being applied, so it prints no tip, as before.
+  if (request.status === 'answered' || !resendable(request) || app === undefined || feature?.status === 'archived') return 0;
   const short = (await idLabelFor(run, id, start))(id);
-  const resend = `${out.command(run.command(`apps resend ${short}`))} sends it again.`;
+  run.print('');
   // A tell takes no answer, and Siren answers 422 to one (CLI pass 3, should-fix 8), so only an ask offers answer.
-  if (request.status === 'needs_attention' && request.mode === 'ask') {
-    run.print('');
-    run.print(out.next(`${out.command(run.command(`apps answer ${short} --body '{"outcome":"…"}'`))} answers it.`));
-    run.print(out.next(resend));
-  } else {
-    run.print('');
-    run.print(out.next(resend));
+  // Review round 5, C5-4: the body is one Siren takes as it is printed. Only an incentive ask has one that needs no values of its own.
+  if (request.status === 'needs_attention' && request.mode === 'ask' && request.kind === 'incentiveType' && (request.answer === null || request.answer === undefined)) {
+    run.print(out.next(`${out.command(unbroken(run.command(`apps answer ${short} --body '{"outcome":"none"}'`)))} answers it with no reward.`));
   }
+  if (app.status === 'inactive') {
+    run.print(out.next(`${out.command(unbroken(run.command(`apps on ${clean(app.key)}`)))} turns ${clean(app.key)} on.`));
+    run.print(out.next(`${out.command(unbroken(run.command(`apps resend ${short}`)))} then sends it again.`));
+  } else run.print(out.next(`${out.command(unbroken(run.command(`apps resend ${short}`)))} sends it again.`));
   return 0;
+}
+
+/**
+ * The statuses Siren sends again on a resend: `send()` moves pending, sent
+ * and needs_attention, an apply that stopped is picked up from applying,
+ * and an answered request that holds an answer is applied again.
+ */
+const RESENDABLE: readonly string[] = ['pending', 'sent', 'needs_attention', 'applying'];
+
+/** True for a request a resend would send or apply again, by its status and whether it holds an answer. */
+export function resendable(request: Pick<AppRequestDetail, 'status'> & { answer?: unknown }): boolean {
+  return RESENDABLE.includes(request.status) || (request.status === 'answered' && request.answer !== null && request.answer !== undefined);
 }
 
 /**
@@ -665,6 +684,24 @@ export async function appsClose(input: CommandInput): Promise<number> {
   const start = requestIdArgument(input.args[0] ?? '');
   const session = await run.signedIn();
   const id = await requestIdFor(run, start, clean(session.orgName));
+  // Review round 5, C5-n3: a close can't be undone and an ask's sale earns nothing from the app, so it asks first, as
+  // apps off and apps delete do. --yes skips the question, and with no terminal and no --yes nothing is closed.
+  if (input.values.yes !== true) {
+    const short = shortId(id);
+    if (!input.io.interactive) {
+      throw new CliRefusal('Nothing was closed.', { why: `Closing ${short} can't be undone, and there is no terminal to ask in.`, fix: run.command(`apps close ${start} --yes`) });
+    }
+    const request = await run.siren().apps.requests.retrieve(id);
+    const out = styleFor(input.io, 'stdout', input.values);
+    const cost = request.mode === 'ask' ? ' Its sale earns nothing from the app.' : '';
+    run.print(out.warning(`Closing ${out.bold(short)} in ${orgNamed(session)} can't be undone.${cost}`));
+    const typed = (await input.io.prompt(`Close ${short}? [y/N] `)).trim().toLowerCase();
+    if (typed !== 'y' && typed !== 'yes') {
+      const err = styleFor(input.io, 'stderr', input.values);
+      input.io.stderr(err.rich ? `${err.dim('Nothing was closed.')}\n` : 'siren: Nothing was closed.\n');
+      return 1;
+    }
+  }
   let row: AppRequestRecord;
   try {
     row = await run.siren().apps.requests.close(id);
@@ -758,29 +795,35 @@ function scalarText(value: unknown): string {
 }
 
 /**
- * What a resend Siren refused with 409 `app_request_not_resendable` says.
- * An `applied` request has nothing left to send. Any other status means
- * its app is off, so it reads the request and the apps to name the app and
- * the `siren apps on` that turns it on.
+ * What a resend Siren refused with 409 `app_request_not_resendable` says,
+ * from the request's status in the refusal's context, never from Siren's
+ * words (review round 5, C5-3). A closed, delivered or applied request has
+ * nothing left to send. A request Siren would send again reads the request
+ * and the apps: one whose app is gone, off, or whose feature is archived
+ * says so, from their status. Anything else keeps Siren's own message, so a
+ * refusal the tool doesn't know never reads as an app that is off.
  */
 async function notResendableRefusal(run: ReturnType<typeof contextOf>, id: string, error: ConflictError): Promise<CliRefusal> {
   const data = (typeof error.data === 'object' && error.data !== null ? error.data : {}) as { status?: unknown };
-  if (data.status === 'applied') {
-    return new CliRefusal(`${shortId(id)} is applied, so Siren sent nothing.`, {
-      why: 'Its answer already did its work.',
-      fix: run.command(`apps requests ${id}`),
-      fixWords: 'to see what it did',
-    });
-  }
+  const status = typeof data.status === 'string' ? data.status : undefined;
+  const short = shortId(id);
+  const see = { fix: run.command(`apps requests ${id}`), fixWords: 'to see where it stands' };
+  if (status === 'applied') return new CliRefusal(`${short} is applied, so Siren sent nothing.`, { why: 'Its answer already did its work.', fix: run.command(`apps requests ${id}`), fixWords: 'to see what it did' });
+  if (status === 'dropped') return new CliRefusal(`${short} was closed, so it can't be sent again.`, { why: '', ...see });
+  if (status === 'delivered') return new CliRefusal(`${short} reached its app, so Siren sent nothing.`, { why: '', ...see });
+  const said = sentence(clean(error.message.replace(/^Siren: /, '')));
   const siren = run.siren();
   const found = await siren.apps.requests
     .retrieve(id)
     .then(async (request) => ({ request, app: (await siren.apps.list()).find((candidate) => candidate.id === request.appId) }))
     .catch(() => undefined);
-  // Review round 4, C4-6: every hint runs as printed, so a request whose app is gone names no app to turn on.
-  if (found !== undefined && found.app === undefined) {
-    return new CliRefusal("Its app was deleted, so this request can't be sent again.", { why: '', fix: run.command(`apps requests ${id}`), fixWords: 'to see what it holds' });
+  // The status the request holds now, read again, or the one the refusal named.
+  const now = found?.request.status ?? status;
+  if (now !== undefined && !resendable({ status: now, answer: found?.request.answer })) {
+    return now === 'dropped' ? new CliRefusal(`${short} was closed, so it can't be sent again.`, { why: '', ...see }) : new CliRefusal('Siren sent nothing.', { why: said, ...see });
   }
+  // Review round 4, C4-6: every hint runs as printed, so a request whose app is gone names no app to turn on, and no resend.
+  if (found !== undefined && found.app === undefined) return new CliRefusal("Its app was deleted, so this request can't be sent again.", { why: '', ...see });
   const app = found?.app;
   const feature = app?.features.find((item) => item.ref === found?.request.feature);
   if (app !== undefined && app.status === 'active' && feature?.status === 'archived') {
@@ -790,12 +833,21 @@ async function notResendableRefusal(run: ReturnType<typeof contextOf>, id: strin
       fix: run.command(`apps resend ${id}`),
     });
   }
-  if (app === undefined) return new CliRefusal(`Siren sent nothing.`, { why: clean(error.message), fix: run.command(`apps requests ${id}`), fixWords: 'to see where it stands' });
-  return new CliRefusal(`${clean(app.key)} is off, so Siren sent nothing.`, {
-    why: '',
-    fixLead: `Run ${run.command(`apps on ${clean(app.key)}`)}, then`,
-    fix: run.command(`apps resend ${id}`),
-  });
+  // Only an app whose status says it is off is called off.
+  if (app !== undefined && app.status === 'inactive' && now !== undefined && RESENDABLE.includes(now)) {
+    return new CliRefusal(`${clean(app.key)} is off, so Siren sent nothing.`, {
+      why: '',
+      fixLead: `Run ${run.command(`apps on ${clean(app.key)}`)}, then`,
+      fix: run.command(`apps resend ${id}`),
+    });
+  }
+  return new CliRefusal('Siren sent nothing.', { why: said, ...see });
+}
+
+/** Text that ends in a full stop, so the tool's next words never run on from Siren's (review round 5, C5-n6). */
+function sentence(text: string): string {
+  const trimmed = text.trim();
+  return trimmed === '' || /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
 /** Every code this SDK knows, so a refusal with any other one prints the code beside Siren's message. */
