@@ -201,12 +201,12 @@ describe("a 409 whose code the SDK doesn't know shows Siren's message, code and 
     expect(await h.run(['apps', 'delete', KEY, '--yes', '--base-url', UAT, '--live'])).toBe(1);
     const said = flat(h.err());
     expect(said).toContain('Open app requests wait on this app.');
-    expect(said).toContain("Siren's code: app_requests_waiting. Siren sent count: 2; requestIds: apr_be00c4ed, apr_e86dfe82; sales: 7802, 7804.");
+    expect(said).toContain("Siren's code: app_requests_waiting. Siren sent count: 2, requestIds: apr_be00c4ed and apr_e86dfe82, sales: 7802 and 7804.");
   });
 
   it('apps answer', async () => {
     const h = live(siren(r10.app43, [r10.ask15872cf0], { '/programs/77': r10.program77Restored }, (request, path) => (request.method === 'POST' && path.endsWith('/answer') ? reply(409, WAITING) : undefined)));
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
-    expect(flat(h.err())).toContain("Siren's code: app_requests_waiting. Siren sent count: 2; requestIds: apr_be00c4ed, apr_e86dfe82; sales: 7802, 7804.");
+    expect(flat(h.err())).toContain("Siren's code: app_requests_waiting. Siren sent count: 2, requestIds: apr_be00c4ed and apr_e86dfe82, sales: 7802 and 7804.");
   });
 });
