@@ -275,16 +275,40 @@ export type AppErrorCode = (typeof AppErrorCode)[keyof typeof AppErrorCode];
  * `app_request_program_trashed` and `app_request_program_inactive` (Siren
  * PR 1188, f639f0922a). An `*_answer` value means a person answers once the
  * program can pay, `*_await_app` that Siren then waits for the app's
- * answer, and `*_resend` that the person sends the request again.
+ * answer, and `*_resend` that the person sends the request again. A
+ * resend that would ask an app that is off gets `*_app_on_resend`, which
+ * turns the app on before the send (PR 1188, b01ac33a3c).
  */
 export const AppRequestNext = {
   RestoreTurnOnAnswer: 'restore_turn_on_answer',
   RestoreTurnOnAwaitApp: 'restore_turn_on_await_app',
   RestoreTurnOnResend: 'restore_turn_on_resend',
+  RestoreTurnOnAppOnResend: 'restore_turn_on_app_on_resend',
   TurnOnAnswer: 'turn_on_answer',
   TurnOnAwaitApp: 'turn_on_await_app',
   TurnOnResend: 'turn_on_resend',
+  TurnOnAppOnResend: 'turn_on_app_on_resend',
 } as const;
+
+/**
+ * How a person clears an open request a strand refusal lists, from
+ * `requests[].next` on 409 `app_requests_waiting` and `app_in_use` (Siren
+ * PR 1188, b01ac33a3c): one of {@link AppRequestNext} for an ask whose
+ * sale's program is off or in the trash, or one of these. `answer` is an
+ * ask a person answers, `await_app` one the app still owes, `await_apply`
+ * one whose answer Siren is applying, `resend` a tell, or an ask that
+ * holds an answer, and `app_on_resend` a tell whose app is off.
+ */
+export const AppRequestClearing = {
+  Answer: 'answer',
+  AwaitApp: 'await_app',
+  AwaitApply: 'await_apply',
+  Resend: 'resend',
+  AppOnResend: 'app_on_resend',
+} as const;
+
+/** Union of the {@link AppRequestClearing} strings. */
+export type AppRequestClearing = (typeof AppRequestClearing)[keyof typeof AppRequestClearing];
 
 /** Union of the {@link AppRequestNext} strings. */
 export type AppRequestNext = (typeof AppRequestNext)[keyof typeof AppRequestNext];
