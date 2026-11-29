@@ -209,6 +209,9 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
   const who = app ?? 'An app';
   switch (code) {
     case 'app_deciding':
+      // Review round 6, C6-n2: Siren applied the answer after the chain was read, so the request is newer than the chain.
+      // The fix walk saw this right after a hand answer while the app was off, so it comes before the app's state.
+      if (wait?.applied === true) return `${who} decides this sale's reward. Its request was answered, and Siren applied the answer a moment ago, so the reward shows when you run this again.`;
       // Review round 5, C5-2: an ask that needs a person is never sent again by itself, so explain never says Siren waits for its answer.
       if (wait?.attention !== undefined) {
         const off = wait.held === 'off';
@@ -224,7 +227,6 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
         const why = wait.failed.error === null ? '' : `: ${clean(wait.failed.error).replace(/([^.!?])$/, '$1.')}`;
         return `${who} decides this sale's reward. Siren couldn't reach the app${why === '' ? '.' : why}${wait.failed.nextTry === null ? '' : ` It tries again at ${wait.failed.nextTry}.`}`;
       }
-      if (wait?.applied === true) return `${who} decides this sale's reward. It answered, and Siren applied its answer a moment ago, so the reward shows when you run this again.`;
       if (wait?.behind !== undefined) return `${who} decides this sale's reward. Siren asks it once sale ${wait.behind} is settled.`;
       if (wait?.answered === true) return `${who} decides this sale's reward. It answered, and Siren is applying its answer.`;
       if (wait !== undefined && !wait.asked) return `${who} decides this sale's reward. Siren hasn't asked it about this sale yet.`;

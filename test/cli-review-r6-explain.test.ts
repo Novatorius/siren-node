@@ -137,7 +137,15 @@ describe('review round 6, the explain nits', () => {
   it('C6-n2: an ask applied since the chain was read says so, never that Siren waits', async () => {
     const applied = { ...r6.list7658, status: 'applied', answeredBy: 'app:31', lastError: null };
     const h = await explainLive(7658, decidingReplies({}, applied));
-    expect(flat(h.out())).toContain('It answered, and Siren applied its answer a moment ago');
+    expect(flat(h.out())).toContain('Its request was answered, and Siren applied the answer a moment ago');
+  });
+
+  it('C6-n2: the same while the app is off, as the fix walk saw it after a hand answer, never "Siren holds its request"', async () => {
+    const applied = { ...r6.list7658, status: 'applied', answeredBy: 'user:1', lastError: null };
+    const off = { ...r6.app31, status: 'inactive' };
+    const h = await explainLive(7658, [reply(200, r6.chain7658Deciding), reply(200, REGISTRY), reply(200, r6.program48), reply(200, NO_NOTES), reply(200, { requests: [applied] }), reply(200, [off]), reply(200, { data: [{ programId: 48, paused: { reason: 'off' } }] }), reply(200, {})]);
+    expect(flat(h.out())).toContain('Siren applied the answer a moment ago');
+    expect(h.out()).not.toContain('holds its request');
     expect(h.out()).not.toContain('waits for its answer');
   });
 
