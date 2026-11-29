@@ -78,8 +78,11 @@ describe("review round 11: the record commands show Siren's strand guard", () =>
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live'])).toBe(1);
     const err = h.err();
     expect(err).toContain(`Tell 788ff2c9 to app:94 hasn't reached the app. Send it again, or close it:\n  siren apps resend 788ff2c9 --live\n  siren apps close 788ff2c9 --yes --live\n`);
-    // A trashed program's ask takes no answer, so the close alone clears it.
-    expect(err).toContain(`Ask 15872cf0 about sale 7794 waits on program 77, which is in the trash, so Siren takes no answer for it. Close it, which sets the sale aside:\n  siren apps close 15872cf0 --yes --live\n`);
+    // A trashed program's ask takes no answer. Review round 12, R12-2: the restore, the turn-on and the answer come
+    // first, and the close, which gives up the sale, is the other way.
+    expect(err).toContain(
+      `Ask 15872cf0 about sale 7794 waits on program 77, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it:\n  siren programs bulk restore 77 --yes --live\n  siren programs update 77 -d status=active --live\n  siren apps answer 15872cf0 --body '{"outcome":"none"}' --live\nOr close it, which can't be undone and sets the sale aside:\n  siren apps close 15872cf0 --yes --live\n`,
+    );
     expect(err).toContain('Then run siren programs delete 77 --yes --live again.');
     expect(err).not.toContain('blockers');
     // --json prints Siren's context as it came, the requests included, and no clearing line.

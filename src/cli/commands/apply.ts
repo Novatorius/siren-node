@@ -761,7 +761,7 @@ async function heldBackBy(run: CommandContext, app: App | undefined, dropped: re
   const rows = await openRequestsOf(run, app.id);
   if (rows === undefined) return dropped.map(() => undefined);
   const mine = dropped.map((item) => rows.filter((row) => row.feature === item.ref));
-  const read = await withStandings(run, mine.flat().map(openRequestOf), mine.flat());
+  const read = await withStandings(run, mine.flat().map(openRequestOf), mine.flat(), [app]);
   const byId = new Map(read.map((one) => [one.id, one]));
   return mine.map((own) => {
     if (own.length === 0) return undefined;
@@ -1893,7 +1893,7 @@ function openAskSteps(run: CommandContext, key: string, asks: readonly AppReques
  * off instead, and one already off is told to change the records. When the
  * app read fails, both ways are named.
  */
-async function inUseRefusal(run: CommandContext, key: string, error: ConflictError): Promise<CliRefusal> {
+export async function inUseRefusal(run: CommandContext, key: string, error: SirenError, again?: string): Promise<CliRefusal> {
   const data = (typeof error.data === 'object' && error.data !== null ? error.data : {}) as { uses?: unknown; openRequests?: unknown };
   const counted = typeof data.uses === 'object' && data.uses !== null && !Array.isArray(data.uses) ? Object.entries(data.uses as Record<string, unknown>) : [];
   const app = await run
@@ -1914,12 +1914,14 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
   // app_requests_waiting does.
   const ending =
     listed !== undefined
-      ? { steps: clearingLines(await readWaiting(run, listed), listed.count, (words) => run.command(words)), closing: listed.requests.slice(0, 5).map((one) => shortId(one.id)), rest: Math.max(0, listed.count - 5) }
+      ? { steps: clearingLines(await readWaiting(run, listed, app === undefined ? undefined : [app]), listed.count, (words) => run.command(words)), closing: listed.requests.slice(0, 5).map((one) => shortId(one.id)), rest: Math.max(0, listed.count - 5) }
       : asks === undefined || asks.length === 0
         ? { steps: [], closing: [], rest: 0 }
         : openAskSteps(run, key, asks);
   // Review round 8, C8-n1: with more asks than close lines, the delete waits for the rest too, so its lead says so.
-  const thenRun = ending.rest > 0 ? 'Once every open ask is closed, run' : 'Then run';
+  // Review round 12, R12-n4: the requests Siren lists clear by an answer or a send as well as a close. An older
+  // Siren's asks get close lines only.
+  const thenRun = ending.rest === 0 ? 'Then run' : listed === undefined ? 'Once every open ask is closed, run' : 'Once every open request is cleared, run';
   const why: string[] = [];
   if (uses.length > 0) why.push(`Records still select its features: ${uses.map(([ref, count]) => `${ref} (${String(count)})`).join(', ')}.`);
   if (open > 0) {
@@ -1932,7 +1934,8 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
   }
   if (why.length === 0) why.push(error.message);
   const headline = `${key} is still in use, so Siren kept it.`;
-  const deleteAgain = run.command(`apps delete ${key} --yes`);
+  // Review round 12, R12-3: the raw `delete /apps/<key>` gives the same refusal, with its own command to run again.
+  const deleteAgain = again ?? run.command(`apps delete ${key} --yes`);
   if (uses.length === 0) {
     if (ending.steps.length > 0) return new CliRefusal(headline, { why: why.join(' '), steps: ending.steps, fixLead: thenRun, fix: deleteAgain });
     return new CliRefusal(headline, { why: why.join(' '), fixLead: 'Answer its open asks, or wait for them to end, then run', fix: deleteAgain });
@@ -1968,7 +1971,10 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
     // with turning it off as the other way. The delete's lead names the asks the close lines end.
     // Review round 8, C8-n1: with more open asks than close lines, the lead waits for every one, so the delete it prints runs.
     // Review round 11: the requests come first, since Siren refuses to move a program off the app while one of its asks waits.
-    const closed = ending.rest > 0 ? ' and every open ask is closed' : ending.closing.length === 0 ? '' : ` and ${ending.closing.length === 1 ? `${ending.closing[0]!} is` : `${listedWords(ending.closing)} are`} closed`;
+    // Review round 12, R12-n4: the requests Siren lists clear by an answer or a send as well as a close. An older
+    // Siren's asks get close lines only, so they are closed.
+    const done = listed === undefined ? 'closed' : 'cleared';
+    const closed = ending.rest > 0 ? (listed === undefined ? ' and every open ask is closed' : ' and every open request is cleared') : ending.closing.length === 0 ? '' : ` and ${ending.closing.length === 1 ? `${ending.closing[0]!} is` : `${listedWords(ending.closing)} are`} ${done}`;
     return new CliRefusal(headline, {
       why: why.join(' '),
       steps: listed === undefined ? [...steps, ...ending.steps] : [...ending.steps, ...steps],

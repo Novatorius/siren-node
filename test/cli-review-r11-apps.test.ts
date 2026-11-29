@@ -82,6 +82,9 @@ const flat = (text: string) => text.replace(/\n {2,}/g, ' ');
  */
 const TURN_ON = `siren programs update 77 -d status=active${LIVE} turns it on.`;
 const RESTORE = `siren programs bulk restore 77 --yes${LIVE} restores program 77.\nsiren programs update 77 -d status=active${LIVE} then turns it on, since a restored program comes back off.`;
+/** The same steps as the strand guard's lines print them, one command to a line under the request's sentence (review round 12). */
+const GUARD_TURN_ON = `  siren programs update 77 -d status=active${LIVE}`;
+const GUARD_RESTORE = `  siren programs bulk restore 77 --yes${LIVE}\n  siren programs update 77 -d status=active${LIVE}`;
 
 /** A strand guard refusal as PR 1188's 76a3212fa0 sends it. */
 function waiting(message: string, reason: string, requests: Array<{ id: string; mode: string; feature: string; saleId: number | null }>, code = 'app_requests_waiting', more: Record<string, unknown> = {}) {
@@ -104,12 +107,14 @@ describe('review round 11: Siren refuses a change while app requests wait, and t
     expect(err).toContain(`Ask 15872cf0 about sale 7794 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${org}\n  siren apps close 15872cf0 --yes${org}\n`);
   });
 
-  it("apps delete reads app_in_use's requests, and an off program's ask gets the close alone", async () => {
+  // Review round 12, R12-2: an off program's ask gets the turn-on and the answer first, and the close as the other way.
+  it("apps delete reads app_in_use's requests, and an off program's ask gets the turn-on and the answer, then the close", async () => {
     const refused = waiting('The app is in use.', 'app_in_use', [ASK_ROW], 'app_in_use', { uses: 1, openRequests: 1, waitingSales: 1 });
     const h = live(siren(r10.app43, [r10.ask15872cf0], INACTIVE, (request, path) => (request.method === 'DELETE' && path === `/apps/${KEY}` ? reply(409, refused) : undefined)));
     expect(await h.run(['apps', 'delete', KEY, '--yes', '--base-url', UAT, '--live'])).toBe(1);
-    expect(h.err()).toContain(`Ask 15872cf0 about sale 7794 waits on program 77, which is off, so Siren takes no answer for it. Close it, which sets the sale aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`);
-    expect(h.err()).not.toContain('apps answer');
+    expect(h.err()).toContain(
+      `Ask 15872cf0 about sale 7794 waits on program 77, which is off, so Siren takes no answer for it yet. Turn the program on, then answer it:\n${GUARD_TURN_ON}\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\nOr close it, which can't be undone and sets the sale aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`,
+    );
   });
 
   // The fix walk on PR 1188's db8c05ef47: an app's delete counts its requests in openRequests. pkt/cli-lean, which
@@ -130,7 +135,8 @@ describe('review round 11: Siren refuses a change while app requests wait, and t
     const h = live(siren({ ...r10.app43, status: 'active' }, [r10.ask15872cf0], ACTIVE, (request, path) => (request.method === 'POST' && path === `/apps/${KEY}/status` ? reply(409, refused) : undefined)));
     expect(await h.run(['apps', 'off', KEY, '--yes', '--base-url', UAT, '--live'])).toBe(1);
     const err = h.err();
-    expect(err).toContain(`Then run siren apps off ${KEY} --yes${LIVE} again.`);
+    // Review round 12, R12-n2: four more wait past the five lines, so the run again waits for them too.
+    expect(err).toContain(`Once the other 4 are cleared too, run siren apps off ${KEY} --yes${LIVE} again.`);
     expect(err).toContain(`  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\n`);
     expect(err.match(/^ {2}siren apps close /gm)).toHaveLength(5);
     expect(err).toContain(`4 more requests wait, which siren apps requests --all --base-url ${UAT} lists.`);
