@@ -69,7 +69,9 @@ describe('review round 4, C4-1: explain on a program that pays no conversion typ
     const h = await explainLive(7620, replies(PROGRAM_37_AS_MADE));
     expect(h.paths()).toEqual(['GET /notes/chain', 'GET /registries/currencies', 'GET /programs/37', 'GET /notes', 'GET /apps/requests', 'GET /apps']);
     const out = flat(h.out());
-    expect(out).toContain(`This sale earned no reward. CLI review r4 (program 37) pays no conversion type, so Siren didn't ask CLI review r4. siren programs update 37 -d 'incentiveTypeArgs[activeConversionTypes]=["sale"]' --base-url ${UAT} --live sets it.`);
+    expect(out).toContain("This sale earned no reward. CLI review r4 (program 37) pays no conversion type, so Siren didn't ask CLI review r4.");
+    // Review round 5, C5-4: the command prints whole on its own line, under the sentence that says what it does.
+    expect(h.out()).toContain(`  Make program 37 pay sales:\n  siren programs update 37 -d 'incentiveTypeArgs[activeConversionTypes]=["sale"]' --base-url ${UAT} --live\n`);
     expect(out).toContain('CLI review r4 (program 37), active, but its program pays no conversion type');
     expect(out).toContain('CLI review r4 (program 37) pays what CLI review r4 decides, through feature pays (app:61).');
     expect(out).not.toContain('no engagement won it');
@@ -81,7 +83,8 @@ describe('review round 4, C4-1: explain on a program that pays no conversion typ
 
   it('says a program that pays other conversion types pays no sales, and keeps them in the line that sets it', async () => {
     const h = await explainLive(7620, replies({ ...PROGRAM_37_AS_MADE, incentiveTypeArgs: { activeConversionTypes: '["renewal"]' } }));
-    expect(flat(h.out())).toContain(`CLI review r4 (program 37) pays no sales, so Siren didn't ask CLI review r4. siren programs update 37 -d 'incentiveTypeArgs[activeConversionTypes]=["renewal","sale"]' --base-url ${UAT} --live sets it.`);
+    expect(flat(h.out())).toContain("CLI review r4 (program 37) pays no sales, so Siren didn't ask CLI review r4.");
+    expect(h.out()).toContain(`\n  siren programs update 37 -d 'incentiveTypeArgs[activeConversionTypes]=["renewal","sale"]' --base-url ${UAT} --live\n`);
   });
 
   it('says nothing of conversion types once the program pays sales, as program 37 does now', async () => {
@@ -101,25 +104,27 @@ describe('review round 4, C4-1: explain on a program that pays no conversion typ
 });
 
 describe("review round 4, C4-2: explain knows every one of Siren's codes", () => {
-  it('7625: says a person closed the ask, in the words of app_closed, and names who', async () => {
+  it('7625: says a person closed the ask, in the words of app_closed', async () => {
     const h = await explainLive(7625, [reply(200, real.chain7625), reply(200, REGISTRY), reply(200, real.program37), reply(200, NO_NOTES), reply(200, real.requests), reply(200, [])]);
     const out = flat(h.out());
     expect(real.chain7625.chains[0].paths[0].notCredited).toBe('app_closed');
-    expect(out).toContain("This sale earned no reward. admin@siren-uat.local closed the app's request without a reward.");
-    expect(out).toContain('closed by admin@siren-uat.local, with no reward');
+    // Review round 5, C5-1 and C5-n2: the code says a person closed it, and the tool reads no name out of Siren's note.
+    expect(out).toContain("This sale earned no reward. A person closed the app's request without a reward.");
+    expect(out).toContain('closed by a person, with no reward');
     expect(out).not.toContain("didn't answer in time");
     expect(out).not.toContain('no engagement won it');
     expect(out).not.toContain(', lost');
   });
 
-  it("names the app when it still exists, and a set-aside ask a person closed reads apart from a timeout", async () => {
+  it('names the app when it still exists, and reads a set-aside ask from its code alone', async () => {
     const closed = await explainLive(7625, [reply(200, real.chain7625), reply(200, REGISTRY), reply(200, PROGRAM_37_AS_MADE), reply(200, NO_NOTES), reply(200, { requests: [{ ...request('apr_96536d22'), appId: 25 }] }), reply(200, [R4_APP()])]);
-    expect(flat(closed.out())).toContain("This sale earned no reward. admin@siren-uat.local closed CLI review r4's request without a reward.");
+    expect(flat(closed.out())).toContain("This sale earned no reward. A person closed CLI review r4's request without a reward.");
     const aside = await explainLive(7625, [reply(200, withCode(real.chain7625, 'app_set_aside')), reply(200, REGISTRY), reply(200, PROGRAM_37_AS_MADE), reply(200, NO_NOTES), reply(200, { requests: [{ ...request('apr_96536d22'), appId: 25 }] }), reply(200, [R4_APP()])]);
-    expect(flat(aside.out())).toContain("This sale earned no reward. admin@siren-uat.local closed CLI review r4's request, so Siren set the sale aside.");
-    expect(flat(aside.out())).toContain('set aside, since admin@siren-uat.local closed the request');
+    // Review round 5, C5-1: app_set_aside says Siren stopped waiting. PR 1188's head gives a person's close app_closed.
+    expect(flat(aside.out())).toContain('This sale earned no reward. Siren stopped waiting for CLI review r4, so it set the sale aside.');
+    expect(flat(aside.out())).toContain('set aside, as Siren stopped waiting for CLI review r4');
     const timedOut = await explainLive(7625, [reply(200, withCode(real.chain7625, 'app_set_aside')), reply(200, REGISTRY), reply(200, PROGRAM_37_AS_MADE), reply(200, NO_NOTES), reply(200, { requests: [{ ...request('apr_96536d22'), appId: 25, lastError: 'Set aside: the app did not answer within 24 hours.' }] }), reply(200, [R4_APP()])]);
-    expect(flat(timedOut.out())).toContain("set aside, since CLI review r4 didn't answer in time");
+    expect(flat(timedOut.out())).toContain('set aside, as Siren stopped waiting for CLI review r4');
   });
 
   it("gives each code Siren's chain has its own words, and never the old lost sentence", async () => {
@@ -180,8 +185,12 @@ describe('review round 4, C4-3: explain says the app is off, or the sale waits b
     const h = await explainLive(7610, [reply(200, r3.chain7610), reply(200, REGISTRY), reply(200, program29), reply(200, NO_NOTES), reply(200, r3.requests), reply(200, offApps()), reply(200, paused('off'))]);
     expect(h.paths().at(-1)).toBe('GET /apps/award-waits');
     const out = flat(h.out());
-    expect(out).toContain(`Apps review r4 decides this sale's reward, but it is off. Siren holds its request, and the sale's wait is paused while it's off. siren apps on apps-review-r4 --base-url ${UAT} --live turns it on.`);
-    expect(out).toContain('held while Apps review r4 is off');
+    expect(out).toContain("Apps review r4 decides this sale's reward, but it is off. Siren holds its request, and the sale's wait is paused while it's off.");
+    // Review round 5, C5-4: the command prints whole on its own line.
+    expect(h.out()).toContain(`  Turn it on:\n  siren apps on apps-review-r4 --base-url ${UAT} --live\n`);
+    // Review round 5, C5-6: the step doesn't say again what the summary says.
+    expect(out).toContain('not credited yet');
+    expect(out).not.toContain('held while');
     expect(out).not.toContain('waits for its answer');
     neverBoth(h.out());
   });
@@ -189,8 +198,9 @@ describe('review round 4, C4-3: explain says the app is off, or the sale waits b
   it("names the resend once Siren moves the held request to a person, and reads the app's status on a Siren without the award-waits route", async () => {
     const held = { requests: r3.requests.requests.map((one: { id: string }) => (one.id.startsWith('apr_707ed9e0') ? { ...one, status: 'needs_attention', lastError: TURNED_OFF } : one)) };
     const h = await explainLive(7610, [reply(200, r3.chain7610), reply(200, REGISTRY), reply(200, program29), reply(200, NO_NOTES), reply(200, held), reply(200, offApps()), reply(404, { error: { message: 'No route was found matching the URL and request method.' } })]);
-    expect(flat(h.out())).toContain(`siren apps on apps-review-r4 --base-url ${UAT} --live turns it on, then siren apps resend 707ed9e0 --base-url ${UAT} --live sends the request again.`);
-    expect(flat(h.out())).toContain('but it is off. Siren holds its request');
+    expect(h.out()).toContain(`  Turn it on, then send the request:\n  siren apps on apps-review-r4 --base-url ${UAT} --live\n  siren apps resend 707ed9e0 --base-url ${UAT} --live\n`);
+    // Review round 5, C5-2: the ask needs a person, so Siren won't send it again by itself.
+    expect(flat(h.out())).toContain('but it is off. Siren holds its request for you');
   });
 
   it('says a feature archived holds the request', async () => {
@@ -205,7 +215,7 @@ describe('review round 4, C4-3: explain says the app is off, or the sale waits b
     const h = await explainLive(7623, [reply(200, behindChain), reply(200, REGISTRY), reply(200, PROGRAM_37_AS_MADE), reply(200, NO_NOTES), reply(200, open7622), reply(200, [R4_APP()]), reply(200, { data: [{ id: 9, status: 'waiting', transactionId: 7623, programId: 37, behind: 7622, paused: null }] })]);
     const out = flat(h.out());
     expect(out).toContain("CLI review r4 decides this sale's reward. Siren asks it once sale 7622 is settled.");
-    expect(out).toContain('waiting behind sale 7622');
+    expect(out.match(/sale 7622 is settled|behind sale 7622/g)).toHaveLength(1);
     expect(out).toContain('182d1e9d cli-review-r4 · pays (app:61) · ask · waiting · about sale 7622');
     expect(out).not.toContain('Siren asked it');
     expect(out).not.toContain('sent no app');
@@ -215,7 +225,7 @@ describe('review round 4, C4-3: explain says the app is off, or the sale waits b
     const h = await explainLive(7623, [reply(200, behindChain), reply(200, REGISTRY), reply(200, PROGRAM_37_AS_MADE), reply(200, NO_NOTES), reply(200, open7622), reply(200, [R4_APP('inactive')]), reply(200, { data: [{ id: 26, status: 'waiting', transactionId: 7623, programId: 37, behind: 7622, paused: { reason: 'off', appName: 'CLI review r4', featureName: 'CLI review r4 pays' } }] })]);
     const out = flat(h.out());
     expect(out).toContain("CLI review r4 decides this sale's reward, but it is off. Siren asks it once sale 7622 is settled, and the sale's wait is paused while it's off.");
-    expect(out).toContain('held while CLI review r4 is off, behind sale 7622');
+    expect(out).toContain('not credited yet');
     expect(out).not.toContain("hasn't asked it");
     neverBoth(h.out());
   });
@@ -272,12 +282,16 @@ describe('review round 4, C4-7 and the nits: shorter explain output', () => {
     const h = await explainLive(7610, [reply(200, r3.chain7610), reply(200, REGISTRY), reply(200, { id: 29, name: 'Apps review r4 program', units: 'USD', incentiveType: { id: 'app:38', name: 'Your apps' }, incentiveTypeArgs: [] }), reply(200, NO_NOTES), reply(200, r3.requests), reply(200, r3.apps), reply(200, { data: [] })]);
     expect(h.out().match(/wait/g)).toHaveLength(2);
     expect(flat(h.out())).toContain('Siren asked it and waits for its answer.');
-    expect(flat(h.out())).toContain('its reward is up to Apps review r4');
+    // Review round 5, C5-6: the step no longer says again that the app decides.
+    expect(flat(h.out())).toContain('not credited yet');
+    expect(h.out().match(/decides/g)).toHaveLength(1);
   });
 
   it('7621, the test sale: drops the Apps part, which the summary already says', async () => {
     const h = await explainLive(7621, [reply(200, real.chain7621), reply(200, REGISTRY), reply(200, real.notes7621), reply(200, { requests: [] }), reply(200, [])]);
-    expect(h.out()).toContain('a test sale asks no app');
+    expect(h.out()).toContain('This test sale earned no reward, since Siren asks no app about a test sale.');
+    // Review round 5, C5-1: the chain's reason names Siren's note by id, so the note isn't printed again.
+    expect(h.out()).not.toContain('a test sale asks no app');
     expect(h.out()).not.toContain('Apps\n');
     expect(h.out()).not.toContain('sent no app');
   });

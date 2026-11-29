@@ -3,7 +3,7 @@ import { parseJsonBody } from '../../http';
 import { contextOf } from '../context';
 import type { CommandInput } from '../context';
 import { recordLink } from '../links';
-import { currenciesFor, moneyText, resolveCurrencyDefinition } from '../money';
+import { currenciesFor, moneyText, resolveCurrencyDefinition, toShownAmount } from '../money';
 import type { CurrencyDefinitions } from '../money';
 import { orgScope } from '../org';
 import { day } from '../record-view';
@@ -57,22 +57,61 @@ const EMPTY_SALE: Readonly<Record<string, string>> = {
   unknown_tracking_id: "it names an opportunity Siren doesn't have",
   engagements_unreadable: "this sign-in can't read the engagements behind its conversions",
   unknown: "the chain was cut short, so Siren can't say",
-  test_sale_asks_no_app: "it is a test sale, and a test sale asks no app, so the app that decides its program's rewards decided nothing for it. A real sale asks the app",
+  test_sale_asks_no_app: 'it is a test sale, and Siren asks no app about a test sale',
 };
 
-/** Siren's words for a test sale an app's program would have paid (SaleIngestion::REASON_TEST_SALE_ASKS_NO_APP and its note). */
-const TEST_SALE_ASKS_NO_APP = /a test sale asks no app/i;
+/**
+ * The key of Siren's note on a test sale that a program an app pays would
+ * have paid (CreateNoteForSaleEarnedNothing::TEST_SALE_ASKS_NO_APP). The
+ * chain gives it as a path's `reason.key`, and GET /notes as a note's
+ * `content`. Review round 5, C5-1: the tool reads this key and the sale's
+ * `isTest`, never the note's words, which Siren rewords.
+ */
+export const TEST_SALE_NOTE_KEY = 'sale_earned_nothing_test_sale_asks_no_app';
+
+/** The key of Siren's note for a distributor that left a sale out for its currency (RegisterInboundNoteBlueprints::FOREIGN_CURRENCY_LINES_LEFT_OUT_OF_POOL). */
+export const CURRENCY_SKIP_NOTE_KEY = 'foreign_currency_lines_left_out_of_pool';
+
+/** A note's blueprint key, from its `content`, which may carry the note's data after a `?`. */
+export const noteKey = (content: unknown): string | undefined => (typeof content === 'string' && content !== '' ? content.split('?')[0] : undefined);
+
+/** A note on the sale as explain prints it: Siren's words, and the key and data the tool reads. */
+export interface SaleNote {
+  id: number;
+  /** Every note a folded line stands for. */
+  ids?: number[];
+  text: string;
+  /** Siren's blueprint key for the note, such as `foreign_currency_lines_left_out_of_pool`. */
+  key?: string;
+  /** The records Siren filled the note from, such as `distributorName`. */
+  data?: Record<string, unknown>;
+}
 
 /**
  * The summary for a test sale that a program an app pays would have paid,
- * when Siren's note on the sale says so, or undefined (Apps screen review,
- * round 2, A2-9 and item 6). Siren asks no app about a test sale, so the
- * program awards nothing, and the summary says why instead of that no
- * engagement won it.
+ * or undefined (Apps screen review, round 2, A2-9 and item 6). Siren asks no
+ * app about a test sale, so the program awards nothing, and the summary says
+ * why instead of that no engagement won it. It reads the sale's `isTest` and
+ * the key of Siren's note, from the chain or the sale's notes (review round
+ * 5, C5-1).
  */
-export function testSaleSummary(explained: Pick<Explanation, 'earned'>, noted: ReadonlyArray<{ text: string }>): string | undefined {
-  if (explained.earned.length > 0 || !noted.some((note) => TEST_SALE_ASKS_NO_APP.test(note.text))) return undefined;
-  return `This sale earned no reward. ${EMPTY_SALE.test_sale_asks_no_app!.replace(/^it is/, 'It is')}.`;
+export function testSaleSummary(explained: Pick<Explanation, 'earned' | 'testSale' | 'testAsksNoApp'>, noted: ReadonlyArray<{ key?: string }>): string | undefined {
+  if (explained.earned.length > 0 || !explained.testSale) return undefined;
+  if (!explained.testAsksNoApp && !noted.some((note) => note.key === TEST_SALE_NOTE_KEY)) return undefined;
+  return 'This test sale earned no reward, since Siren asks no app about a test sale.';
+}
+
+/**
+ * The command that sends a real sale on the test sale's visit, which asks
+ * the app (review round 5, C5-5). Siren's sale route takes a source, the
+ * order's id, the total in whole units and the opportunity to credit, as
+ * its TriggerCatalog shows (`trackingId` is the opportunity id).
+ */
+export function realSaleCommand(sale: { id: number; amount: number | null; currency: string | null }, opportunityId: number, definitions: CurrencyDefinitions): string {
+  const definition = resolveCurrencyDefinition(sale.currency, definitions);
+  const total = sale.amount === null ? 10 : toShownAmount(sale.amount, definition);
+  const currency = sale.currency ?? definition?.code;
+  return `post /event/sale -d source=siren-cli -d externalId=real-sale-${sale.id} -d total=${total} -d trackingId=${opportunityId}${currency === undefined || currency === '' ? '' : ` -d currency=${clean(currency)}`}`;
 }
 
 /**
@@ -90,14 +129,14 @@ export interface AppWait {
   behind?: number;
   /** True when Siren sent an ask about this sale itself. */
   asked: boolean;
-}
-
-/** How an ask about the sale ended, from the request's note (review round 4, C4-2). */
-export interface AppEnd {
-  /** The person who closed the request, from Siren's "Closed by" note. */
-  closer?: string;
-  /** True when the note says the app didn't answer in time. */
-  timedOut?: boolean;
+  /**
+   * The sale's own ask needs a person, from its status `needs_attention`,
+   * with how many times Siren sent it (review round 5, C5-2). Siren sends
+   * such an ask again only when a person resends it, whatever the chain says.
+   */
+  attention?: { sends: number };
+  /** The app answered, and Siren is applying its answer. */
+  answered?: boolean;
 }
 
 /** A program that pays no conversion type the sale is, so Siren never asks its app (review round 4, C4-1). */
@@ -114,7 +153,6 @@ export interface PaysNothing {
 export interface ExplainAbout {
   appFor: AppFor;
   waitFor?: (programId: number | null) => AppWait | undefined;
-  endOf?: (programId: number | null) => AppEnd | undefined;
   paysNothing?: (programId: number | null) => PaysNothing | undefined;
 }
 
@@ -148,45 +186,59 @@ export const KNOWN_EMPTY_SALE = (): readonly string[] => Object.keys(EMPTY_SALE)
 const unknownCode = (code: string): string => `not credited, for a reason Siren calls ${clean(code)}`;
 
 /**
- * The summary for a sale an app decides, review rounds 3 and 4. The words
+ * The summary for a sale an app decides, review rounds 3 to 5. The words
  * follow the Apps screen's chart: the app is asked and Siren waits, it is
- * off or its feature archived so the request is held, the sale waits behind
- * another, the app gave nothing, a person closed its request, or Siren
- * stopped waiting and set the sale aside.
+ * off or its feature archived so the request is held, the request needs a
+ * person, the sale waits behind another, the app gave nothing, a person
+ * closed its request, or Siren stopped waiting and set the sale aside. Each
+ * reads Siren's codes and statuses, never the words of a request's note
+ * (review round 5, C5-1).
  */
-export function appDecidedSummary(code: AppDecided, app: string | undefined, wait?: AppWait, end?: AppEnd): string {
+export function appDecidedSummary(code: AppDecided, app: string | undefined, wait?: AppWait): string {
   const who = app ?? 'An app';
   switch (code) {
     case 'app_deciding':
+      // Review round 5, C5-2: an ask that needs a person is never sent again by itself, so explain never says Siren waits for its answer.
+      if (wait?.attention !== undefined) {
+        const off = wait.held === 'off';
+        const held = wait.attention.sends === 0 ? "Siren holds its request for you, so it hasn't asked it." : "Siren holds its request for you, so it won't ask it again until you send it.";
+        return `${who} decides this sale's reward${off ? ', but it is off' : ''}. ${held}${off ? " The sale's wait is paused while it's off." : ''}`;
+      }
       // The live walk of round 4's fixes: sale 7633 waited behind 7632 while the app was off, and said only the second half.
       if (wait?.held === 'off' && !wait.asked && wait.behind !== undefined) return `${who} decides this sale's reward, but it is off. Siren asks it once sale ${wait.behind} is settled, and the sale's wait is paused while it's off.`;
       if (wait?.held === 'off') return wait.asked ? `${who} decides this sale's reward, but it is off. Siren holds its request, and the sale's wait is paused while it's off.` : `${who} decides this sale's reward, but it is off, so Siren hasn't asked it. The sale's wait is paused while it's off.`;
       if (wait?.held === 'archived') return `${who} decides this sale's reward, but its feature is archived, so Siren holds the request. Bring the feature back, then send the request again.`;
       if (wait?.behind !== undefined) return `${who} decides this sale's reward. Siren asks it once sale ${wait.behind} is settled.`;
+      if (wait?.answered === true) return `${who} decides this sale's reward. It answered, and Siren is applying its answer.`;
       if (wait !== undefined && !wait.asked) return `${who} decides this sale's reward. Siren hasn't asked it about this sale yet.`;
       return `${who} decides this sale's reward. Siren asked it and waits for its answer.`;
     case 'app_gave_nothing':
       return `This sale earned no reward. ${app === undefined ? "The app that decides this program's rewards" : `${app}, which decides this program's rewards,`} gave it nothing.`;
     case 'app_closed':
-      return `This sale earned no reward. ${end?.closer ?? 'A person'} closed ${app === undefined ? "the app's request" : `${app}'s request`} without a reward.`;
+      // Review round 5, C5-1 and C5-n2: the code says a person closed it. The tool reads no name out of Siren's note, so the words stay the same after the app is gone.
+      return `This sale earned no reward. A person closed ${app === undefined ? "the app's request" : `${app}'s request`} without a reward.`;
     default:
-      if (end?.closer !== undefined) return `This sale earned no reward. ${end.closer} closed ${app === undefined ? "the app's request" : `${app}'s request`}, so Siren set the sale aside.`;
       return `This sale earned no reward. Siren stopped waiting for ${app ?? "the app that decides this program's rewards"}, so it set the sale aside.`;
   }
 }
 
-/** An engagement's outcome when an app decides the sale, for its step. The summary says what Siren waits for, so the step doesn't say it again. */
-function appDecidedOutcome(code: AppDecided, app: string | undefined, wait?: AppWait, end?: AppEnd): string {
+/**
+ * An engagement's outcome when an app decides the sale, for its step. The
+ * summary says what Siren waits for, so the step doesn't say it again
+ * (review round 5, C5-6).
+ */
+function appDecidedOutcome(code: AppDecided, app: string | undefined): string {
   const who = app ?? 'the app';
   switch (code) {
     case 'app_deciding':
-      return wait?.held === 'off' ? `held while ${who} is off${!wait.asked && wait.behind !== undefined ? `, behind sale ${wait.behind}` : ''}` : wait?.held === 'archived' ? 'held while its feature is archived' : wait?.behind !== undefined ? `waiting behind sale ${wait.behind}` : `its reward is up to ${who}`;
+      // The summary says whether the app is off, its feature archived, the ask held or the sale behind another.
+      return 'not credited yet';
     case 'app_gave_nothing':
       return `${who} gave it nothing`;
     case 'app_closed':
-      return `closed by ${end?.closer ?? 'a person'}, with no reward`;
+      return 'closed by a person, with no reward';
     default:
-      return end?.closer !== undefined ? `set aside, since ${end.closer} closed the request` : end?.timedOut === true ? `set aside, since ${who} didn't answer in time` : `set aside, as Siren stopped waiting for ${who}`;
+      return `set aside, as Siren stopped waiting for ${who}`;
   }
 }
 
@@ -273,7 +325,14 @@ export interface ExplainReward {
 
 /** What one chain answer says, worked out once for the text and for --json. */
 export interface Explanation {
-  sale: { id: number; name: string | null; amount: number | null; currency: string | null; status: string | null } | null;
+  /** The sale, with the opportunity it is on, which a real sale on the same visit names as its trackingId. */
+  sale: { id: number; name: string | null; amount: number | null; currency: string | null; status: string | null; opportunityId: number | null } | null;
+  /** True when Siren's chain marks the sale `isTest`. */
+  testSale: boolean;
+  /** True when a path's reason carries Siren's key for a test sale that asks no app (review round 5, C5-1). */
+  testAsksNoApp: boolean;
+  /** The ids of Siren's notes behind those reasons, which the summary says in place of the notes. */
+  testNoteIds: number[];
   state: 'none' | 'unpaid' | 'partly_paid' | 'paid';
   summary: string;
   /** Siren's code for why a sale earned nothing, such as `test_sale_asks_no_app`, or null when it earned something or Siren gave none. */
@@ -292,7 +351,7 @@ export interface Explanation {
 
 /** The explanation of Siren's chain answer. `link` builds a record's address in the app. */
 export function explain(chain: unknown, definitions: CurrencyDefinitions, link: (type: string, id: unknown, extra?: { fulfillmentId?: unknown }) => string, zone: string | undefined, plain = false, about: AppFor | ExplainAbout = () => undefined): Explanation {
-  const { appFor, waitFor = () => undefined, endOf = () => undefined, paysNothing: paysNothingFor = () => undefined } = typeof about === 'function' ? { appFor: about } : about;
+  const { appFor, waitFor = () => undefined, paysNothing: paysNothingFor = () => undefined } = typeof about === 'function' ? { appFor: about } : about;
   // Through a pipe and in --json a date is ISO 8601 with its offset (review round 2, C2-11). People read Jul 7, 2026.
   const dated = (value: string) => (plain ? isoTime(value) ?? clean(value) : day(value, zone));
   const answer = object(chain) ?? {};
@@ -309,6 +368,8 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
   const codes: Array<string | null> = [];
   let sale: Explanation['sale'] = null;
   let testSale = false;
+  let testAsksNoApp = false;
+  const testNoteIds: number[] = [];
   const stepped = new Set<string>();
   const step = (type: string | null, id: unknown, status: string | null, words: string, chainOnly: boolean, extra: { fulfillmentId?: unknown } = {}) => {
     const shown = typeof id === 'number' || (typeof id === 'string' && id !== '') ? Number(id) : null;
@@ -322,9 +383,9 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
   // Review round 3, C3-n13 and round 4, C4-n2: a test sale's chain row has an empty currency, which Siren reads as the organization's own, as the money text does.
   const currencyOf = (t: Row): string | null =>
     typeof t.currency === 'string' && t.currency !== '' ? t.currency : (/\b([A-Z]{3})$/.exec(text(t.amountFormatted))?.[1] ?? (t.amount == null ? null : resolveCurrencyDefinition(null, definitions)?.code ?? null));
-  const saleOf = (t: Row): NonNullable<Explanation['sale']> => {
+  const saleOf = (t: Row, opportunity?: unknown): NonNullable<Explanation['sale']> => {
     if (t.isTest === true) testSale = true;
-    return { id: Number(t.id), name: typeof t.name === 'string' ? t.name : null, amount: typeof t.amount === 'number' ? t.amount : null, currency: currencyOf(t), status: typeof t.status === 'string' ? t.status : null };
+    return { id: Number(t.id), name: typeof t.name === 'string' ? t.name : null, amount: typeof t.amount === 'number' ? t.amount : null, currency: currencyOf(t), status: typeof t.status === 'string' ? t.status : null, opportunityId: idOf(t.opportunityId) ?? idOf(opportunity) };
   };
   const saleWords = (t: Row) =>
     [
@@ -349,7 +410,7 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
     const opportunity = object(c.opportunity);
     if (opportunity !== undefined && opportunity.id != null) step('opportunity', opportunity.id, typeof opportunity.status === 'string' ? opportunity.status : null, `${text(opportunity.status)}${typeof opportunity.dateCreated === 'string' ? `, opened ${dated(opportunity.dateCreated)}` : ''}`, true);
     for (const t of rows(c.transactions)) {
-      sale ??= saleOf(t);
+      sale ??= saleOf(t, opportunity?.id);
       if (t.isTest === true) testSale = true;
       step('transaction', t.id, typeof t.status === 'string' ? t.status : null, saleWords(t), true);
     }
@@ -368,8 +429,13 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
       const programId = program === undefined ? null : idOf(program.id);
       if (decided !== undefined) appDecided.push({ code: decided, programId });
       // Review round 3, C3-n12: a test sale's engagement earned nothing because the sale is a test, which "lost" reads past.
+      // Review round 5, C5-1: the sale's isTest and the reason's key say so, never the reason's words.
       const reasonText = reason !== undefined && typeof reason.text === 'string' ? reason.text : '';
-      const asksNoApp = testSale && TEST_SALE_ASKS_NO_APP.test(reasonText);
+      const asksNoApp = testSale && reason?.key === TEST_SALE_NOTE_KEY;
+      if (asksNoApp) {
+        testAsksNoApp = true;
+        if (idOf(reason?.noteId) !== null) testNoteIds.push(idOf(reason?.noteId)!);
+      }
       const code = typeof p.notCredited === 'string' && p.notCredited !== '' ? p.notCredited : null;
       // Review round 4, C4-1: an active engagement whose program pays no conversion type the sale is never asked its app.
       const pays = code === 'not_awarded' && programId !== null ? paysNothingFor(programId) : undefined;
@@ -378,7 +444,7 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
       const outcome = won
         ? 'won the sale'
         : decided !== undefined
-          ? appDecidedOutcome(decided, appFor(programId), waitFor(programId), endOf(programId))
+          ? appDecidedOutcome(decided, appFor(programId))
           : asksNoApp
             ? 'earned nothing, as this is a test sale'
             : state === 'open'
@@ -455,12 +521,13 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
   let reason: string | null = null;
   if (empty !== undefined) {
     reason = text(empty.reason);
+    if (reason === 'test_sale_asks_no_app') testAsksNoApp = true;
     // Review round 4, C4-2: a reason the tool doesn't know is named as Siren's code.
     summary = EMPTY_SALE[reason] !== undefined ? `This sale earned no reward, because ${EMPTY_SALE[reason]}.` : `This sale earned no reward. Siren gives the reason as ${clean(reason)}.`;
   } else if (earned.size === 0 && appDecided.length > 0) {
     const first = appDecided.find((one) => one.code === 'app_deciding') ?? appDecided[0]!;
     reason = first.code;
-    summary = appDecidedSummary(first.code, appFor(first.programId), waitFor(first.programId), endOf(first.programId));
+    summary = appDecidedSummary(first.code, appFor(first.programId), waitFor(first.programId));
   } else if (earned.size === 0 && paysNothing.length > 0 && winners.length === 0) {
     reason = 'program_pays_no_conversion_type';
     summary = paysNothingSummary(paysNothing[0]!.program, paysNothing[0]!);
@@ -497,6 +564,9 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
   const list = (sums: Map<string, number>) => [...sums].map(([currency, amount]) => ({ amount, currency }));
   return {
     sale,
+    testSale,
+    testAsksNoApp,
+    testNoteIds,
     state,
     summary,
     reason: reason === '' ? null : reason,
@@ -518,6 +588,9 @@ const said = (type: string): string => SAID[type] ?? type;
 function moneyJson(amount: number, currency: string, definitions: CurrencyDefinitions): { amount: number; currency: string; formatted: string } {
   return { amount, currency, formatted: money(amount, currency, definitions) };
 }
+
+/** True for the id of an app's incentive structure, such as `app:70`. */
+const isAppIncentive = (id: string): boolean => /^app:\d+$/.test(id);
 
 /** The rule a program pays by, as a program read answers it: its incentive type and that type's settings. */
 export interface ExplainRule {
@@ -542,6 +615,8 @@ export interface ExplainRequest {
   mode: string;
   /** Siren's status code, such as `needs_attention`. */
   status: string;
+  /** How many times Siren sent it, from its `sendCount`, or null when Siren gives none. */
+  sends: number | null;
   /** The state in the word apps requests prints, such as `waiting` (review round 3, C3-n10). */
   state: string;
   about: { type: string; id: string };
@@ -555,7 +630,7 @@ export interface ExplainRequest {
 export interface ExplainExtras {
   rules: ExplainRule[];
   /** Siren's notes on the sale. `ids` lists every note a folded line stands for. */
-  noted: Array<{ id: number; ids?: number[]; text: string }>;
+  noted: SaleNote[];
   /** Null when the requests could not be read, so no line claims none were sent. */
   requests: ExplainRequest[] | null;
   /** The app that decides a program's rewards, by name, review round 3, C3-1. */
@@ -608,14 +683,13 @@ export function ruleText(program: Row, sale: Explanation['sale'], definitions: C
   const earned = reward === undefined ? undefined : money(reward.amount, reward.currency, definitions);
   if (reward?.decidedBy !== undefined) return `${reward.decidedBy.app === null ? 'An app' : clean(reward.decidedBy.app)} decided ${earned} for ${name} in request ${shortId(reward.decidedBy.id)}.`;
   // Review round 3, C3-1: an app's incentive structure names the app and its feature, never "Your apps".
-  const appIncentive = /^app:\d+$/.test(text(incentive.id)) || text(incentive.name) === 'Your apps';
-  const ref = /^app:\d+$/.test(text(incentive.id)) ? text(incentive.id) : asked;
+  // Review round 5, C5-1: the incentive's app:N id says it is an app's, never its name in Siren's words.
   const through = (ref: string) => {
     const found = feature?.(ref);
     return found === undefined ? { app: 'an app', words: `through ${ref}` } : { app: found.app, words: `through feature ${found.key} (${ref})` };
   };
-  if (ref !== undefined && appIncentive) {
-    const { app, words } = through(ref);
+  if (isAppIncentive(text(incentive.id))) {
+    const { app, words } = through(text(incentive.id));
     return `${name} pays what ${app} decides, ${words}.`;
   }
   const units = typeof program.units === 'string' ? program.units : sale?.currency ?? null;
@@ -690,7 +764,7 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
   const saleId = explained.sale?.id;
   const [read, notes, requests, apps] = await Promise.all([
     Promise.all([...programs.keys()].slice(0, 5).map((id) => readOrNothing(http, `/programs/${id}`))),
-    saleId === undefined ? undefined : readOrNothing(http, '/notes', { sourceType: 'transaction', sourceId: String(saleId), number: '20', order: 'desc', fields: 'id,renderedContent,creationSource' }),
+    saleId === undefined ? undefined : readOrNothing(http, '/notes', { sourceType: 'transaction', sourceId: String(saleId), number: '20', order: 'desc', fields: 'id,renderedContent,creationSource,content,sourceData' }),
     readOrNothing(http, '/apps/requests', { limit: '100' }),
     readOrNothing(http, '/apps'),
   ]);
@@ -715,7 +789,6 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
   };
   // Review round 4, C4-3: a sale with no ask of its own about a program an app decides shares the ask of a sale on the same visit, which this lists.
   const own = new Set((listed ?? []).map(awardOf).filter((award) => award !== undefined && award.sale === saleId).map((award) => award!.program));
-  const lastErrors = new Map<string, string>();
   const found: ExplainRequest[] | null =
     listed === null
       ? null
@@ -733,7 +806,6 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
             const app = appsById.get(String(request.appId));
             const award = awardOf(request);
             const item = app === undefined ? undefined : rows(app.features).find((one) => text(one.ref) === text(request.feature));
-            if (typeof request.lastError === 'string' && request.lastError !== '') lastErrors.set(text(request.id), request.lastError);
             return {
               id: text(request.id),
               app: app === undefined ? null : text(app.key),
@@ -743,6 +815,7 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
               kind: text(request.kind),
               mode: text(request.mode) || (text(request.kind) === 'incentiveType' ? 'ask' : 'tell'),
               status: text(request.status),
+              sends: typeof request.sendCount === 'number' ? request.sendCount : null,
               state: requestStateWord({ status: text(request.status) as never, mode: text(request.mode) as never }),
               about: { type: text(subject.type), id: text(subject.id) },
               saleId: award?.sale ?? null,
@@ -778,8 +851,14 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     });
   const noteRows = Array.isArray(notes) ? rows(notes) : rows(object(notes)?.items);
   // Siren's notes from the sale itself, such as a distributor that left it out. The conversion and reward notes repeat the steps.
-  const saleNotes = noteRows.filter((note) => note.creationSource === 'transaction' && typeof note.renderedContent === 'string' && note.renderedContent !== '').map((note) => ({ id: Number(note.id), text: clean(String(note.renderedContent)) }));
-  const noted = await withDistributorIds(http, saleNotes);
+  const saleNotes = noteRows
+    .filter((note) => note.creationSource === 'transaction' && typeof note.renderedContent === 'string' && note.renderedContent !== '')
+    .map((note): SaleNote => {
+      const key = noteKey(note.content);
+      const data = object(note.sourceData);
+      return { id: Number(note.id), text: clean(String(note.renderedContent)), ...(key === undefined ? {} : { key }), ...(data === undefined ? {} : { data }) };
+    });
+  const noted = foldCurrencyNotes(saleNotes);
   /** The app behind a program: the one its ask about this sale, or a sale on the same visit, went to, else the one its incentive names. */
   const appOf = (programId: number | null): { name: string; key: string; status: string; featureStatus: string } | undefined => {
     const ask = askOf(programId) ?? found?.find((request) => request.kind === 'incentiveType' && (programId === null || request.programId === programId));
@@ -798,19 +877,15 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     const ask = askOf(programId);
     const paused = text(object(entry?.paused)?.reason);
     const app = appOf(programId);
-    const heldNote = ask !== undefined && ask.status === 'needs_attention' && /turned off|is off/i.test(lastErrors.get(ask.id) ?? '');
-    const held = paused === 'off' || paused === 'archived' ? paused : app?.status === 'inactive' || heldNote ? 'off' : app?.featureStatus === 'archived' ? 'archived' : undefined;
+    // Review round 5, C5-1: the app's status and Siren's pause reason say it is off, never the words of the request's note.
+    const held = paused === 'off' || paused === 'archived' ? paused : app?.status === 'inactive' ? 'off' : app?.featureStatus === 'archived' ? 'archived' : undefined;
+    // Review round 5, C5-2: an ask that needs a person stays held until a person sends it, whatever the chain says.
+    const attention = ask?.status === 'needs_attention' ? { attention: { sends: ask.sends ?? 0 } } : {};
+    const answered = ask?.status === 'answered' || ask?.status === 'applying' ? { answered: true } : {};
     // Siren names the sale ahead. An older Siren doesn't, so a sale with no ask of its own reads the open ask of the sale on the same visit.
     const ahead = found?.find((request) => request.kind === 'incentiveType' && request.saleId !== saleId && request.programId === programId && ['pending', 'sent', 'needs_attention'].includes(request.status));
     const behind = /^\d+$/.test(String(entry?.behind ?? '')) ? Number(entry!.behind) : ask === undefined ? ahead?.saleId ?? undefined : undefined;
-    return { ...(held === undefined ? {} : { held }), ...(behind === undefined || behind === null ? {} : { behind }), asked: ask !== undefined };
-  };
-  const endOf = (programId: number | null): AppEnd | undefined => {
-    const ask = askOf(programId);
-    const note = ask === undefined ? '' : lastErrors.get(ask.id) ?? '';
-    // Siren's AppRequestCloser writes "Closed by {who}, earning nothing from the app." on a request a person closed.
-    const closer = /^Closed by (.+?)(?:, earning nothing from the app)?\.$/.exec(note)?.[1];
-    return { ...(closer === undefined ? {} : { closer: clean(closer) }), ...(/did not answer|didn't answer|within 24 hours|more than 24 hours/i.test(note) ? { timedOut: true } : {}) };
+    return { ...(held === undefined ? {} : { held }), ...(behind === undefined || behind === null ? {} : { behind }), asked: ask !== undefined && ask.status !== 'pending', ...attention, ...answered };
   };
   const type = renewal ? 'renewal' : 'sale';
   const paysNothing = (programId: number | null): PaysNothing | undefined => {
@@ -818,12 +893,12 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     if (rule === undefined) return undefined;
     const types = conversionTypes(rule.args.activeConversionTypes);
     if (types === undefined || types.includes(type)) return undefined;
-    const app = /^app:\d+$/.test(rule.incentive.id) ? feature(rule.incentive.id)?.app ?? 'its app' : undefined;
+    const app = isAppIncentive(rule.incentive.id) ? feature(rule.incentive.id)?.app ?? 'its app' : undefined;
     return { type, types, ...(app === undefined ? {} : { app }) };
   };
   // A program read only for its conversion types shows its rule when it pays none of the sale's.
   const shown = rules.filter((rule) => ruled.has(rule.program.id) || paysNothing(rule.program.id) !== undefined);
-  return { rules: shown, noted, requests: found, appFor, about: { appFor, waitFor, endOf, paysNothing }, appKeyFor: (programId) => appOf(programId)?.key };
+  return { rules: shown, noted, requests: found, appFor, about: { appFor, waitFor, paysNothing }, appKeyFor: (programId) => appOf(programId)?.key };
 }
 
 /**
@@ -856,44 +931,39 @@ export function requestsIn(answer: unknown): Row[] | null {
   return Array.isArray(list) && list.every((one) => object(one) !== undefined) ? rows(list) : null;
 }
 
-/** Siren's note for a distributor that left a sale out for its currency (DistributorCurrencySkipNote). */
-const CURRENCY_SKIP = /^Sale \((.+)\) is in a currency that distributor (.+) does not pay in, so those lines were left out of its pool\. Siren does not convert currencies\.$/;
-
 /** `a`, `a and b`, `a, b and c`. */
 const listed = (words: string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
 /**
  * Siren's notes on a sale, with its currency notes for distributors folded
  * into one, and each distributor named with its id (review round 2, C2-30).
- * Siren writes one near-identical note per distributor and names it without
- * its id, so this reads the distributors once when there is such a note. A
- * name the read doesn't find keeps no id, and a failed read keeps the names.
- * The note ids stay, so --json still points at each of Siren's notes.
+ * Siren writes one near-identical note per distributor. The tool knows such
+ * a note by its key and reads the sale and the distributor from the note's
+ * `sourceData`, never from its words (review round 5, C5-1). When a note
+ * lacks those fields, every note keeps Siren's own words. The note ids
+ * stay, so --json still points at each of Siren's notes.
  */
-export async function withDistributorIds(http: Http, notes: Array<{ id: number; text: string }>): Promise<Array<{ id: number; ids?: number[]; text: string }>> {
-  const skips = notes.map((note) => ({ note, match: CURRENCY_SKIP.exec(note.text) })).filter((one) => one.match !== null);
+export function foldCurrencyNotes(notes: SaleNote[]): SaleNote[] {
+  const skips = notes.filter((note) => note.key === CURRENCY_SKIP_NOTE_KEY);
   if (skips.length === 0) return notes;
-  const answer = await readOrNothing(http, '/distributors', { number: '100', fields: 'id,name' });
-  const ids = new Map<string, number[]>();
-  for (const row of rows(Array.isArray(answer) ? answer : object(answer)?.items)) {
-    const name = text(row.name);
-    if (name !== '' && /^\d+$/.test(String(row.id))) ids.set(name, [...(ids.get(name) ?? []), Number(row.id)]);
-  }
-  const named = (name: string) => {
-    const found = ids.get(name);
-    return found === undefined || found.length !== 1 ? name : `${name} (distributor ${found[0]})`;
-  };
-  const bySale = new Map<string, Array<{ id: number; name: string }>>();
-  for (const { note, match } of skips) bySale.set(match![1]!, [...(bySale.get(match![1]!) ?? []), { id: note.id, name: match![2]! }]);
-  const folded = [...bySale].map(([sale, list]) => ({
-    id: list[0]!.id,
-    ids: list.map((one) => one.id),
-    text:
-      list.length === 1
-        ? `Sale (${sale}) is in a currency that distributor ${named(list[0]!.name)} doesn't pay in, so Siren left those lines out of its pool. Siren doesn't convert currencies.`
-        : `Sale (${sale}) is in a currency that ${list.length} distributors don't pay in: ${listed(list.map((one) => named(one.name)))}. Siren left those lines out of their pools, since it doesn't convert currencies.`,
-  }));
-  return [...notes.filter((note) => !CURRENCY_SKIP.test(note.text)), ...folded];
+  const read = skips.map((note) => ({ note, sale: note.data?.transactionName, name: note.data?.distributorName, id: note.data?.distributorId }));
+  if (read.some((one) => typeof one.sale !== 'string' || one.sale === '' || typeof one.name !== 'string' || one.name === '')) return notes;
+  const named = (one: (typeof read)[number]) => `${clean(String(one.name))}${/^\d+$/.test(String(one.id ?? '')) ? ` (distributor ${String(one.id)})` : ''}`;
+  const bySale = new Map<string, typeof read>();
+  for (const one of read) bySale.set(String(one.sale), [...(bySale.get(String(one.sale)) ?? []), one]);
+  const folded = [...bySale].map(([name, list]): SaleNote => {
+    const sale = clean(name).replace(/^./, (first) => first.toUpperCase());
+    return {
+      id: list[0]!.note.id,
+      ids: list.map((one) => one.note.id),
+      key: CURRENCY_SKIP_NOTE_KEY,
+      text:
+        list.length === 1
+          ? `${sale} is in a currency that distributor ${named(list[0]!)} doesn't pay in, so Siren left those lines out of its pool. Siren doesn't convert currencies.`
+          : `${sale} is in a currency that ${list.length} distributors don't pay in: ${listed(list.map(named))}. Siren left those lines out of their pools, since it doesn't convert currencies.`,
+    };
+  });
+  return [...notes.filter((note) => note.key !== CURRENCY_SKIP_NOTE_KEY), ...folded];
 }
 
 const CHAIN = { name: 'sale chains', route: '/notes/chain' };
@@ -927,21 +997,24 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   // Again with what the reads found, so a sale an app decides names that app (review round 3, C3-1), says whether it is
   // off or waits behind another sale, and a program that pays no conversion type says so (review round 4, C4-1 and C4-3).
   const explained = explain(chain, definitions, link, io.env.TZ, plain, extras.about);
-  // The line that fixes what the summary names, built with the flags that reach this Siren.
-  const fixes: string[] = [];
+  // The commands that fix what the summary names, built with the flags that reach this Siren. Review round 5,
+  // C5-4: each prints on a line of its own, whole, after a sentence that says what it does.
+  const next: NextStep[] = [];
   const pays = explained.paysNothing[0];
   if (pays !== undefined && explained.reason === 'program_pays_no_conversion_type') {
     const list = JSON.stringify([...pays.types, pays.type]);
-    fixes.push(`${run.command(`programs update ${pays.programId} -d 'incentiveTypeArgs[activeConversionTypes]=${list}'`)} sets it.`);
+    next.push({ lead: `Make program ${pays.programId} pay ${pays.type === 'sale' ? 'sales' : `${pays.type} conversions`}:`, commands: [run.command(`programs update ${pays.programId} -d 'incentiveTypeArgs[activeConversionTypes]=${list}'`)] });
   }
   const deciding = explained.appDecided.find((one) => one.code === 'app_deciding');
-  const held = deciding === undefined ? undefined : extras.about.waitFor?.(deciding.programId);
-  if (deciding !== undefined && held?.held === 'off') {
-    const key = extras.appKeyFor(deciding.programId);
-    const ask = extras.requests?.find((request) => request.kind === 'incentiveType' && request.saleId === explained.sale?.id && request.status === 'needs_attention');
-    if (key !== undefined) fixes.push(`${run.command(`apps on ${key}`)} turns it on${ask === undefined ? '.' : `, then ${run.command(`apps resend ${shortId(ask.id)}`)} sends the request again.`}`);
+  const wait = deciding === undefined ? undefined : extras.about.waitFor?.(deciding.programId);
+  const key = deciding === undefined ? undefined : extras.appKeyFor(deciding.programId);
+  // Review round 5, C5-2 and C5-3: only an ask that needs a person is sent again, and only while its app exists.
+  const held = deciding === undefined ? undefined : extras.requests?.find((request) => request.kind === 'incentiveType' && request.saleId === explained.sale?.id && request.status === 'needs_attention' && request.app !== null);
+  if (key !== undefined && wait?.held === 'off') {
+    next.push(held === undefined ? { lead: 'Turn it on:', commands: [run.command(`apps on ${key}`)] } : { lead: 'Turn it on, then send the request:', commands: [run.command(`apps on ${key}`), run.command(`apps resend ${shortId(held.id)}`)] });
+  } else if (held !== undefined && wait?.attention !== undefined) {
+    next.push({ lead: 'Send it:', commands: [run.command(`apps resend ${shortId(held.id)}`)] });
   }
-  if (fixes.length > 0) explained.summary = `${explained.summary} ${fixes.join(' ')}`;
   const wantsChain = values.chain === true;
   const steps = explained.steps.filter((one) => wantsChain || !one.chainOnly);
   const url = link(type, id);
@@ -950,7 +1023,9 @@ export async function explainRecord(input: CommandInput): Promise<number> {
     explained.summary = testSale;
     explained.reason = 'test_sale_asks_no_app';
     // Review round 3, C3-12: the summary says it, so Siren's note on the sale isn't printed a second time.
-    extras.noted = extras.noted.filter((note) => !TEST_SALE_ASKS_NO_APP.test(note.text));
+    extras.noted = extras.noted.filter((note) => note.key !== TEST_SALE_NOTE_KEY && !explained.testNoteIds.includes(note.id));
+    // Review round 5, C5-5: a real sale on the same visit asks the app, and this is the way to send one here.
+    if (explained.sale?.opportunityId != null) next.push({ lead: 'A real sale on the same visit asks the app:', commands: [run.command(realSaleCommand(explained.sale, explained.sale.opportunityId, definitions))] });
   }
 
   if (values.json === true) {
@@ -963,9 +1038,10 @@ export async function explainRecord(input: CommandInput): Promise<number> {
     const obligations = explained.obligations.map((o) => ({ ...o, ...(o.amount === null || o.currency === null ? {} : { formatted: money(o.amount, o.currency, definitions) }), url: link('obligation', o.id) }));
     const sale = explained.sale === null ? null : { ...explained.sale, formatted: explained.sale.amount === null || explained.sale.currency === null ? null : money(explained.sale.amount, explained.sale.currency, definitions), url: link('transaction', explained.sale.id) };
     const rewards = Object.fromEntries(Object.entries(explained.rewards).map(([state, list]) => [state, sums(list, state as RewardState)]));
+    const noted = extras.noted.map(({ data: _data, ...rest }) => rest);
     run.print(
       JSON.stringify(
-        { record: { type, id: Number(id), url }, sale, state: explained.state, summary: explained.summary, reason: explained.reason, earned: sums(explained.earned), rewards, obligations, rules: extras.rules, noted: extras.noted, requests: extras.requests, capped: explained.capped, steps: steps.map(({ chainOnly: _chainOnly, ...rest }) => rest) },
+        { record: { type, id: Number(id), url }, sale, state: explained.state, summary: explained.summary, reason: explained.reason, next: next.flatMap((one) => one.commands), earned: sums(explained.earned), rewards, obligations, rules: extras.rules, noted, requests: extras.requests, capped: explained.capped, steps: steps.map(({ chainOnly: _chainOnly, ...rest }) => rest) },
         null,
         2,
       ),
@@ -980,9 +1056,18 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   const headline = s === null ? `${said(type)} ${id}` : type === 'transaction' && String(s.id) === id ? `${said(type)} ${id} · ${saleWords}` : `${said(type)} ${id} · sale ${s.id}, ${saleWords}`;
   const width = out.width;
   const para = (words: string, indent = '  ') => (out.rich ? hanging(indent, words, indent, width).split('\n') : [`${indent}${words}`]);
+  // Review round 5, C5-4: a command is never wrapped, so a copy of its line runs it as printed.
+  const commandLine = (command: string) => (out.rich ? `  ${out.dim('›')} ${command}` : `  ${command}`);
+  const nextLines = (step: NextStep) => [...para(step.lead), ...step.commands.map(commandLine)];
   const lines = [out.bold(out.rich ? hanging('', headline, '  ', width) : headline), '', ...para(explained.summary)];
-  // Review round 1: the rule or rate behind each reward.
-  for (const rule of extras.rules) lines.push(...para(rule.text));
+  // Review round 1: the rule or rate behind each reward. Review round 5, C5-6: while the app decides, the summary
+  // already says the app pays what it decides, so its rule line isn't printed again.
+  const deciding2 = new Set(explained.appDecided.filter((one) => one.code === 'app_deciding' && one.programId !== null).map((one) => one.programId));
+  for (const rule of extras.rules) {
+    if (explained.earned.length === 0 && deciding2.has(rule.program.id) && isAppIncentive(rule.incentive.id)) continue;
+    lines.push(...para(rule.text));
+  }
+  for (const step of next) lines.push(...nextLines(step));
   if (steps.length > 0) {
     const labels = steps.map((one) => (one.type === null ? 'note' : `${said(one.type)} ${one.id ?? ''}`.trim()));
     const labelWidth = Math.max(...labels.map((label) => label.length));
@@ -1006,7 +1091,7 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   // Review round 1: the app requests the sale caused, with the ids siren apps requests takes.
   if (extras.requests === null) {
     // Review round 2, C2-1: a read that failed, or came back in a shape the tool doesn't know, never reads as "none were sent".
-    lines.push('', out.bold('Apps'), ...para(`The tool couldn't read Siren's app requests, so it can't say whether an app was told about this sale. ${run.command('apps requests')} lists them.`));
+    lines.push('', out.bold('Apps'), ...para("The tool couldn't read Siren's app requests, so it can't say whether an app was told about this sale. This lists them:"), commandLine(run.command('apps requests')));
   } else if (extras.requests.length > 0 || (testSale === undefined && explained.appDecided.length === 0 && explained.reason !== 'program_pays_no_conversion_type')) {
     // Review round 4, C4-3 and C4-7: the summary of a test sale, a sale an app decides and a program that pays no
     // conversion type already says whether Siren asked an app, so an empty Apps part would only say it again.
@@ -1020,15 +1105,24 @@ export async function explainRecord(input: CommandInput): Promise<number> {
       // Review round 4, C4-n13: each request is named an ask or a tell, as the request view's Kind line names it.
       const feature = request.featureKey === null ? request.feature : `${request.featureKey} (${request.feature})`;
       const words = [request.app ?? 'a deleted app', feature, request.mode === 'tell' ? 'tell' : 'ask', request.state, `about ${subjectWords(request.about) === `${request.about.type} ${request.about.id}` ? `${said(request.about.type)} ${request.about.id}` : subjectWords(request.about)}`].join(' · ');
-      lines.push(...para(`${out.dim(shortId(request.id))}  ${clean(words)}`));
+      // Review round 5, C5-n5: a long row wraps under its words, not under its id.
+      const lead = `  ${shortId(request.id)}  `;
+      lines.push(out.rich ? hanging(`  ${out.dim(shortId(request.id))}  `, clean(words), ' '.repeat(lead.length), width) : `${lead}${clean(words)}`);
     }
-    // One request is "it". With several, the line names the first and says it shows one of them.
-    if (extras.requests.length > 0) lines.push(...para(out.dim(`${run.command(`apps requests ${shortId(extras.requests[0]!.id)}`)} shows ${extras.requests.length === 1 ? 'it' : 'the first'}.`)));
+    // Review round 5, C5-n13: the command that shows the first request in full, on its own line under the rows.
+    if (extras.requests.length > 0) lines.push(commandLine(run.command(`apps requests ${shortId(extras.requests[0]!.id)}`)));
   }
   lines.push('', url);
   run.print(lines.join('\n'));
   const tip = (words: string) => io.stderr(`${err.rich ? err.dim(hanging('', words, '', err.width)) : words}\n`);
   if (explained.capped) tip('Siren cut this chain short, since the sale had more engagements than it reads at once.');
-  if (!wantsChain && explained.steps.some((one) => one.chainOnly)) tip(`${run.command(`explain ${said(type)} ${id} --chain`)} shows every step.`);
+  // Review round 5, C5-4: the tip holds a command, so it prints whole and never wraps.
+  if (!wantsChain && explained.steps.some((one) => one.chainOnly)) io.stderr(`${err.rich ? err.dim(`${run.command(`explain ${said(type)} ${id} --chain`)} shows every step.`) : `${run.command(`explain ${said(type)} ${id} --chain`)} shows every step.`}\n`);
   return 0;
+}
+
+/** A sentence that says what its commands do, and the commands, each printed whole on a line of its own (review round 5, C5-4). */
+interface NextStep {
+  lead: string;
+  commands: string[];
 }

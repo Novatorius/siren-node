@@ -33,22 +33,22 @@ const PROGRAM_16 = { id: 16, name: 'EU Partner Program', status: 'active', units
 const SALE_NOTES = {
   items: [
     { id: 14334, renderedContent: 'Conversion for sale (€109.00 EUR) in EU Partner Program approved by admin@siren-uat.local', creationSource: 'conversion' },
-    { id: 14302, renderedContent: 'Sale (€109.00 EUR) is in a currency that distributor Team bonus does not pay in, so those lines were left out of its pool. Siren does not convert currencies.', creationSource: 'transaction' },
+    // Review round 5, C5-1: the note's key and its source data, which the tool reads in place of its words.
+    { id: 14302, renderedContent: 'Sale (€109.00 EUR) is in a currency that distributor Team bonus does not pay in, so those lines were left out of its pool. Siren does not convert currencies.', creationSource: 'transaction', content: 'foreign_currency_lines_left_out_of_pool', sourceData: { transactionId: 7517, transactionName: 'sale (€109.00 EUR)', distributorId: 6, distributorName: 'Team bonus' } },
   ],
   total: 2,
 };
 const REQUEST = { id: 'apr_1a2b3c4d5e6f708192a3b4c5d6e7f809', appId: 4, feature: 'app:11', kind: 'postConversionAction', mode: 'tell', subject: { type: 'conversion', id: '5640' }, status: 'delivered', sendCount: 1, answerBy: null, answeredBy: null, answeredAt: null, lastError: null, createdAt: '2026-11-26T15:24:00+00:00' };
 const OTHER = { ...REQUEST, id: 'apr_ffff3c4d5e6f708192a3b4c5d6e7f809', subject: { type: 'conversion', id: '1' } };
-/** GET /distributors as the preview answers it, for the ids its currency notes leave out. */
-const DISTRIBUTORS = { items: [{ id: 6, name: 'Team bonus' }, { id: 2, name: 'Monthly Bonus Pool' }, { id: 1, name: 'Partner Revenue Share' }], total: 3 };
 /** Every read explain makes for conversion 5640, in the order it sends them. */
-const full = () => [reply(200, recorded.chainApprovedConversion5640), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, SALE_NOTES), reply(200, { requests: [REQUEST, OTHER] }), reply(200, [{ id: 4, key: 'acme-payouts' }]), reply(200, DISTRIBUTORS)];
+const full = () => [reply(200, recorded.chainApprovedConversion5640), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, SALE_NOTES), reply(200, { requests: [REQUEST, OTHER] }), reply(200, [{ id: 4, key: 'acme-payouts' }])];
 
 describe('siren explain', () => {
   it('says an approved conversion is owed and not paid, step by step, with the rule, the sale\'s notes and the app requests it caused', async () => {
     const h = signedIn(full());
     expect(await h.run(['explain', 'conversion', '5640']), h.err()).toBe(0);
-    expect(h.paths()).toEqual(['GET /notes/chain', 'GET /registries/currencies', 'GET /programs/16', 'GET /notes', 'GET /apps/requests', 'GET /apps', 'GET /distributors']);
+    // Review round 5, C5-1: the distributor's id comes with Siren's note, so explain reads no distributors.
+    expect(h.paths()).toEqual(['GET /notes/chain', 'GET /registries/currencies', 'GET /programs/16', 'GET /notes', 'GET /apps/requests', 'GET /apps']);
     expect(queryOf(h, 0)).toEqual({ recordType: 'conversion', recordId: '5640' });
     expect(queryOf(h, 3)).toMatchObject({ sourceType: 'transaction', sourceId: '7517' });
     expect(h.out()).toBe(
@@ -71,7 +71,8 @@ describe('siren explain', () => {
         // Review round 1: the app requests about the sale's records, with the id siren apps requests takes.
         'Apps',
         '  1a2b3c4d  acme-payouts · app:11 · tell · delivered · about conversion 5640',
-        '  siren apps requests 1a2b3c4d shows it.',
+        // Review round 5, C5-n13: the command on its own line.
+        '  siren apps requests 1a2b3c4d',
         '',
         `${APP}/conversions/5640?org=uat-org`,
         '',
@@ -82,9 +83,15 @@ describe('siren explain', () => {
 
   // Review round 2, C2-30 (Source 16956): Siren writes one near-identical note per distributor, and names none by id.
   it("folds Siren's currency notes for several distributors into one line, with each distributor's id", async () => {
-    const skip = (id: number, name: string) => ({ id, renderedContent: `Sale (€109.00 EUR) is in a currency that distributor ${name} does not pay in, so those lines were left out of its pool. Siren does not convert currencies.`, creationSource: 'transaction' });
-    const notes = { items: [skip(14302, 'Team bonus'), skip(14301, 'Monthly Bonus Pool'), skip(14300, 'Partner Revenue Share')], total: 3 };
-    const replies = () => [reply(200, recorded.chainApprovedConversion5640), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, notes), reply(200, { requests: [] }), reply(200, []), reply(200, DISTRIBUTORS)];
+    const skip = (id: number, name: string, distributorId: number) => ({
+      id,
+      renderedContent: `Sale (€109.00 EUR) is in a currency that distributor ${name} does not pay in, so those lines were left out of its pool. Siren does not convert currencies.`,
+      creationSource: 'transaction',
+      content: 'foreign_currency_lines_left_out_of_pool',
+      sourceData: { transactionId: 7517, transactionName: 'sale (€109.00 EUR)', distributorId, distributorName: name },
+    });
+    const notes = { items: [skip(14302, 'Team bonus', 6), skip(14301, 'Monthly Bonus Pool', 2), skip(14300, 'Partner Revenue Share', 1)], total: 3 };
+    const replies = () => [reply(200, recorded.chainApprovedConversion5640), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, notes), reply(200, { requests: [] }), reply(200, [])];
     const h = signedIn(replies());
     expect(await h.run(['explain', 'conversion', '5640']), h.err()).toBe(0);
     expect(h.out()).toContain(
@@ -163,15 +170,18 @@ describe('siren explain', () => {
       id: 14401,
       renderedContent: "Siren awarded nothing for Leinendecke. It is a test sale, and a test sale asks no app, so the app that decides this program's rewards decided nothing for it. A real sale asks the app.",
       creationSource: 'transaction',
+      // Review round 5, C5-1: the tool reads the note's key, never its words.
+      content: 'sale_earned_nothing_test_sale_asks_no_app',
     };
     const replies = () => [reply(200, test), reply(200, REGISTRY), reply(200, { items: [note], total: 1 }), reply(200, { requests: [] }), reply(200, [])];
-    const summary = "This sale earned no reward. It is a test sale, and a test sale asks no app, so the app that decides its program's rewards decided nothing for it. A real sale asks the app.";
+    const summary = 'This test sale earned no reward, since Siren asks no app about a test sale.';
     const h = signedIn(replies());
     expect(await h.run(['explain', 'sale', '7514']), h.err()).toBe(0);
     expect(h.out()).toContain(`  ${summary}\n`);
     // Review round 3, C3-12: the summary says it, so the note under "Siren noted on the sale" is not printed again.
     expect(h.out()).not.toContain('Siren noted on the sale');
-    expect(h.out().match(/a test sale asks no app/g)).toHaveLength(1);
+    // Review round 5, C5-1: Siren's sentence prints nowhere, since the summary says it in the tool's words.
+    expect(h.out()).not.toContain('a test sale asks no app');
     expect(h.out()).not.toContain('opportunity has no engagement');
     const json = signedIn(replies());
     expect(await json.run(['explain', 'sale', '7514', '--json']), json.err()).toBe(0);
@@ -180,7 +190,7 @@ describe('siren explain', () => {
     test.emptySale.reason = 'test_sale_asks_no_app';
     const coded = signedIn([reply(200, test), reply(200, REGISTRY), reply(200, { items: [], total: 0 }), reply(200, { requests: [] }), reply(200, [])]);
     expect(await coded.run(['explain', 'sale', '7514']), coded.err()).toBe(0);
-    expect(coded.out()).toContain('This sale earned no reward, because it is a test sale, and a test sale asks no app');
+    expect(coded.out()).toContain('This test sale earned no reward, since Siren asks no app about a test sale.');
     const codedJson = signedIn([reply(200, test), reply(200, REGISTRY), reply(200, { items: [], total: 0 }), reply(200, { requests: [] }), reply(200, [])]);
     expect(await codedJson.run(['explain', 'sale', '7514', '--json']), codedJson.err()).toBe(0);
     expect(JSON.parse(codedJson.out()).reason).toBe('test_sale_asks_no_app');
@@ -259,7 +269,7 @@ describe('siren explain', () => {
     const json = signedIn(replies());
     expect(await json.run(['explain', 'conversion', '29', '--json']), json.err()).toBe(0);
     expect(JSON.parse(json.out()).requests).toEqual([
-      { id: 'apr_ec16a240198d5bc956c9a55c01103dd4', app: 'acme-crm', appName: 'Acme CRM', feature: 'app:1', featureKey: 'tell-the-crm', kind: 'postConversionAction', mode: 'tell', status: 'needs_attention', state: 'needs attention', about: { type: 'conversion', id: '29' }, saleId: null, programId: null },
+      { id: 'apr_ec16a240198d5bc956c9a55c01103dd4', app: 'acme-crm', appName: 'Acme CRM', feature: 'app:1', featureKey: 'tell-the-crm', kind: 'postConversionAction', mode: 'tell', status: 'needs_attention', sends: 1, state: 'needs attention', about: { type: 'conversion', id: '29' }, saleId: null, programId: null },
     ]);
   });
 
