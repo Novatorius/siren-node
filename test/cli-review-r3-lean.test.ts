@@ -41,6 +41,10 @@ describe('review round 3, C3-3: apps delete gives one line per record, which tak
     );
     expect(said.split('\n').filter((line) => line.startsWith('To take '))).toHaveLength(1);
     expect(flat(said)).toContain(`Then run siren apps delete ${APP_KEY} --yes again.`);
+    // Through a pipe the delete comes after the line that unpicks, in the order they run (found on the live walk).
+    const lines = said.split('\n');
+    expect(lines.findIndex((line) => line.startsWith('Then run '))).toBeGreaterThan(lines.findIndex((line) => line.startsWith('To take ')));
+    expect(lines[0]).not.toContain('Then run');
   });
 });
 
@@ -78,6 +82,21 @@ describe('review round 3, C3-10 and C3-12: a delete answers in one line, named f
     h.signedIn();
     expect(await h.run(['delete', `/apps/${APP_KEY}/features/44`, '--yes']), h.err()).toBe(0);
     expect(h.out()).toBe('Archived feature cli-review-r3-dash2 (app:44). Program 31 still selects it.\n');
+  });
+
+  it('says a feature no record selects was deleted, by its ref, since Siren answers it as null', async () => {
+    // RemoveAppItem on Siren PR 1188 answers {"archived": false, "feature": null} for a feature it deletes outright.
+    const h = harness([reply(200, { archived: false, feature: null })]);
+    h.signedIn();
+    expect(await h.run(['delete', `/apps/${APP_KEY}/features/59`, '--yes']), h.err()).toBe(0);
+    expect(h.out()).toBe('Deleted feature app:59.\n');
+  });
+
+  it('names a feature, not an app, when the generic post adds one', async () => {
+    const h = harness([reply(201, { id: 59, ref: 'app:59', key: 'cli-fix-r3-dash3', kind: 'postConversionAction', name: 'CLI fix r3 dash3', status: 'active' })]);
+    h.signedIn();
+    expect(await h.run(['post', `/apps/${APP_KEY}/features`, '--data', '{"kind":"postConversionAction","name":"CLI fix r3 dash3"}']), h.err()).toBe(0);
+    expect(h.out()).toMatch(/^feature 59 saved/);
   });
 
   it('names a deleted record by its type, id and name, and prints nothing more', async () => {

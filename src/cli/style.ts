@@ -1,5 +1,6 @@
 import { SIREN_GREEN } from './hook';
 import type { CliIo } from './io';
+import { fixSentence } from './targets';
 import type { CliRefusal } from './targets';
 
 /*
@@ -300,7 +301,11 @@ export class Style {
     const problems = parts.problems ?? [];
     const steps = parts.steps ?? [];
     if (!this.rich) {
-      return `siren: ${refusal.message}\n${[...problems.map((problem) => `${problem.at}: ${problem.message}`), ...steps.map((step) => step.replace(/\u00a0/g, ' ')), ...extra].map((line) => `${line}\n`).join('')}`;
+      // Review round 3, C3-3: with steps, the fix comes after them, in the order a person runs them.
+      const fixLast = steps.length > 0 && refusal.headline !== undefined ? fixSentence(parts) : '';
+      const message = fixLast !== '' && refusal.message.endsWith(` ${fixLast}`) ? refusal.message.slice(0, -fixLast.length - 1) : refusal.message;
+      const after = message === refusal.message ? [] : [fixLast];
+      return `siren: ${message}\n${[...problems.map((problem) => `${problem.at}: ${problem.message}`), ...steps.map((step) => step.replace(/\u00a0/g, ' ')), ...after, ...extra].map((line) => `${line}\n`).join('')}`;
     }
     const lines = [this.failure(refusal.headline), this.wrap('  ', parts.why)];
     if (parts.problemsAs === 'rows') {
