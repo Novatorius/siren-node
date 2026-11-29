@@ -411,15 +411,15 @@ function programsNamed(ids: readonly number[]): string {
 
 /**
  * What becomes of the open asks of programs in the trash (review round 10,
- * C10-2): from PR 1188's 4ceacdc60d Siren holds them until the program is
- * restored or purged, and only a purge drops them.
+ * C10-2): from PR 1188's 4ceacdc60d Siren holds them and takes no answer
+ * until the program is restored, and a restored program comes back off.
  */
 function trashedWords(trashed: NonNullable<AskSplit['trashed']>): string[] {
   if (trashed.length === 0) return [];
   const n = trashed.reduce((sum, one) => sum + one.asks, 0);
   const one = trashed.length === 1;
   return [
-    `${programsNamed(trashed.map((t) => t.program))} ${one ? 'is' : 'are'} in the trash, so Siren holds ${one ? 'its' : 'their'} ${n === 1 ? 'open ask' : `${n} open asks`} until ${one ? 'the program is' : 'each is'} restored or purged. A purge drops ${n === 1 ? 'it' : 'them'}, and ${n === 1 ? 'that sale earns' : 'those sales earn'} nothing from the app.`,
+    `${programsNamed(trashed.map((t) => t.program))} ${one ? 'is' : 'are'} in the trash, so Siren holds ${one ? 'its' : 'their'} ${n === 1 ? 'open ask' : `${n} open asks`} and takes no answer for ${n === 1 ? 'it' : 'them'} until ${one ? 'the program is' : 'each is'} restored and on.`,
   ];
 }
 
@@ -458,7 +458,7 @@ function deletedRecordsWords(item: AppFeature, deleted: readonly DroppedRecord[]
   const named = `${word.charAt(0).toUpperCase()}${word.slice(1)}${one ? '' : 's'} ${one ? ids[0]! : `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)!}`}`;
   const incentive = item.kind === FeatureKind.IncentiveType;
   const instead = incentive ? `give ${one ? 'it' : 'each'} another incentiveType` : `pick something else on ${one ? 'it' : 'each'}`;
-  return `${named} ${one ? 'is' : 'are'} in the trash, and ${one ? 'keeps' : 'keep'} ${item.key} archived until you purge ${one ? 'it' : 'them'} or ${instead}.`;
+  return `${named} ${one ? 'is' : 'are'} in the trash, and ${one ? 'keeps' : 'keep'} ${item.key} archived until you ${instead}.`;
 }
 
 /**

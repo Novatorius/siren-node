@@ -25,6 +25,7 @@ import { holdsPayouts, pairedForJson, payoutsAsMoney } from '../record-money';
 import { withIsoTimes } from '../times';
 import { appIncentiveRef, conversionTypesOf, restoreSteps } from '../feature-picks';
 import { awardSale, shortId } from './requests';
+import { unknownCodeFields } from '../refusal-fields';
 
 /*
  * `siren <resource> <op>`, generated from Siren's openapi.json into
@@ -1680,7 +1681,9 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
   }
   const said = clean(error.message.replace(/^Siren: /, '')).replace(/\.?$/, '.');
   const fields = error instanceof BadRequestError && error.fieldErrors.length > 0 ? ` ${error.fieldErrors.map((field) => `${clean(field.field)}: ${clean(field.message)}`).join(' ')}` : '';
-  const why = `Siren answered ${status}${error.code ? ` ${clean(error.code)}` : ''}: ${said}${fields}`;
+  // A code this SDK doesn't know, as a newer Siren sends, keeps the fields Siren sent with it, such as the requests that hold a delete back.
+  const sent = unknownCodeFields(error.code, error.data);
+  const why = `Siren answered ${status}${error.code ? ` ${clean(error.code)}` : ''}: ${said}${fields}${sent === undefined ? '' : ` ${sent}`}`;
   // A raw call on a route no generated list reaches, such as get /nope, points to siren resources, never to the same failing call.
   const listed = plan.resource ?? routeOf('GET', `/${path.split('/').filter(Boolean)[0] ?? ''}`)?.resource;
   const list = listed?.ops.list !== undefined ? `${listed.name} list` : 'resources';
