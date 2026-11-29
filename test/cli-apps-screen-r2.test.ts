@@ -79,14 +79,14 @@ describe('Apps screen review, round 2: the plan and the file', () => {
       ],
     } as never);
     expect(changes.dropped.map(({ item }) => item.key)).not.toContain('from-dashboard');
-    expect(changes.kept).toEqual(['keeps feature from-dashboard, Post-conversion action (postConversionAction), made in the dashboard. siren apps pull adds it to the file.']);
+    expect(changes.kept).toEqual([`keeps feature from-dashboard, Post-conversion action (postConversionAction), made in the dashboard. siren apps pull ${KEY} --yes adds it to the file.`]);
 
     const h = harness([reply(200, have)], { env: URL_ENV });
     h.signedIn();
     h.write('siren.app.json', file);
     expect(await h.run(['apps', 'diff']), h.err()).toBe(0);
     expect(h.out()).toBe(
-      `${KEY} already matches siren.app.json. Nothing to send.\n  = keeps feature from-dashboard, Post-conversion action (postConversionAction), made in the dashboard. siren apps pull adds it to the file.\n`,
+      `${KEY} already matches siren.app.json. Nothing to send.\n  = keeps feature from-dashboard, Post-conversion action (postConversionAction), made in the dashboard. siren apps pull ${KEY} --yes adds it to the file.\n`,
     );
   });
 

@@ -159,6 +159,17 @@ export function parseAppFile(
   return { file, problems: [], filled: [...check.filled] };
 }
 
+/** Where `path`, such as `apps.acme.features.notify.name`, sits in the app file `text`, or undefined when it can't be found. */
+export function placeIn(text: string, path: string): Place | undefined {
+  const reader = new JsonReader(text);
+  try {
+    reader.readDocument();
+  } catch {
+    return undefined;
+  }
+  return reader.places.get(path);
+}
+
 /**
  * The declaration `PUT /apps/{key}` takes for the file's one app: its
  * fields as they are, and `items` turned from a map into a list in the

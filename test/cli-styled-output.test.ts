@@ -156,8 +156,8 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
         '',
         // Review round 1, C3 and C24: what picks each new feature, and the env file, with no server file init never wrote.
         // Review round 2, C2-8: through a pipe each tip stays one whole line.
-        'No program picks notify-crm yet, so Siren never sends it. Pick it on a program in the dashboard, or in a recipe with "postConversionActions":[{"type":"app:11"}].',
-        'No autofulfiller picks acme-ledger yet, so Siren never sends it. Pick it on an autofulfiller in the dashboard, or in a recipe with "method":"app:12".',
+        // Review round 3, C3-12: one line for every feature nothing picks.
+        'Nothing picks notify-crm and acme-ledger yet, so Siren never calls them. Pick notify-crm on a program and acme-ledger on an autofulfiller in the dashboard.',
         'Your handler reads its key and secret from .env.sandbox. With Node, start it with --env-file=.env.sandbox.',
         '',
       ].join('\n'),

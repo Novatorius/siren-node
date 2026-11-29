@@ -23,11 +23,28 @@ export interface DroppedFeature {
   item: AppFeature;
 }
 
+/** The feature a plan line is about, for `--json`, so a script never reads it out of the words (review round 3, C3-n8). */
+export interface ChangeFeature {
+  key: string;
+  kind: string;
+  /** The ref records pick it by, such as `app:12`, or null for a feature Siren doesn't hold yet. */
+  ref: string | null;
+  /** `dashboard` for one an admin made there, `file` for one a file declared, or null when Siren doesn't say. */
+  origin: string | null;
+}
+
+/** A held feature as {@link ChangeFeature} gives it. */
+export function changeFeature(item: Pick<AppFeature, 'key' | 'kind' | 'ref'> & { origin?: unknown }): ChangeFeature {
+  return { key: item.key, kind: item.kind, ref: typeof item.ref === 'string' ? item.ref : null, origin: typeof item.origin === 'string' ? item.origin : null };
+}
+
 /** The changes, in the order they print. Empty `lines` and `dropped` mean the app matches the file. */
 export interface AppChanges {
   /** True when Siren holds no app with this key, so apply makes one. */
   isNew: boolean;
   lines: string[];
+  /** Beside each of `lines`, the feature it is about, or null for a line about the app. */
+  lineFeatures: Array<ChangeFeature | null>;
   dropped: DroppedFeature[];
   /**
    * A line for each feature made in the dashboard that the file leaves out.
@@ -35,6 +52,8 @@ export interface AppChanges {
    * still matches (Apps screen review, round 2, A2-3).
    */
   kept: string[];
+  /** Beside each of `kept`, the feature it keeps. */
+  keptFeatures: ChangeFeature[];
 }
 
 /** True for a feature an admin made in the dashboard, which no file has named yet. One Siren made before it kept an origin is the file's. */
@@ -178,7 +197,8 @@ export function appChanges(have: App | undefined, want: DeclareAppParams): AppCh
     const parts = ['a key', ...(want.url != null ? ['an address'] : []), ...(features.length > 0 ? [`${features.length} ${features.length === 1 ? 'feature' : 'features'}`] : [])];
     const lines = [`makes the app with ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`}`];
     for (const feature of features) lines.push(`adds feature ${featureName(feature.kind, feature.key)}, named ${feature.name.trim()}${allowing(feature)}`);
-    return { isNew: true, lines, dropped: [], kept: [] };
+    const lineFeatures = [null, ...features.map((feature) => ({ key: feature.key, kind: feature.kind, ref: null, origin: null }))];
+    return { isNew: true, lines, lineFeatures, dropped: [], kept: [], keptFeatures: [] };
   }
 
   const lines: string[] = [];
@@ -211,12 +231,15 @@ export function appChanges(have: App | undefined, want: DeclareAppParams): AppCh
   }
 
   const dropped: DroppedFeature[] = [];
+  const lineFeatures: Array<ChangeFeature | null> = lines.map(() => null);
   const named = new Set(features.map((feature) => `${feature.kind} ${feature.key}`));
   for (const feature of features) {
     const held = have.features.find((item) => item.kind === feature.kind && item.key === feature.key);
     const name = featureName(feature.kind, feature.key);
+    const before = lines.length;
     if (held === undefined) {
       lines.push(`adds feature ${name}, named ${feature.name.trim()}${allowing(feature)}`);
+      lineFeatures.push({ key: feature.key, kind: feature.kind, ref: null, origin: null });
       continue;
     }
     const differences = featureDifferences(held, feature);
@@ -230,20 +253,24 @@ export function appChanges(have: App | undefined, want: DeclareAppParams): AppCh
     } else if (differences.length > 0) {
       lines.push(`changes feature ${name}: ${differences.join(', ')}`);
     }
+    if (lines.length > before) lineFeatures.push(changeFeature(held));
   }
   const kept: string[] = [];
+  const keptFeatures: ChangeFeature[] = [];
   for (const item of have.features) {
     if (named.has(`${item.kind} ${item.key}`)) continue;
     // An archived feature the file leaves out stays as it is, so the plan names none.
     if (item.status === 'archived') continue;
     if (madeInDashboard(item)) {
       // Apps screen review, round 3, CLI list item 1: Siren keeps it, and says so in the PUT answer's `kept`.
-      kept.push(`keeps feature ${featureName(item.kind, item.key)}, made in the dashboard. siren apps pull adds it to the file.`);
+      // Review round 3, C3-4: the hint runs as printed, so it names the app, and --yes replaces the file.
+      kept.push(`keeps feature ${featureName(item.kind, item.key)}, made in the dashboard. siren apps pull ${have.key} --yes adds it to the file.`);
+      keptFeatures.push(changeFeature(item));
       continue;
     }
     dropped.push({ item });
   }
-  return { isNew: false, lines, dropped, kept };
+  return { isNew: false, lines, lineFeatures, dropped, kept, keptFeatures };
 }
 
 /** One record that selects a dropped feature, named, with its page in the app when the tool knows the organization. */

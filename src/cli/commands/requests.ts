@@ -529,7 +529,12 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   if (data.length === 0) run.print('Siren sent no data.');
   else {
     run.print(out.bold('DATA'));
-    for (const line of dataLines(out, data, 2)) run.print(line);
+    // Review round 3, C3-12: the data in brief, one line a record, and --json gives it whole.
+    for (const line of dataLines(out, briefData(data), 2)) run.print(line);
+    // Only data the brief form shortened gets the line that says where the rest is.
+    const shortened = data.some(([, value]) => typeof value === 'object' && value !== null && (!Array.isArray(value) || value.some((item) => typeof item === 'object' && item !== null)));
+    const whole = `${run.command(`apps requests ${start} --json`)} prints all of it.`;
+    if (shortened) run.aside(out, out.rich ? out.dim(out.wrap('  ', whole)) : whole);
   }
 
   // An answered or applied request prints no tip, so it needs no lookup.
@@ -651,6 +656,37 @@ function dataLines(out: Style, entries: ReadonlyArray<readonly [string, unknown]
     for (const more of rest) lines.push(`${' '.repeat(at)}${more}`);
   }
   return lines;
+}
+
+/**
+ * The data with each record on one line: an object under a top-level key
+ * reads as `id 7605, status complete, total 2000`, a record inside it, such
+ * as a currency, by its id, and a list inside it by how many it holds. A
+ * list of records keeps a line for each, under its number. The ask about
+ * one sale printed 30 lines, down to its currency's symbol and position,
+ * and now prints 9 (review round 3, C3-12).
+ */
+function briefData(entries: ReadonlyArray<readonly [string, unknown]>): Array<readonly [string, unknown]> {
+  const short = (value: unknown): string => {
+    if (Array.isArray(value)) return `(${value.length})`;
+    if (typeof value === 'object' && value !== null) {
+      const { id, amount, currency } = value as Record<string, unknown>;
+      if (typeof amount === 'number' && typeof currency === 'string') return `${amount} ${currency}`;
+      return typeof id === 'string' || typeof id === 'number' ? String(id) : `(${Object.keys(value).length} fields)`;
+    }
+    return scalarText(value);
+  };
+  const line = (record: Record<string, unknown>) =>
+    Object.entries(record)
+      .map(([key, value]) => `${key} ${short(value)}`)
+      .join(', ');
+  return entries.map(([key, value]) => {
+    if (Array.isArray(value) && value.some((item) => typeof item === 'object' && item !== null && !Array.isArray(item))) {
+      return [key, Object.fromEntries(value.map((item, at) => [String(at + 1), typeof item === 'object' && item !== null && !Array.isArray(item) ? line(item as Record<string, unknown>) : item]))] as const;
+    }
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) return [key, line(value as Record<string, unknown>)] as const;
+    return [key, value] as const;
+  });
 }
 
 /** An object's entries, or a list's items under their numbers when one of them is an object or a list. Undefined for a value one line holds. */

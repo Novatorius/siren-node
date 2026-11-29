@@ -52,6 +52,27 @@ export function unpickedLine(item: AppFeature): string | undefined {
   return `No ${who} picks ${item.key} yet, so Siren never sends it. Pick it on ${pick.on} in the dashboard${recipe}.`;
 }
 
+/** `a`, `a and b`, `a, b and c`. */
+function listed(words: readonly string[]): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)!}`;
+}
+
+/**
+ * One line for every active feature no record picks yet, or undefined when
+ * the tool knows no picker for any of them (review round 3, C3-12). It
+ * replaced a line per feature, which printed three long lines in one
+ * apply. Features picked in different places say where each one goes.
+ */
+export function unpickedSummary(items: readonly AppFeature[]): string | undefined {
+  const known = items.filter((item) => PICKS[item.kind] !== undefined);
+  if (known.length === 0) return undefined;
+  const places = new Map<string, string[]>();
+  for (const item of known) places.set(PICKS[item.kind]!.on, [...(places.get(PICKS[item.kind]!.on) ?? []), item.key]);
+  const one = known.length === 1;
+  const where = places.size === 1 ? `${one ? 'it' : 'them'} on ${[...places.keys()][0]!}` : listed([...places].map(([on, keys]) => `${listed(keys)} on ${on}`));
+  return `Nothing picks ${listed(known.map((item) => item.key))} yet, so Siren never calls ${one ? 'it' : 'them'}. Pick ${where} in the dashboard.`;
+}
+
 /** One record that picks a feature, with its name and status when the tool could read them. */
 export interface PickingRecord {
   record: string;
@@ -74,23 +95,26 @@ export function pickingWords(use: PickingRecord): string {
 }
 
 /**
- * The command that takes `feature` off `use`, as a sentence, or undefined
- * when this build has no command for that record. The feature's kind says
- * which of the record's fields picks it (Apps screen review, round 2, item 4). feat/apps has
- * no record commands, so it answers undefined. pkt/cli-lean, which adds
- * `siren programs update` and the other record commands, fills this in.
- * `command` turns words into a command line with the flags that reach the
- * same Siren, and `read` reads a record's fields from it, so the line can
- * keep the record's other picks.
+ * The command that takes every one of `features` off `use` at once, as a
+ * sentence, or undefined when this build has no command for that record.
+ * One line per record, since a line per feature that kept the record's
+ * other picks as they stood put back what the line before took off (review
+ * round 3, C3-3). The features' kinds say which of the record's fields pick
+ * them (Apps screen review, round 2, item 4). feat/apps has no record
+ * commands, so it answers undefined. pkt/cli-lean, which adds `siren
+ * programs update` and the other record commands, fills this in. `command`
+ * turns words into a command line with the flags that reach the same Siren,
+ * and `read` reads a record's fields from it, so the line can keep the
+ * record's other picks.
  */
 export async function unpickLine(
   use: PickingRecord,
-  feature: { ref: string; kind: string },
+  features: ReadonlyArray<{ ref: string; kind: string }>,
   command: (words: string) => string,
   read?: (path: string, query: Record<string, string>) => Promise<unknown>,
 ): Promise<string | undefined> {
   void use;
-  void feature;
+  void features;
   void command;
   void read;
   return Promise.resolve(undefined);

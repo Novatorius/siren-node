@@ -90,11 +90,12 @@ describe('should-fix 14: login ends with what to do next', () => {
   });
 });
 
-describe("one-liner: a command's help names the global flags in one line", () => {
-  it('lists their names and points at siren --help, which explains them', async () => {
+describe("one-liner: a command's help leaves the global flags to siren --help (review round 3, C3-12)", () => {
+  it('names none of them, and siren --help explains them', async () => {
     const h = harness([]);
     expect(await h.run(['apps', 'list', '--help'])).toBe(0);
-    expect(h.out()).toContain('GLOBAL FLAGS\n  --sandbox, --live, --base-url, --org, --quiet, --verbose and --help work with\n  every command. siren --help explains them.\n');
+    expect(h.out()).not.toContain('GLOBAL FLAGS');
+    expect(h.out()).not.toContain('LEARN MORE');
     expect(h.out()).not.toContain('Skip the logo animation');
     const top = harness([]);
     expect(await top.run(['--help'])).toBe(0);

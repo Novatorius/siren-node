@@ -31,18 +31,20 @@ const DATA = {
 describe('the request view DATA', () => {
   const detail = () => reply(200, { ...requestRow({ sendCount: 0 }), data: DATA, answer: null, answeredByUser: null });
 
-  it('prints nested data as indented key and value lines, each list item under its number, and fits 80 columns in a terminal', async () => {
+  // Review round 3, C3-12: one line a record, a currency or a total by its value, and --json gives the data whole.
+  it('prints the data in brief, a line for each record and each list item under its number, and fits 80 columns in a terminal', async () => {
     const h = harness([detail(), reply(200, [appRecord()]), reply(200, [])]);
     h.signedIn();
     expect(await runCli(['apps', 'requests', APP_REQUEST_ID], tty(h)), h.err()).toBe(0);
     fits(h.out());
     const text = strip(h.out());
     const data = text.slice(text.indexOf('DATA\n'));
-    expect(data).toContain('\n  distribution\n    id         41\n    programId  7\n    total\n      amount    2500\n      currency  USD\n');
-    expect(data).toContain('\n  metrics\n    1\n      id' + ' '.repeat(14) + 'metric_0123456789abcdef\n');
-    expect(data).toContain('\n    2\n      id' + ' '.repeat(14) + 'metric_fedcba9876543210\n');
+    expect(data).toContain('\n  distribution  id 41, programId 7, total 2500 USD\n');
+    expect(data).toContain('\n    1  id metric_0123456789abcdef, collaboratorId 12, amount 1500, note A long\n');
+    expect(data).toContain('\n    2  id metric_fedcba9876543210, collaboratorId 13, amount 1000\n');
     expect(data).toContain('\n  tags          vip, spring\n');
     expect(data).toContain('\n  memo          null\n');
+    expect(data.replace(/\n +/g, " ")).toContain(`siren apps requests ${APP_REQUEST_ID} --json prints all of it.`);
     expect(data).not.toContain('{"');
   });
 
@@ -50,8 +52,8 @@ describe('the request view DATA', () => {
     const h = harness([detail(), reply(200, [appRecord()]), reply(200, [])]);
     h.signedIn();
     expect(await h.run(['apps', 'requests', APP_REQUEST_ID]), h.err()).toBe(0);
-    expect(h.out()).toContain('\n  distribution\n    id         41\n');
-    expect(h.out()).toContain(`note${' '.repeat(12)}A long note about this metric that runs past the edge of an 80 column terminal`);
+    expect(h.out()).toContain('\n  distribution  id 41, programId 7, total 2500 USD\n');
+    expect(h.out()).toContain('note A long note about this metric that runs past the edge of an 80 column terminal');
 
     const json = harness([detail(), reply(200, [appRecord()]), reply(200, [])]);
     json.signedIn();

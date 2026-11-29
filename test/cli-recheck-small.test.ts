@@ -32,11 +32,12 @@ describe("re-check should-fix 8: apps show reads the folder's app, and counts ar
     expect(h.paths()).toEqual([`GET /apps/${APP_KEY}`]);
   });
 
-  it('says "1 argument", not "1 arguments", with no app file', async () => {
+  it('names what is missing, with a line to type, with no app file (review round 3, C3-4)', async () => {
     const h = harness([]);
     h.signedIn();
     expect(await h.run(['apps', 'off'])).toBe(2);
-    expect(h.err()).toContain('siren apps off takes 1 argument, and got 0.');
+    expect(h.err()).toContain('Name the app, such as siren apps off acme-payouts.');
+    expect(h.err()).not.toContain('argument');
   });
 });
 
@@ -62,10 +63,10 @@ describe('re-check should-fix 11: the browser-login refusal says what the person
 
 describe('re-check should-fix 12: apps off keeps the command out of the headline', () => {
   it('prints a short ✓ headline and the command on a › tip', async () => {
-    const h = harness([reply(200, appRecord({ status: 'inactive' }))]);
+    const h = harness([reply(200, appRecord()), reply(200, appRecord({ status: 'inactive' }))]);
     h.signedIn();
     expect(await runCli(['apps', 'off', APP_KEY], tty(h))).toBe(0);
-    expect(strip(h.out())).toBe(`✓ ${APP_KEY} is off. Siren sends it nothing.\n› siren apps on ${APP_KEY} turns it back on.\n`);
+    expect(strip(h.out())).toBe(`✓ ${APP_KEY} is off. Siren sends it nothing.\n  Each call Siren skips waits as Needs attention, to send again once Acme is on.\n› siren apps on ${APP_KEY} turns it back on.\n`);
   });
 });
 

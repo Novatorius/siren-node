@@ -28,7 +28,8 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     h.signedIn();
     expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
     expect(h.paths()).toEqual([`DELETE /apps/${APP_KEY}`, `GET /apps/${APP_KEY}`, 'GET /programs/26']);
-    expect(flat(h.err())).toContain('Records still select its features: app:11 by program 26 · CLI review r2, deleted.');
+    // Review round 3, C3-3: one sentence per record, which names every feature it still selects.
+    expect(flat(h.err())).toContain('Program 26 · CLI review r2, though deleted, still selects app:11.');
     expect(h.err()).not.toContain('app:11 (1)');
   });
 
@@ -36,7 +37,7 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     const h = harness([reply(409, IN_USE), reply(200, pickedBy([{ record: 'program', id: 26 }])), reply(404, { error: { message: 'No record found with that ID.' } })]);
     h.signedIn();
     expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
-    expect(flat(h.err())).toContain('Records still select its features: app:11 by program 26.');
+    expect(flat(h.err())).toContain('Program 26 still selects app:11.');
   });
 });
 
