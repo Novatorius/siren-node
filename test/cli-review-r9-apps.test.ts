@@ -132,6 +132,15 @@ describe('review round 9, C9-1: the request views say Siren drops a moved progra
     expect(out).toContain('Program 63 pays another way now, so Siren drops this ask, and its sale earns nothing from the app.');
     expect(out).not.toContain('Turn the app on');
     expect(out).not.toContain('apps resend');
+    // Neither ask needs the admin, so the count says so.
+    expect(flat(h.err())).toContain(`Siren drops the 2 requests for ${KEY} in Acme (uat-org), live, and none needs you`);
+  });
+
+  it('--attention counts an ask that still needs a person apart from the ones Siren drops', async () => {
+    const own = { ...r9.held068b2570, id: 'apr_02e1c2f159ef2bbe8184cbd7cffa0a55', subject: { type: 'award', id: '39850:60:t7739' } };
+    const h = live(withRequests(OFF, [own, r9.held068b2570, r9.heldD5308966]));
+    expect(await h.run(['apps', 'requests', '--attention', '--app', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
+    expect(flat(h.err())).toContain(`1 request for ${KEY} needs you in Acme (uat-org), live, and Siren drops 2 more`);
   });
 
   it('the list reads such an ask as dropping', async () => {
