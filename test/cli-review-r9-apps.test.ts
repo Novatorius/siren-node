@@ -1,0 +1,210 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { HttpRequest, HttpResponse } from '../src/http';
+import { harness, session } from './cli-fakes';
+import { reply } from './http-fakes';
+
+/*
+ * Review round 9 (Source 17132), the apps findings: C9-1, an archive plan
+ * that said a moved program's open asks wait on a person while another
+ * record, a deleted one among them, selected the feature, and the apps
+ * side of C9-2, a hand answer to an ask whose program was deleted. Then
+ * the nits C9-n1, C9-n2, C9-n4 and C9-n5's plan line.
+ *
+ * review-r9.json holds Siren's answers from PR 1188's preview as the
+ * review saved them: app cli-review-r9 (app 40), whose feature pays
+ * (app:89) program 60 picks, programs 61 and 62 in the trash pick too, and
+ * whose two open asks belong to program 63, which pays 10% of each sale now.
+ */
+const r9 = JSON.parse(readFileSync(new URL('./fixtures/review-r9.json', import.meta.url), 'utf8')) as Record<string, any>;
+const UAT = 'https://uat.example.com/siren/v1';
+const KEY = 'cli-review-r9';
+/** siren.app.json with pays taken out, as the review left it. */
+const FILE = JSON.stringify({ version: 1, apps: { [KEY]: { name: 'CLI review r9', description: '', url: 'https://cli-review-r9.example.com/siren', features: { notify: { kind: 'postConversionAction', name: 'Approved conversions' } } } } }, null, 2);
+
+type Route = (request: HttpRequest, path: string, query: Record<string, string>) => HttpResponse | undefined;
+
+function live(route: Route) {
+  const h = harness([], { edition: 'production', env: { TZ: 'UTC' } });
+  h.signedIn({ [UAT]: session({ baseUrl: UAT, edition: 'production', orgSlug: 'uat-org' }) });
+  h.http.send = async (request) => {
+    h.http.requests.push(request);
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/^\/siren\/v1/, '');
+    return route(request, path, Object.fromEntries(url.searchParams)) ?? reply(404, { error: { message: `The fake has no ${request.method} ${path}.` } });
+  };
+  return h;
+}
+
+const PROGRAMS: Record<string, unknown> = { '/programs/60': r9.program60, '/programs/61': r9.program61, '/programs/63': r9.program63, '/programs/65': r9.program65 };
+
+/** Siren with app 40 as `app`, `asks` as its open asks by status, and the review's programs. */
+function siren(app: Record<string, any>, asks: Array<Record<string, any>>, programs: Record<string, unknown> = PROGRAMS, more: Route = () => undefined): Route {
+  return (request, path, query) =>
+    more(request, path, query) ??
+    (path === `/apps/${KEY}`
+      ? reply(200, app)
+      : path === '/apps'
+        ? reply(200, [app])
+        : path === '/apps/requests'
+          ? reply(200, { requests: asks.filter((ask) => query.status === undefined || ask.status === query.status) })
+          : programs[path] !== undefined
+            ? reply(200, programs[path])
+            : undefined);
+}
+
+const flat = (text: string) => text.replace(/\n {4,}/g, ' ');
+
+describe('review round 9, C9-1: the archive plan says Siren drops the open asks of a program that pays another way now', () => {
+  it('with program 60 picking pays and program 63 moved, it says Siren drops the asks of program 63 and no sale waits on a person', async () => {
+    const h = live(siren(r9.app40Two, [r9.held068b2570, r9.heldD5308966]));
+    h.write('siren.app.json', FILE);
+    expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
+    const out = h.out();
+    expect(flat(out)).toContain('Program 63 pays another way now, so Siren drops its 2 open asks, and those sales earn nothing from the app.\n');
+    expect(out).not.toContain('wait on a person');
+    // Review round 9, C9-n5: the programs in the trash are counted apart, with what they cost.
+    expect(out).toContain('  - archives feature pays (incentiveType): 1 record selects it, and 2 in the trash do too. Siren stops asking CLI review r9.');
+    expect(out).toContain('    Programs 61 and 62 are in the trash, so they earn nothing either way, and keep pays archived until you give each another incentiveType.');
+  });
+
+  it('--json splits the open asks between a person and the drop', async () => {
+    const h = live(siren(r9.app40Two, [r9.held068b2570, r9.heldD5308966]));
+    h.write('siren.app.json', FILE);
+    expect(await h.run(['apps', 'diff', '--json', '--base-url', UAT, '--live'])).toBe(3);
+    const removal = (JSON.parse(h.out()) as { changes: Array<Record<string, unknown>> }).changes.find((change) => change.op === 'remove')!;
+    expect(removal).toMatchObject({ openAsks: 2, waitingAsks: 0, droppedAsks: 2 });
+  });
+
+  it('an ask of a program that still pays through pays waits on a person, beside one Siren drops', async () => {
+    const own = { ...r9.held068b2570, id: 'apr_02e1c2f159ef2bbe8184cbd7cffa0a55', subject: { type: 'award', id: '39850:60:t7739' } };
+    const h = live(siren(r9.app40Two, [own, r9.heldD5308966]));
+    h.write('siren.app.json', FILE);
+    expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
+    expect(flat(h.out())).toContain(
+      `Then 1 sale waits on a person, since Siren holds an archived feature's open asks. siren apps requests --app ${KEY} --attention --base-url ${UAT} lists it. Program 63 pays another way now, so Siren drops its open ask, and that sale earns nothing from the app.`,
+    );
+  });
+
+  it("a deleted program's ask is said to earn nothing, and the deleted program is no record that keeps its asks waiting", async () => {
+    const app = { ...r9.app40Two, features: r9.app40Two.features.map((item: Record<string, unknown>) => (item.key === 'pays' ? { ...item, uses: 2, openRequests: 1, usedBy: [{ record: 'program', id: 65, name: 'CLI review r9 f', trashed: true }] } : item)) };
+    const ask = { ...r9.held068b2570, id: r9.request2f353273.id, subject: r9.request2f353273.subject };
+    const h = live(siren(app, [ask]));
+    h.write('siren.app.json', FILE);
+    expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
+    const out = flat(h.out());
+    expect(out).toContain('archives feature pays (incentiveType): only a record in the trash selects it, so Siren keeps it:');
+    expect(out).toContain('Program 65 is deleted, so the sale its open ask is about earns nothing from the app, whatever the answer.');
+    expect(out).not.toContain('wait on a person');
+    expect(out).not.toContain('waits on a person');
+  });
+
+  it("with the asks unread, a feature only records in the trash select reads round 8's drop line", async () => {
+    const app = { ...r9.app40Two, features: r9.app40Two.features.map((item: Record<string, unknown>) => (item.key === 'pays' ? { ...item, uses: 4, usedBy: (item.usedBy as unknown[]).slice(1) } : item)) };
+    const h = live(siren(app, [], PROGRAMS, (_request, path) => (path === '/apps/requests' ? reply(403, { error: { message: 'down' } }) : undefined)));
+    h.write('siren.app.json', FILE);
+    expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
+    expect(flat(h.out())).toContain('No program pays through it now, so Siren drops its 2 open asks, and those sales earn nothing from the app.');
+  });
+});
+
+/** Siren with `requests` whole by id, their list rows, the app's deliveries, and the review's programs. */
+function withRequests(app: Record<string, any>, requests: Array<Record<string, any>>, more: Route = () => undefined, programs: Record<string, unknown> = PROGRAMS): Route {
+  const rows = requests.map(({ data: _data, answer: _answer, answeredByUser: _user, attempts: _attempts, ...row }) => row);
+  return siren(app, rows, programs, (request, path, query) => {
+    const fromMore = more(request, path, query);
+    if (fromMore !== undefined) return fromMore;
+    const whole = requests.find((one) => path === `/apps/requests/${String(one.id)}`);
+    if (whole !== undefined) return reply(200, { attempts: [], data: {}, answer: null, answeredByUser: null, ...whole });
+    if (path === '/apps/requests' && query.idPrefix !== undefined) return reply(200, { requests: rows.filter((row) => String(row.id).startsWith(query.idPrefix!)), total: 1 });
+    if (path === `/apps/${KEY}/deliveries`) return reply(200, []);
+    return undefined;
+  });
+}
+
+const OFF = { ...r9.app40Two, status: 'inactive' };
+
+describe('review round 9, C9-1: the request views say Siren drops a moved program\'s held ask, and offer no resend', () => {
+  it('--attention gives the reason in its own words and offers no resend', async () => {
+    const h = live(withRequests(OFF, [r9.held068b2570, r9.heldD5308966]));
+    expect(await h.run(['apps', 'requests', '--attention', '--app', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
+    const out = `${h.out()}${h.err()}`;
+    expect(out).toContain('Program 63 pays another way now, so Siren drops this ask, and its sale earns nothing from the app.');
+    expect(out).not.toContain('Turn the app on');
+    expect(out).not.toContain('apps resend');
+  });
+
+  it('the list reads such an ask as dropping', async () => {
+    const h = live(withRequests(OFF, [r9.held068b2570]));
+    expect(await h.run(['apps', 'requests', '--app', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
+    expect(h.out()).toMatch(/068b2570\t[^\n]*\tdropping\n/);
+  });
+
+  it('the request view says why and prints no step', async () => {
+    const h = live(withRequests(OFF, [r9.held068b2570]));
+    expect(await h.run(['apps', 'requests', '068b2570', '--base-url', UAT, '--live']), h.err()).toBe(0);
+    expect(h.out()).toContain('  State     dropping: Program 63 pays another way now, so Siren drops this ask, and its sale earns nothing from the app.\n');
+    expect(`${h.out()}${h.err()}`).not.toMatch(/apps (resend|on|answer) /);
+  });
+});
+
+describe('review round 9, C9-2, the apps side: a held ask whose program was deleted', () => {
+  const held = { ...r9.held068b2570, id: r9.request2f353273.id, subject: r9.request2f353273.subject, sendCount: 1, status: 'needs_attention' };
+  const ANSWER = '{"outcome":"award","units":"USD","pool":300,"engagementIds":[41706]}';
+
+  it('the request view says the program is deleted, and offers only the close', async () => {
+    const h = live(withRequests(OFF, [held]));
+    expect(await h.run(['apps', 'requests', '2f353273', '--base-url', UAT, '--live']), h.err()).toBe(0);
+    expect(h.out()).toContain('  State     needs attention: Program 65 is deleted, so its sale earns nothing from the app, whatever the answer.\n');
+    const all = `${h.out()}${h.err()}`;
+    expect(all).toContain(`siren apps close 2f353273 --yes --base-url ${UAT} --live closes it.`);
+    expect(all).not.toMatch(/apps (resend|on|answer) /);
+  });
+
+  it("names the deleted program on Siren's 409 app_request_dropped, the refusal Siren's fix on PR 1188 gives", async () => {
+    const refusal = reply(409, { error: { message: 'Siren stopped waiting for this answer.', code: 'app_request_dropped', context: {} } });
+    const h = live(withRequests(OFF, [held], (request, path) => (request.method === 'POST' && path.endsWith('/answer') ? refusal : undefined)));
+    expect(await h.run(['apps', 'answer', '2f353273', '--body', ANSWER, '--base-url', UAT, '--live'])).toBe(1);
+    expect(h.err()).toBe(`siren: Program 65 is deleted, so Siren took no answer. Siren stopped waiting for this answer. Run siren apps requests ${String(held.id)} --base-url ${UAT} to see where it stands.\n`);
+  });
+});
+
+describe('review round 9, C9-n1: the request view of an ask held while its app is off and its feature archived', () => {
+  it('brings the feature back, turns the app on, then sends it', async () => {
+    const own = { ...r9.held068b2570, id: 'apr_02e1c2f159ef2bbe8184cbd7cffa0a55', subject: { type: 'award', id: '39850:60:t7739' } };
+    const h = live(withRequests(r9.app40Tell, [own]));
+    expect(await h.run(['apps', 'requests', '02e1c2f1', '--base-url', UAT, '--live']), h.err()).toBe(0);
+    const all = flat(`${h.out()}${h.err()}`);
+    expect(all).toContain(`siren apps apply --base-url ${UAT} --live brings back pays once siren.app.json names it again.`);
+    expect(all).toContain(`siren apps on ${KEY} --base-url ${UAT} --live then turns ${KEY} on.`);
+    expect(all).toContain(`siren apps resend 02e1c2f1 --base-url ${UAT} --live then sends it.`);
+    expect(all).not.toContain('apps answer');
+  });
+});
+
+describe('review round 9, C9-n2: apps show never says Siren never calls a feature whose tell it still holds', () => {
+  const tell = { id: 'apr_529036fb000000000000000000000000', appId: 40, feature: 'app:88', kind: 'postConversionAction', mode: 'tell', subject: { type: 'conversion', id: '5697' }, status: 'needs_attention', sendCount: 0, lastError: 'The app CLI review r9 is off, so Siren did not tell it.', createdAt: '2026-11-29T15:08:58+00:00' };
+
+  it('notify, picked by nothing with tell 529036fb held, gets its own line', async () => {
+    const h = live(siren(r9.app40Tell, [tell]));
+    expect(await h.run(['apps', 'show', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
+    const all = flat(`${h.out()}${h.err()}`);
+    expect(all).not.toMatch(/Nothing picks [^.]*notify/);
+    expect(all).toContain(`No record picks notify now, and Siren holds its tell 529036fb for you, which goes to the app if it's sent again. siren apps requests 529036fb --base-url ${UAT} shows it.`);
+  });
+
+  it('with no open tell, the line is as before', async () => {
+    const h = live(siren(r9.app40Tell, []));
+    expect(await h.run(['apps', 'show', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
+    expect(flat(`${h.out()}${h.err()}`)).toMatch(/Nothing picks notify yet, so Siren never calls it/);
+  });
+});
+
+describe('review round 9, C9-n4: the answer errors give an example an incentive ask takes', () => {
+  it('a body that is not JSON', async () => {
+    const h = live(() => undefined);
+    expect(await h.run(['apps', 'answer', '2f353273', '--body', '{outcome:award}', '--base-url', UAT, '--live'])).toBe(2);
+    expect(h.err()).toContain('as in {"outcome":"none"}.');
+    expect(h.err()).not.toContain('"paid"');
+  });
+});
