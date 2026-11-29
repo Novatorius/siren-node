@@ -298,6 +298,11 @@ describe('review round 5 fix walk: a refusal never wraps its command or ends it 
     expect(lines.slice(-2)).toEqual(['› Once program 47 pays another way, run this:', '  siren apps delete cli-fix-r5 --yes --base-url https://uat.example.com/siren/v1 --live']);
   });
 
+  it('keeps the words after a long command in the line above it', () => {
+    const refusal = new CliRefusal('launch.recipe.json has 2 problems.', { why: 'Nothing was made.', fixLead: 'Fix them in launch.recipe.json, then run', fix: 'siren recipes preview launch.recipe.json --base-url https://uat.example.com/siren/v1', fixWords: 'again' });
+    expect(strip(rich.error(refusal, false)).trimEnd().split('\n').slice(-2)).toEqual(['› Fix them in launch.recipe.json, then run this again:', '  siren recipes preview launch.recipe.json --base-url https://uat.example.com/siren/v1']);
+  });
+
   it('keeps a short command in its sentence', () => {
     const refusal = new CliRefusal('Nothing was turned off.', { why: 'It needs a yes.', fix: 'siren apps off acme --yes --live' });
     expect(strip(rich.error(refusal, false)).trimEnd().split('\n').at(-1)).toBe('› Run siren apps off acme --yes --live.');
