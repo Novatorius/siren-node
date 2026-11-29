@@ -96,10 +96,35 @@ export interface PickingRecord {
  * program is set up, and `POST /programs` does not.
  */
 export function paysNoConversionType(program: { incentiveType?: unknown; incentiveTypeArgs?: unknown } | null | undefined): boolean {
-  if (program === null || program === undefined || typeof program.incentiveType !== 'string' || !/^app:\d+$/.test(program.incentiveType)) return false;
-  const args = program.incentiveTypeArgs;
-  const types = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>).activeConversionTypes : undefined;
-  return !Array.isArray(types) || types.length === 0;
+  if (program === null || program === undefined || appIncentiveRef(program.incentiveType) === undefined) return false;
+  return conversionTypesOf(program.incentiveTypeArgs) === undefined;
+}
+
+/**
+ * The `app:{id}` a program's incentive type names, or undefined for one that
+ * is no app's: Siren's `{"id": "app:61", "name": "Your apps"}`, the bare
+ * `app:61` a write takes, or a label such as `Your apps (app:61)`.
+ */
+export function appIncentiveRef(value: unknown): string | undefined {
+  const id = typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>).id : value;
+  return typeof id === 'string' ? /\b(app:\d+)\b/.exec(id)?.[1] : undefined;
+}
+
+/**
+ * The conversion types a program's incentiveTypeArgs names, or undefined
+ * when it names none. Siren answers the list as JSON text, such as
+ * `"[\"sale\"]"`, and a write takes a list.
+ */
+export function conversionTypesOf(args: unknown): string[] | undefined {
+  let types = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>).activeConversionTypes : undefined;
+  if (typeof types === 'string') {
+    try {
+      types = JSON.parse(types) as unknown;
+    } catch {
+      types = undefined;
+    }
+  }
+  return Array.isArray(types) && types.length > 0 ? types.map(String) : undefined;
 }
 
 /**
