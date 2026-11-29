@@ -259,8 +259,9 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     { header: 'WHEN', cap: out.rich ? 12 : 25, cell: (row) => when(row.createdAt, zone, out) },
     // One app's list leaves out APP, since every row is that app's.
     ...(appKey === undefined ? [{ header: 'APP', cap: 18, cell: (row: AppRequestRecord) => clean(appsById.get(row.appId)?.key ?? `app ${row.appId}`) }] : []),
-    { header: 'FEATURE', cap: 18, cell: (row) => clean(kindName(row.kind).replace(/ action$/, '')) },
-    { header: 'ABOUT', cap: 16, cell: (row) => (row.subject ? clean(`${row.subject.type} ${row.subject.id}`) : '') },
+    // Review round 3, C3-n10: the feature's key, so two features of one kind read apart, and a sale as the Apps screen titles it.
+    { header: 'FEATURE', cap: 18, cell: (row) => clean(appsById.get(row.appId)?.features.find((item) => item.ref === row.feature)?.key ?? row.feature ?? kindName(row.kind)) },
+    { header: 'ABOUT', cap: 16, cell: (row) => (row.subject ? clean(subjectWords(row.subject)) : '') },
     { header: 'SENDS', cap: 5, cell: (row) => String(row.sendCount) },
     attention
       ? { header: 'WHY', cap: Number.POSITIVE_INFINITY, cell: (row) => (row.lastError ? out.red(clean(row.lastError)) : out.amber('No answer')) }
@@ -376,6 +377,28 @@ function fitting(columns: readonly Column[], rows: readonly AppRequestRecord[], 
 /** `cells` padded to each column's cap, for `--follow`, which prints one row at a time. */
 function padded(cells: readonly string[], columns: readonly Column[]): string {
   return cells.map((cell, at) => (at === cells.length - 1 ? cell : `${cell}${' '.repeat(Math.max(Math.max(columns[at]!.cap, columns[at]!.header.length) - visibleLength(cell), 0))}`)).join('  ');
+}
+
+/**
+ * What a request is about, as the Apps screen titles it: an ask about a
+ * sale's reward, whose subject is `award <opportunity>:<program>:t<sale>`,
+ * is `sale 7605`, and any other subject is its type and id (review round 3,
+ * C3-n10).
+ */
+export function subjectWords(subject: { type: string; id: string | number }): string {
+  const sale = subject.type === 'award' ? /^\d+:\d+:t(\d+)$/.exec(String(subject.id)) : null;
+  return sale === null ? `${subject.type} ${String(subject.id)}` : `sale ${sale[1]}`;
+}
+
+/** The sale an ask about a reward is for, from its `award` subject, or undefined for any other request. */
+export function awardSale(subject: { type: string; id: string | number } | null | undefined): { opportunity: number; program: number; sale: number } | undefined {
+  const match = subject?.type === 'award' ? /^(\d+):(\d+):t(\d+)$/.exec(String(subject.id)) : null;
+  return match === null || match === undefined ? undefined : { opportunity: Number(match[1]), program: Number(match[2]), sale: Number(match[3]) };
+}
+
+/** A request's state in a word, as the list prints it, so every view of one request says the same word (review round 3, C3-n10). */
+export function requestStateWord(row: Pick<AppRequestRecord, 'status' | 'mode'>): string {
+  return stateOf({ cyan: (text: string) => text, amber: (text: string) => text, green: (text: string) => text, dim: (text: string) => text } as unknown as Style, row as AppRequestRecord)[1];
 }
 
 /** A request's state: its mark, its word, and the color it takes in a terminal. */
@@ -496,7 +519,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
     ['State', out.rich ? paint(`${mark} ${state}`) : state],
     ['Kind', `${clean(request.mode)} · ${clean(kindLabel(request.kind))}`],
     ['App', `${appCell} · ${featureCell}`],
-    ...(request.subject ? [['About', clean(`${request.subject.type} ${request.subject.id}`)] as const] : []),
+    ...(request.subject ? [['About', clean(subjectWords(request.subject))] as const] : []),
     ['Created', when(request.createdAt, zone, out)],
     ['Answer', answer],
     ...(request.answer !== null && request.answer !== undefined ? [['From', `${who}${request.answeredAt ? ` at ${when(request.answeredAt, zone, out)}` : ''}`] as const] : []),

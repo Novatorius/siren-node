@@ -661,7 +661,7 @@ class AppFileCheck {
     const urlPath = `${path}.url`;
     if (app.url !== undefined && !this.unfilled.has(urlPath) && (typeof app.url !== 'string' || !isAppUrl(app.url))) {
       const variables = [...new Set(this.urlVariables.get(urlPath) ?? [])];
-      const rule = 'an https address, or http to localhost, 127.0.0.1 or host.docker.internal for a local Cloud';
+      const rule = 'an https address, or http to localhost, 127.0.0.1 or host.docker.internal';
       if (variables.length === 0) {
         this.problem(urlPath, this.where(urlPath), `${urlPath} must be ${rule}.`);
       } else {

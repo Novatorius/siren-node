@@ -110,9 +110,10 @@ describe('review round 2, C2-12: a folder with no key for an app Siren has', () 
     const h = harness([reply(200, appRecord()), reply(200, appRecord()), reply(200, appRecord())], { env: { SIREN_APP_URL: 'https://acme.example/siren' } });
     h.signedIn();
     expect(await h.run(['apps', 'pull', APP_KEY]), h.err()).toBe(0);
-    const tip = `.env.sandbox holds no key for ${APP_KEY}, which is fine when your service has one. siren apps rotate-key ${APP_KEY} would save a new one here and revoke the one in use.`;
+    // Review round 3, C3-12: what is missing, and the one command that fills it.
+    const tip = `.env.sandbox holds no key for ${APP_KEY}. If this folder needs one, siren apps rotate-key ${APP_KEY} saves a new one here and revokes the one in use.`;
     expect(flat(h.err())).toContain(tip);
-    expect(flat(h.err())).toContain(`siren apps rotate-secret ${APP_KEY} would save a new signing secret here, and every other copy would then need it.`);
+    expect(flat(h.err())).not.toContain('rotate-secret');
     const before = h.err().length;
     expect(await h.run(['apps', 'apply']), h.err()).toBe(0);
     expect(h.out()).toContain('already matches siren.app.json. Nothing to send.');

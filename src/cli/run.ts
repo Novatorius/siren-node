@@ -605,6 +605,16 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   let hintCommand = (words: string) => `siren ${words}`;
   // The Siren a failed command was talking to, for the line --verbose adds.
   let targetUrl: string | undefined;
+  let contextInUse: CommandContext | null = null;
+  // The organization the command acted in, as `Acme (acme)`, once it signed in, for a refusal that should name it.
+  const orgInUse = (): string | undefined => {
+    try {
+      const session = contextInUse?.current();
+      return session === undefined ? undefined : `${clean(session.orgName)} (${session.orgSlug === undefined ? session.orgId : clean(session.orgSlug)})`;
+    } catch {
+      return undefined;
+    }
+  };
   // Stills the first-run welcome when the command ends, if no output stilled it first.
   let settle = async () => undefined as void;
   try {
@@ -664,6 +674,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       ? null
       : new CommandContext(io, resolveTarget(flags, io.env, await remembered(io)), spec.readsOnly === true, spec.sessionOnly === true ? name : undefined, [name, ...args].join(' '));
     if (context !== null) context.orgFlag = typeof values.org === 'string' ? values.org : undefined;
+    contextInUse = context;
     targetUrl = context?.target.baseUrl;
     // A command that sends nothing names the Siren the next command would reach, the one logged in to included,
     // so init's Next keeps --live after a live login (CLI pass 3, should-fix 11). A target it can't settle keeps the flags as typed.
@@ -722,7 +733,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       return 2;
     }
     const verbose = argv.includes('--verbose') || io.env.SIREN_DEBUG === '1';
-    io.stderr(style.error(tokenRefusal(error, login) ?? asRefusal(error, targetUrl, { name, args: typedArgs, command: hintCommand }), verbose));
+    io.stderr(style.error(tokenRefusal(error, login) ?? asRefusal(error, targetUrl, { name, args: typedArgs, command: hintCommand, org: orgInUse() }), verbose));
     return 1;
   } finally {
     await settle();
@@ -734,7 +745,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
  * an error from Siren with its message as the headline and its status and
  * code as detail, and anything else by its message.
  */
-function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: Command | undefined; args: readonly string[]; command: (words: string) => string }): CliRefusal {
+function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: Command | undefined; args: readonly string[]; command: (words: string) => string; org?: string }): CliRefusal {
   if (error instanceof CliRefusal) return error;
   const message = (error instanceof Error ? error.message : String(error)).replace(/^Siren: /, '');
   const host = baseUrl === undefined ? 'Siren' : hostName(baseUrl);
@@ -751,7 +762,9 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: C
     if (/^apr_/.test(first) || error.code === 'app_request_not_found') {
       return new CliRefusal(`This organization has no request ${first}.`, { why: 'Siren found none with that id.', fix: typed.command('apps requests'), fixWords: 'to list the latest', detail });
     }
-    return new CliRefusal(`This organization has no app ${first}.`, { why: 'Siren found none with that key.', fix: typed.command('apps list'), fixWords: 'to list the apps', detail });
+    // Review round 3, C3-n23: the organization and the host, which show a session used by mistake.
+    const where = typed.org === undefined ? 'This organization' : `${typed.org} on ${host}`;
+    return new CliRefusal(`${where} has no app ${first}.`, { why: 'Siren found none with that key.', fix: typed.command('apps list'), fixWords: 'to list the apps', detail });
   }
   if (error.statusCode !== undefined && error.statusCode >= 500) {
     // Review round 2, C2-28: the why is a whole sentence, and --verbose promises only what it shows, the status and the host.
@@ -759,7 +772,13 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: C
     const why = /[.!?]$/.test(message.trim()) ? message.trim() : `${message.trim()}.`;
     return new CliRefusal(`${host} had a problem answering.`, { why, fixText: 'Try again in a minute. --verbose shows the status Siren answered with.', detail });
   }
-  return new CliRefusal(message, { why: `${host} refused it, so nothing more was sent.`, fixText: 'Fix what it names, then run the command again. --verbose shows the code.', detail });
+  // Review round 3, C3-n19: an answer that names nothing to fix, such as "Not found.", gets no line that says to fix what it names.
+  const names = message.replace(/^siren: /i, '').trim().split(/\s+/).length > 3;
+  return new CliRefusal(message, {
+    why: `${host} refused it, so nothing more was sent.`,
+    fixText: names ? 'Fix what it names, then run the command again. --verbose shows the code.' : 'Check the command and the Siren it went to. --verbose shows the status and the host.',
+    detail,
+  });
 }
 
 /** A command name the tool does not know, with the group it was typed in and the nearest real commands. */

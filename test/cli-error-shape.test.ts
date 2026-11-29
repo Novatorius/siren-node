@@ -129,7 +129,7 @@ const SCREENS: Screen[] = [
     },
     headline: "notify-crm can't change kind.",
   },
-  { name: 'show an app the organization lacks', argv: ['apps', 'show', 'nope-app'], replies: [appMissing()], setup: (h) => h.signedIn(), headline: 'This organization has no app nope-app.' },
+  { name: 'show an app the organization lacks', argv: ['apps', 'show', 'nope-app'], replies: [appMissing()], setup: (h) => h.signedIn(), headline: 'Acme (3) on sandbox.sirenaffiliates.com has no app nope-app.' },
   { name: 'add-key on an app with a key', argv: ['apps', 'add-key', APP_KEY, '--app-file', 'siren.app.json'], replies: [PartAnswers.keyExists()], setup: (h) => (h.signedIn(), h.write('siren.app.json', exampleFile)), headline: 'already has a key.' },
   { name: 'an organization the person is not in', argv: ['apps', 'list', '--org', 'nope'], replies: [AuthAnswers.memberships()], setup: (h) => h.signedIn(), headline: "You're not in an organization named nope." },
   { name: 'delete with no terminal and no --yes', argv: ['apps', 'delete', APP_KEY], setup: (h) => h.signedIn(), headline: 'Nothing deleted' },
@@ -170,7 +170,7 @@ describe('cli pass 3, must-fix 3: problems in siren.app.json print under the ✗
     expect(await runCli(['apps', 'apply'], tty(h))).toBe(1);
     const lines = strip(h.err()).trimEnd().split('\n');
     expect(lines[0]).toBe('✗ siren.app.json has a problem.');
-    expect(lines[1]).toBe('  The tool checks the file before it sends anything, so nothing was sent.');
+    expect(lines[1]).toBe('  Nothing was sent.');
     expect(lines[2]).toMatch(/^ {2}siren\.app\.json:\d+:\d+$/);
     expect(lines[3]).toMatch(/^ {4}apps\.acme-payouts\.url needs the environment variable SIREN_APP_URL/);
     // Pass 3 re-check, should-fix 9: the one problem is a variable that isn't set, so the fix names .env.

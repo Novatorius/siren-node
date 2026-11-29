@@ -34,8 +34,8 @@ describe('siren apps requests: the list', () => {
     expect(h.out()).toBe(
       [
         'ID\tWHEN\tAPP\tFEATURE\tABOUT\tSENDS\tSTATE',
-        'b79943ff\t2026-11-17T09:14:03+00:00\tacme-payouts\tPayout method\tpayout 88\t1\twaiting',
-        '01234567\t2026-11-16T08:00:00+00:00\tacme-payouts\tPost-conversion\tconversion 29\t1\tdelivered',
+        'b79943ff\t2026-11-17T09:14:03+00:00\tacme-payouts\tacme-ledger\tpayout 88\t1\twaiting',
+        '01234567\t2026-11-16T08:00:00+00:00\tacme-payouts\tnotify-crm\tconversion 29\t1\tdelivered',
         '',
       ].join('\n'),
     );
@@ -49,7 +49,7 @@ describe('siren apps requests: the list', () => {
     const h = harness([apps(), list(stuck), found(stuck)], { env: UTC });
     h.signedIn();
     expect(await h.run(['apps', 'requests', '--attention']), h.err()).toBe(0);
-    expect(h.out()).toBe(['ID\tWHEN\tAPP\tFEATURE\tABOUT\tSENDS\tWHY', 'b79943ff\t2026-11-17T09:14:03+00:00\tacme-payouts\tPayout method\tpayout 88\t3\tHost not found', ''].join('\n'));
+    expect(h.out()).toBe(['ID\tWHEN\tAPP\tFEATURE\tABOUT\tSENDS\tWHY', 'b79943ff\t2026-11-17T09:14:03+00:00\tacme-payouts\tacme-ledger\tpayout 88\t3\tHost not found', ''].join('\n'));
     expect(h.err()).toBe(['1 request needs you in Acme (3), sandbox', 'siren apps requests b79943ff shows it, and siren apps resend b79943ff sends it again.', ''].join('\n'));
   });
 

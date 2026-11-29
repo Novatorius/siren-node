@@ -80,10 +80,9 @@ describe('siren apps init: the success output', () => {
     expect(h.err()).toBe(
       [
         'Next',
-        "  1  Set SIREN_APP_URL to your handler's https address   in .env or your shell",
-        '  2  siren apps apply',
+        '  siren apps apply   once SIREN_APP_URL is set',
         '',
-        'Siren sends requests only to https, so run your handler on an https address.',
+        'Set SIREN_APP_URL in .env to the https address of your handler.',
         'Add features in siren.app.json. Your editor completes them.',
         '',
       ].join('\n'),
@@ -222,9 +221,9 @@ describe('siren apps list and show: tables (catalog mockup 2)', () => {
         '  Address   https://acme.example/siren',
         '  Key       sk_test_0a0a0a0a…',
         '',
-        'ID\tKEY\tKIND\tNAME',
-        'app:11\tnotify-crm\tPost-conversion action (postConversionAction)\tTell the CRM · archived',
-        'app:12\tacme-ledger\tPayout method (payoutMethod)\tAcme ledger',
+        'ID\tKEY\tKIND\tSTATE\tNAME',
+        'app:11\tnotify-crm\tPost-conversion action (postConversionAction)\tarchived\tTell the CRM',
+        'app:12\tacme-ledger\tPayout method (payoutMethod)\tactive\tAcme ledger',
         '',
       ].join('\n'),
     );

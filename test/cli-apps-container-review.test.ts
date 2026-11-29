@@ -68,8 +68,7 @@ describe('apps-sdk-container review fix 1: the command for a missing key fits th
     expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
     expect(h.printed()).not.toContain('to make a new key and save it there');
     expect(h.err().replace(/\n  /g, ' ')).toContain(
-      `.env.sandbox holds no key for ${KEY}, which is fine when your service has one. ` +
-        `siren apps rotate-key ${KEY} would save a new one here and revoke the one in use.`,
+      `.env.sandbox holds no key for ${KEY}. If this folder needs one, ` + `siren apps rotate-key ${KEY} saves a new one here and revokes the one in use.`,
     );
     expect(h.printed()).not.toContain('add-key');
   });
@@ -190,8 +189,8 @@ describe('apps-sdk-container review fix 4: a kind shows its readable name beside
     expect(await h.run(['apps', 'list']), h.err()).toBe(0);
     expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
     const out = h.out();
-    expect(out).toContain('\napp:11\tnotify-crm\tPost-conversion action (postConversionAction)\tTell the CRM\n');
-    expect(out).toContain('\napp:12\tacme-ledger\tPayout method (payoutMethod)\tAcme ledger\n');
+    expect(out).toContain('\napp:11\tnotify-crm\tPost-conversion action (postConversionAction)\tactive\tTell the CRM\n');
+    expect(out).toContain('\napp:12\tacme-ledger\tPayout method (payoutMethod)\tactive\tAcme ledger\n');
     expect(out).toContain('  + adds feature acme-ledger, Payout method (payoutMethod), named Acme ledger\n');
   });
 

@@ -35,7 +35,7 @@ export function tokenFrom(env: Readonly<Record<string, string | undefined>>): st
   if (value === undefined || value === '') return undefined;
   if (!PERSONAL_TOKEN.test(value.trim())) {
     throw new CliRefusal("SIREN_TOKEN isn't a Siren personal access token.", {
-      why: 'A personal access token starts siren_pat_. Nothing was sent.',
+      why: 'A personal access token is siren_pat_ and 48 characters from 0 to 9 and a to f. Nothing was sent.',
       fixText: 'Make one under API keys in the Siren dashboard, or unset SIREN_TOKEN.',
     });
   }

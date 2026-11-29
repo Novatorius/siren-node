@@ -216,7 +216,7 @@ describe('cli pass 1, finding 5: apps init writes a first app a newcomer can app
     // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error.
     expect(h.err()).toContain('.env');
     expect(h.err()).toContain('Your editor completes them.');
-    expect(h.err()).toContain('run your handler on an https address');
+    expect(h.err()).toContain('Set SIREN_APP_URL in .env to the https address of your handler.');
   });
 
   it('keeps the two env files out of git by name, so .env.example can still be committed', async () => {

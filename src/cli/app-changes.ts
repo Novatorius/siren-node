@@ -351,6 +351,7 @@ export function droppedLine(item: AppFeature, uses: number | undefined, appName 
   if (uses === 0) return { line: `removes feature ${name}: nothing selects it, so Siren deletes it`, records: [], more: 0 };
   const selects = uses === 1 ? '1 record selects' : `${uses} records select`;
   // With no records to list, as from a Siren that names none, the line says only what Siren does.
-  if (records.length === 0) return { line: `removes feature ${name}: ${selects} it, so Siren archives it and never calls it`, records, more: 0 };
-  return { line: `removes feature ${name}: ${selects} it, so Siren archives it. ${archiveWords(item.kind, appName)}`, records, more: Math.max(0, uses - records.length) };
+  // Review round 3, C3-n7: a feature records select is archived, not removed, and the verb says so.
+  if (records.length === 0) return { line: `archives feature ${name}: ${selects} it, so Siren keeps it and never calls it`, records, more: 0 };
+  return { line: `archives feature ${name}: ${selects} it. ${archiveWords(item.kind, appName)}`, records, more: Math.max(0, uses - records.length) };
 }
