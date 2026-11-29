@@ -5,6 +5,7 @@ import type { App, AppAnswer, AppRequestDetail, AppRequestListParams, AppRequest
 import { MAX_APP_ANSWER_BYTES } from '../../resources/apps';
 import { appKeyArgument, appKeyInFolder, orgNamed } from './apply';
 import { APP_FILE_NAME } from '../app-file';
+import { appIncentiveRef } from '../feature-picks';
 import { kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
@@ -226,10 +227,12 @@ export async function appsRequests(input: CommandInput): Promise<number> {
   const appNamed = (key: string): App => {
     const app = [...appsById.values()].find((candidate) => candidate.key === key);
     if (app === undefined && fromFile !== undefined) {
+      // Review round 8, C8-n7: the app may be one that was deleted, whose requests --all still lists.
       throw new CliRefusal(`${clean(session.orgName)} has no app ${appKey}.`, {
-        why: `${basename(run.appFilePath)} names it, and it isn't made yet.`,
+        why: `${basename(run.appFilePath)} names it, and Siren holds no app by that key. It isn't made yet, or it was deleted.`,
         fix: run.command('apps apply'),
         fixWords: 'to make it',
+        note: `${run.command('apps requests --all')} lists every app's requests, a deleted app's too.`,
       });
     }
     if (app === undefined) throw new CliRefusal(`${clean(session.orgName)} has no app ${appKey}.`, { why: '--app names it.', fix: run.command('apps list'), fixWords: 'to list the apps' });
@@ -320,7 +323,14 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     const one = out.command(unbroken(run.command(`apps requests ${newest}`)));
     // Review round 5, C5-4: each command on its own line.
     run.aside(out, out.next(`${one} shows ${attention ? 'it' : 'one'}.`));
-    if (attention && appsById.get(rows.at(-1)!.appId)?.status === 'active') run.aside(out, out.next(`${out.command(unbroken(run.command(`apps resend ${newest}`)))} sends it${rows.at(-1)!.sendCount === 0 ? '' : ' again'}.`));
+    const newestApp = appsById.get(rows.at(-1)!.appId);
+    const resend = `${out.command(unbroken(run.command(`apps resend ${newest}`)))} ${rows.at(-1)!.sendCount === 0 ? 'sends it' : 'sends it again'}`;
+    // Review round 8, C8-n3: Siren refuses to send an ask whose feature is archived, so the tip brings the feature back first.
+    const archived = newestApp?.features.find((item) => item.ref === rows.at(-1)!.feature && item.status === 'archived');
+    if (attention && newestApp?.status === 'active' && archived !== undefined) {
+      run.aside(out, out.next(`${out.command(unbroken(run.command('apps apply')))} brings back ${clean(archived.key)} once ${APP_FILE_NAME} names it again.`));
+      run.aside(out, out.next(`Then ${resend}.`));
+    } else if (attention && newestApp?.status === 'active') run.aside(out, out.next(`${resend}.`));
     if (fromFile !== undefined) run.aside(out, out.next(`${out.command(run.command('apps requests --all'))} lists every app's.`));
     if (missing.length > 0) run.aside(out, ['', ...missing].join('\n'));
     return 0;
@@ -612,6 +622,8 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   // Review round 6, C6-2: the sends Siren lists on the request say whether any reached the app.
   const reach = sendReach(request.attempts);
   const failed = sendFailed(request, reach);
+  // Review round 8, C8-n4: a send Siren queued and hasn't tried goes out on its own, and a resend then would send it twice.
+  const queued = (request.status === 'pending' || request.status === 'sent') && (request.sendCount === 0 || reach?.reach === 'untried');
   const [mark, word, paint] = stateOf(out, request, reach);
   const reason = stateReason(request, reach);
   const state = reason === null ? word : `${word}: ${clean(reason)}`;
@@ -660,7 +672,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
       .filter((delivery) => delivery.eventId.startsWith(`${id}.`))
       .sort((a, b) => sendNumber(a.eventId) - sendNumber(b.eventId));
     // Review round 6, C6-n7: a request Siren never sent says so.
-    if (sends.length === 0) run.print(request.sendCount === 0 ? "Siren hasn't sent it yet." : "Siren holds no send of it among the app's latest 50 deliveries.");
+    if (sends.length === 0) run.print(request.sendCount === 0 ? (queued ? "Siren hasn't sent it yet, and sends it on its own." : "Siren hasn't sent it yet.") : "Siren holds no send of it among the app's latest 50 deliveries.");
     else {
       const width = out.rich ? out.width : Number.POSITIVE_INFINITY;
       const table = sends.map((send) => [
@@ -691,7 +703,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   // Review round 5, C5-3: the tip names resend only for a request Siren will send again (AppRequestService::resend
   // on Siren PR 1188), and only while its app and feature are there to take it. Every command sits on its own line.
   // An answered request is being applied, so it prints no tip, as before.
-  if (request.status === 'answered' || !resendable(request) || app === undefined || feature?.status === 'archived') return 0;
+  if (request.status === 'answered' || !resendable(request) || app === undefined || feature?.status === 'archived' || (queued && app.status === 'active')) return 0;
   const short = (await idLabelFor(run, id, start))(id);
   run.print('');
   // A tell takes no answer, and Siren answers 422 to one (CLI pass 3, should-fix 8), so only an ask offers answer.
@@ -756,6 +768,10 @@ export async function appsAnswer(input: CommandInput): Promise<number> {
     receipt = await run.siren().apps.requests.answer(id, answer as AppAnswer);
   } catch (error) {
     const tell = appErrorCode(error) === AppErrorCode.AnswerInvalid && (await run.siren().apps.requests.retrieve(id).catch(() => undefined))?.mode === 'tell';
+    if (!tell) {
+      const moved = await movedProgramRefusal(run, error, id);
+      if (moved !== undefined) throw moved;
+    }
     throw answerRefusal(run, error, id, tell);
   }
   const out = styleFor(io, 'stdout', values);
@@ -968,6 +984,37 @@ async function notResendableRefusal(run: ReturnType<typeof contextOf>, id: strin
     });
   }
   return new CliRefusal('Siren sent nothing.', { why: said, ...see });
+}
+
+/** The answer route's codes {@link answerRefusal} already words, which say nothing about the program. */
+const WORDED_ANSWER_CODES: ReadonlySet<string> = new Set<string>([AppErrorCode.NotNeedingAttention, AppErrorCode.Dropped, AppErrorCode.RequestClosed, AppErrorCode.FeatureArchived, AppErrorCode.AlreadyAnswered]);
+
+/**
+ * The refusal for an answer Siren turned down because the ask's program no
+ * longer pays through the ask's feature (review round 8, C8-2), or
+ * undefined for any other refusal. Siren took such an answer before and
+ * used the program's own rule in its place, and PR 1188 is to refuse it
+ * with a 409. The code is new, so the tool reads the request and its
+ * program on a 409 or 422 whose code it doesn't word, and names the
+ * program only when its incentive is another feature's or no app's.
+ */
+async function movedProgramRefusal(run: ReturnType<typeof contextOf>, error: unknown, id: string): Promise<CliRefusal | undefined> {
+  if (!(error instanceof SirenError) || (error.statusCode !== 409 && error.statusCode !== 422)) return undefined;
+  const code = appErrorCode(error);
+  if (code !== undefined && WORDED_ANSWER_CODES.has(code)) return undefined;
+  const siren = run.siren();
+  const request = await siren.apps.requests.retrieve(id).catch(() => undefined);
+  if (request === undefined || request.kind !== 'incentiveType') return undefined;
+  const programId = Number((request.data as { program?: { id?: unknown } } | undefined)?.program?.id);
+  if (!Number.isInteger(programId) || programId <= 0) return undefined;
+  const program = (await siren.programs.retrieve(programId, { fields: ['id', 'name', 'incentiveType'] }).catch(() => undefined)) as { incentiveType?: unknown } | undefined;
+  if (program === undefined || appIncentiveRef(program.incentiveType) === request.feature) return undefined;
+  const said = sentence(clean(error.message.replace(/^Siren: /, '')));
+  return new CliRefusal(`Program ${programId} no longer pays through ${clean(request.feature)}, so Siren took no answer.`, {
+    why: `${said}${code === undefined || KNOWN_CODES.has(code) ? '' : ` Siren's code: ${code}.`} The program pays by its own rule now.`,
+    fix: run.command(`apps requests ${id}`),
+    fixWords: 'to see where it stands',
+  });
 }
 
 /** Text that ends in a full stop, so the tool's next words never run on from Siren's (review round 5, C5-n6). */

@@ -368,7 +368,10 @@ describe("CLI pass 3, should-fix 7: in an app's folder, the list is that app's",
     h.signedIn();
     h.write('siren.app.json', appFile);
     expect(await h.run(['apps', 'requests'])).toBe(1);
-    expect(h.err()).toContain(`siren: Acme has no app ${APP_KEY}. siren.app.json names it, and it isn't made yet. Run siren apps apply to make it.`);
+    // Review round 8, C8-n7: a deleted app reads the same, so the line names both, and the list that still holds its requests.
+    expect(h.err()).toContain(
+      `siren: Acme has no app ${APP_KEY}. siren.app.json names it, and Siren holds no app by that key. It isn't made yet, or it was deleted. Run siren apps apply to make it.\nsiren apps requests --all lists every app's requests, a deleted app's too.\n`,
+    );
   });
 
   it('names the app while following', async () => {

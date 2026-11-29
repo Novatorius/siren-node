@@ -489,7 +489,8 @@ export async function appsApply(input: CommandInput): Promise<number> {
   if (addressChanged) for (const name of parsed.filled) rows.push(['URL from', `${name}${shell(name) ? '' : ' in .env'}`]);
   if (app.features.some((item) => item.status === 'archived')) {
     const again = unbroken(run.command(input.args[0] === undefined ? 'apps apply' : `apps apply ${shown}`));
-    tips.push(`Siren keeps an archived feature while a record selects it, and never calls it. Name it in ${shown} again and run ${again} to bring it back.`);
+    // Review round 8, C8-1: Siren keeps it for an open ask too, which it holds for a person.
+    tips.push(`Siren keeps an archived feature while a record selects it or an open ask waits on it, and never calls it. Name it in ${shown} again and run ${again} to bring it back.`);
   }
   if (!app.created) {
     const tip = await missingKeyTip(run, key, envName, envPath, app.apiKey !== null && app.apiKey !== undefined);
@@ -537,7 +538,7 @@ interface Plan {
   /** Beside each of `lines`, the feature it is about, or null for a line about the app. */
   lineFeatures: Array<ChangeFeature | null>;
   /** Under each line, the records it names: for a dropped feature, each record that selects it, and how many more `usedBy` left out. */
-  details: Array<{ records: DroppedRecord[]; more: number }>;
+  details: Array<{ records: DroppedRecord[]; more: number; openAsks: number; after?: string }>;
   envPath: string;
   /** False when Siren holds the app and it is off, true when it is on, undefined for a new app. */
   on: boolean | undefined;
@@ -647,7 +648,11 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   }
   // `GET /apps/{key}` gives each feature its `uses` for a person who may change the app (GetApp.php),
   // so apply reads no feature route, which a personal access token cannot reach.
-  const uses = changes.dropped.map(({ item }) => (typeof item.uses === 'number' ? item.uses : undefined));
+  // Review round 8, C8-1: Siren's `uses` counts a feature's open asks with its records, and `openRequests` holds the
+  // asks apart, so the records are the difference, as the delete reads them (review round 7, C7-2).
+  const open = changes.dropped.map(({ item }) => (typeof item.uses === 'number' && typeof item.openRequests === 'number' ? Math.max(0, Math.min(item.openRequests, item.uses)) : 0));
+  const uses = changes.dropped.map(({ item }, at) => (typeof item.uses === 'number' ? item.uses - open[at]! : undefined));
+  const waiting = unbroken(run.command(`apps requests --app ${key} --attention`));
   changes.dropped.forEach(({ item }, at) => refuseKindChange(item, uses[at], params.features ?? [], shown));
   // Apps screen review, round 2, item 2: each record that selects a dropped feature, named and linked, with what it loses.
   const org = session.orgSlug;
@@ -662,6 +667,8 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
         const url = linked(use.record, use.id);
         return { ...use, ...(use.name === undefined ? {} : { name: clean(use.name) }), ...(url === undefined ? {} : { url }) };
       }),
+      open[at],
+      waiting,
     ),
   );
   const on = current === undefined ? undefined : current.status === 'active';
@@ -676,7 +683,7 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
     changes,
     lines: [...changes.lines, ...removals.map(({ line }) => line)],
     lineFeatures: [...changes.lineFeatures, ...changes.dropped.map(({ item }) => changeFeature(item))],
-    details: [...changes.lines.map(() => ({ records: [], more: 0 })), ...removals.map(({ records, more }) => ({ records, more }))],
+    details: [...changes.lines.map(() => ({ records: [], more: 0, openAsks: 0 })), ...removals.map(({ records, more, openAsks, after }) => ({ records, more, openAsks, ...(after === undefined ? {} : { after }) }))],
     envPath,
     on,
     current,
@@ -774,12 +781,14 @@ function printPlan(run: CommandContext, out: Style, plan: Plan): void {
     const [first = '', ...rest] = out.rich ? wrapWords(line, out.width - 4) : [line];
     run.print(`  ${planMarker(out, line)} ${first}`);
     for (const more of rest) run.print(`    ${more}`);
-    const detail = plan.details[at] ?? { records: [], more: 0 };
+    const detail = plan.details[at] ?? { records: [], more: 0, openAsks: 0 };
     for (const record of [...detail.records.map(droppedRecordWords), ...(detail.more > 0 ? [`and ${detail.more} more`] : [])]) {
       const [head = '', ...tail] = out.rich ? wrapWords(record, out.width - 8) : [record];
       run.print(`      ${head}`);
       for (const more of tail) run.print(`        ${more}`);
     }
+    // Review round 8, C8-1: the sales an archived feature's open asks hold, which then wait on a person.
+    if (detail.after !== undefined) for (const more of out.rich ? wrapWords(detail.after, out.width - 4) : [detail.after]) run.print(`    ${more.replace(/\u00a0/g, ' ')}`);
   }
   keptLines(run, out, plan);
   const address = plan.params.url == null ? undefined : shownUrl(plan.params.url);
@@ -829,6 +838,7 @@ function planData(plan: Plan): Record<string, unknown> {
       text,
       feature: plan.lineFeatures[at] ?? null,
       ...((plan.details[at]?.records.length ?? 0) > 0 ? { records: plan.details[at]!.records, moreRecords: plan.details[at]!.more } : {}),
+      ...((plan.details[at]?.openAsks ?? 0) > 0 ? { openAsks: plan.details[at]!.openAsks, waiting: plan.details[at]!.after?.replace(/\u00a0/g, ' ') } : {}),
     })),
     kept: plan.changes.kept.map((text, at) => ({ text, feature: plan.changes.keptFeatures[at] ?? null })),
     sendsTo: plan.changes.isNew ? origin : null,
@@ -889,7 +899,8 @@ function shortPath(cwd: string, path: string): string {
  * 2, finding 3). A kind locks once Siren makes the feature, so the plan
  * would delete it or archive it and make a new one with a new `app:{id}`,
  * and a record that stores the old id would keep pointing at the old one.
- * `uses` is how many records select it, undefined when that read failed.
+ * `uses` is how many records select it, without its open asks (review round
+ * 8, C8-1), undefined when that read failed.
  */
 function refuseKindChange(item: AppFeature, uses: number | undefined, wanted: readonly AppFeatureDeclaration[], shown: string): void {
   const next = wanted.find((feature) => feature.key === item.key && feature.kind !== item.kind);
@@ -1164,9 +1175,21 @@ export async function appsShow(input: CommandInput): Promise<number> {
     run.print('');
     for (const line of out.table(HEADERS, features, width)) run.print(line);
   }
-  const unpicked = counted ? unpickedSummary(app.features.filter((item) => item.status === 'active' && recordsPicking(item) === 0)) : undefined;
-  if (unpicked !== undefined && out.rich) run.print('');
+  // Review round 8, C8-n2: a feature no record picks still has its open asks sent, so it gets its own line, never "never calls it".
+  const asking = (item: AppFeature) => (typeof item.openRequests === 'number' ? item.openRequests : 0);
+  const unpicked = counted ? unpickedSummary(app.features.filter((item) => item.status === 'active' && recordsPicking(item) === 0 && asking(item) === 0)) : undefined;
+  const stillAsked = counted ? app.features.filter((item) => item.status === 'active' && recordsPicking(item) === 0 && asking(item) > 0) : [];
+  if ((unpicked !== undefined || stillAsked.length > 0) && out.rich) run.print('');
   if (unpicked !== undefined) run.aside(out, out.next(clean(unpicked)));
+  for (const item of stillAsked) {
+    const count = asking(item);
+    run.aside(
+      out,
+      out.next(
+        `No record picks ${clean(item.key)} now, and Siren still sends its ${count === 1 ? 'open ask' : `${count} open asks`} until ${count === 1 ? "it's" : "they're"} answered or closed. ${out.command(unbroken(run.command(`apps requests --app ${clean(app.key)}`)))} lists ${count === 1 ? 'it' : 'them'}.`,
+      ),
+    );
+  }
   if (attentionCount(app) > 0) attentionTip(run, out, app);
   return 0;
 }
@@ -1474,7 +1497,8 @@ export async function appsDelete(input: CommandInput): Promise<number> {
       const out = styleFor(io, 'stdout', values);
       run.print(out.warning(`Deleting ${out.bold(key)} from ${orgNamed(session)} can't be undone.`));
       run.print(out.rich ? out.wrap('  ', `It revokes the key. Type ${out.bold(key)} to delete it.`) : `It revokes the key. Type ${key} to delete it.`);
-      typed = (await io.prompt('Key: ')).trim();
+      // Review round 8, C8-n6: "App key", so no one pastes the API key here and prints it on the screen.
+      typed = (await io.prompt('App key: ')).trim();
     }
     if (typed !== key) {
       throw new CliRefusal(io.interactive ? `Nothing deleted: you typed something other than ${key}.` : 'Nothing deleted: deleting needs a yes.', {
@@ -1673,22 +1697,34 @@ const CLOSE_LINES = 5;
  * The lines that end the app's open asks (review round 7, C7-2): one
  * `apps close` line for each ask a person may close, which runs as printed,
  * and a line for each that waits on Siren, such as an answer being applied.
- * `closing` lists the short ids the close lines end, for the delete's lead.
+ * Two or more close lines share one sentence above them (review round 8,
+ * C8-n1). `closing` lists the short ids the close lines end, for the
+ * delete's lead, and `rest` counts the closable asks past them.
  */
-function openAskSteps(run: CommandContext, key: string, asks: readonly AppRequestRecord[]): { steps: string[]; closing: string[] } {
+function openAskSteps(run: CommandContext, key: string, asks: readonly AppRequestRecord[]): { steps: string[]; closing: string[]; rest: number } {
   const steps: string[] = [];
   const closing: string[] = [];
   const closable = asks.filter((ask) => CLOSABLE_STATUSES.includes(ask.status) && (ask.answeredBy === null || ask.answeredBy === undefined) && ask.kind !== 'payoutMethod' && ask.kind !== 'fulfillmentMethod');
   const waiting = asks.filter((ask) => !closable.includes(ask));
-  for (const ask of closable.slice(0, CLOSE_LINES)) {
-    const short = shortId(ask.id);
+  const shown = closable.slice(0, CLOSE_LINES);
+  const sales = shown.filter((ask) => awardSale(ask.subject) !== undefined).length;
+  if (shown.length === 1) {
+    const short = shortId(shown[0]!.id);
     closing.push(short);
-    const about = awardSale(ask.subject) === undefined ? '' : ', and its sale earns nothing from the app';
-    steps.push(`Close ${short} first${about}: ${unbroken(run.command(`apps close ${short} --yes`))}`);
+    steps.push(`Close ${short} first${sales === 1 ? ', and its sale earns nothing from the app' : ''}: ${unbroken(run.command(`apps close ${short} --yes`))}`);
+  } else if (shown.length > 1) {
+    const about = sales === shown.length ? ', and their sales earn nothing from the app' : sales > 0 ? ', and the sales they ask about earn nothing from the app' : '';
+    steps.push(`Close ${closable.length > CLOSE_LINES ? `these ${shown.length} asks` : 'these asks'} first${about}:`);
+    for (const ask of shown) {
+      const short = shortId(ask.id);
+      closing.push(short);
+      // Indented with no-break spaces, which print as spaces, so each command sits under the sentence whole.
+      steps.push(`\u00a0\u00a0${unbroken(run.command(`apps close ${short} --yes`))}`);
+    }
   }
-  if (closable.length > CLOSE_LINES) {
-    const more = closable.length - CLOSE_LINES;
-    steps.push(`${more} more ${more === 1 ? 'ask waits' : 'asks wait'} to be closed, which ${unbroken(run.command(`apps requests --app ${key}`))} lists.`);
+  const rest = Math.max(0, closable.length - CLOSE_LINES);
+  if (rest > 0) {
+    steps.push(`${rest} more ${rest === 1 ? 'ask waits' : 'asks wait'} to be closed, which ${unbroken(run.command(`apps requests --app ${key}`))} lists.`);
   }
   for (const ask of waiting) {
     const short = shortId(ask.id);
@@ -1696,7 +1732,7 @@ function openAskSteps(run: CommandContext, key: string, asks: readonly AppReques
     else if (ask.kind === 'payoutMethod' || ask.kind === 'fulfillmentMethod') steps.push(`Answer ${short} by hand with what the app did, which ${unbroken(run.command(`apps requests ${short}`))} shows.`);
     else steps.push(`Send ${short} again to apply the answer it holds: ${unbroken(run.command(`apps resend ${short}`))}`);
   }
-  return { steps, closing };
+  return { steps, closing, rest };
 }
 
 /**
@@ -1727,7 +1763,9 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
   const uses = counted.map(([ref, count]) => [ref, recordsOf(ref, count)] as const).filter(([, count]) => count > 0);
   const open = typeof data.openRequests === 'number' ? data.openRequests : 0;
   const asks = open > 0 && app !== undefined ? await openAsksOf(run, app.id) : undefined;
-  const ending = asks === undefined || asks.length === 0 ? { steps: [], closing: [] } : openAskSteps(run, key, asks);
+  const ending = asks === undefined || asks.length === 0 ? { steps: [], closing: [], rest: 0 } : openAskSteps(run, key, asks);
+  // Review round 8, C8-n1: with more asks than close lines, the delete waits for the rest too, so its lead says so.
+  const thenRun = ending.rest > 0 ? 'Once every open ask is closed, run' : 'Then run';
   const why: string[] = [];
   if (uses.length > 0) why.push(`Records still select its features: ${uses.map(([ref, count]) => `${ref} (${String(count)})`).join(', ')}.`);
   if (open > 0) {
@@ -1740,7 +1778,7 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
   const headline = `${key} is still in use, so Siren kept it.`;
   const deleteAgain = run.command(`apps delete ${key} --yes`);
   if (uses.length === 0) {
-    if (ending.steps.length > 0) return new CliRefusal(headline, { why: why.join(' '), steps: ending.steps, fixLead: 'Then run', fix: deleteAgain });
+    if (ending.steps.length > 0) return new CliRefusal(headline, { why: why.join(' '), steps: ending.steps, fixLead: thenRun, fix: deleteAgain });
     return new CliRefusal(headline, { why: why.join(' '), fixLead: 'Answer its open asks, or wait for them to end, then run', fix: deleteAgain });
   }
   const status = app?.status;
@@ -1770,7 +1808,7 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
     return new CliRefusal(headline, {
       why: why.join(' '),
       steps: [...steps, ...ending.steps],
-      fixLead: 'Then run',
+      fixLead: thenRun,
       fix: deleteAgain,
       fixWords: 'again',
       ...(status === 'inactive' ? {} : { note: `${run.command(`apps off ${key}`)} turns it off instead, and keeps what it already did.` }),

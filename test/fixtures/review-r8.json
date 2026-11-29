@@ -1,0 +1,561 @@
+{
+  "_about": "Review round 8 (Source 17113), read on PR 1188's preview on 2026-11-29 as the review saved it, key prefixes redacted. app38 is GET /apps/cli-review-r8 with program 58 picking pays (app:85) and three open asks on it (get-app.pipe), app38Repaid the same after program 58 moved to 10% of each sale (get-app2.pipe). request0444827d is the ask about sale 7712 answered by hand with a pool of 250 and applied, request0444827dHeld the same ask before the answer, held while pays was archived. list rows: d6cf9fa6 held while pays was archived, bc499b4b queued and never tried, and the six open asks of the six-ask delete. program58Percent is program 58 after it moved to 10%.",
+  "app38": {
+    "id": 38,
+    "key": "cli-review-r8",
+    "name": "CLI review r8",
+    "description": "",
+    "status": "active",
+    "source": "code",
+    "contacts": [],
+    "dateCreated": "2026-11-29T11:13:27+00:00",
+    "dateModified": "2026-11-29T11:19:19+00:00",
+    "url": "https://cli-review-r8.example.com/siren",
+    "events": [],
+    "scopes": [],
+    "apiKeyPrefix": "sk_live_<redacted>",
+    "apiKey": {
+      "id": 44,
+      "prefix": "sk_live_<redacted>",
+      "lastFour": "e7a7",
+      "scopes": [],
+      "propertyId": null,
+      "lastUsedAt": "2026-11-29T11:19:36+00:00",
+      "dateCreated": "2026-11-29T11:13:27+00:00"
+    },
+    "address": {
+      "id": 37,
+      "url": "https://cli-review-r8.example.com/siren",
+      "events": [],
+      "status": "active",
+      "dateCreated": "2026-11-29T11:13:27+00:00"
+    },
+    "features": [
+      {
+        "id": 84,
+        "ref": "app:84",
+        "appId": 38,
+        "kind": "postConversionAction",
+        "key": "notify",
+        "name": "Approved conversions",
+        "description": "",
+        "settings": null,
+        "status": "active",
+        "origin": "file",
+        "dateCreated": "2026-11-29T11:13:27+00:00",
+        "dateModified": "2026-11-29T11:13:27+00:00",
+        "eventTypeId": null,
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null,
+        "uses": 1,
+        "openRequests": 0,
+        "usedBy": [
+          {
+            "record": "program",
+            "id": 58,
+            "name": "CLI review r8"
+          }
+        ]
+      },
+      {
+        "id": 85,
+        "ref": "app:85",
+        "appId": 38,
+        "kind": "incentiveType",
+        "key": "pays",
+        "name": "CLI review r8 pays",
+        "description": "",
+        "settings": {
+          "conversionTypes": [
+            "sale"
+          ]
+        },
+        "status": "active",
+        "origin": "file",
+        "dateCreated": "2026-11-29T11:13:27+00:00",
+        "dateModified": "2026-11-29T11:13:27+00:00",
+        "eventTypeId": null,
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null,
+        "uses": 4,
+        "openRequests": 3,
+        "usedBy": [
+          {
+            "record": "program",
+            "id": 58,
+            "name": "CLI review r8"
+          }
+        ]
+      }
+    ],
+    "eventsAccess": {
+      "entitled": true,
+      "requiredCapability": null,
+      "requiredPlan": null
+    },
+    "needsAttention": 0,
+    "waitingSales": 3
+  },
+  "app38Repaid": {
+    "id": 38,
+    "key": "cli-review-r8",
+    "name": "CLI review r8",
+    "description": "",
+    "status": "active",
+    "source": "code",
+    "contacts": [],
+    "dateCreated": "2026-11-29T11:13:27+00:00",
+    "dateModified": "2026-11-29T11:19:19+00:00",
+    "url": "https://cli-review-r8.example.com/siren",
+    "events": [],
+    "scopes": [],
+    "apiKeyPrefix": "sk_live_<redacted>",
+    "apiKey": {
+      "id": 44,
+      "prefix": "sk_live_<redacted>",
+      "lastFour": "e7a7",
+      "scopes": [],
+      "propertyId": null,
+      "lastUsedAt": "2026-11-29T11:19:36+00:00",
+      "dateCreated": "2026-11-29T11:13:27+00:00"
+    },
+    "address": {
+      "id": 37,
+      "url": "https://cli-review-r8.example.com/siren",
+      "events": [],
+      "status": "active",
+      "dateCreated": "2026-11-29T11:13:27+00:00"
+    },
+    "features": [
+      {
+        "id": 84,
+        "ref": "app:84",
+        "appId": 38,
+        "kind": "postConversionAction",
+        "key": "notify",
+        "name": "Approved conversions",
+        "description": "",
+        "settings": null,
+        "status": "active",
+        "origin": "file",
+        "dateCreated": "2026-11-29T11:13:27+00:00",
+        "dateModified": "2026-11-29T11:13:27+00:00",
+        "eventTypeId": null,
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null,
+        "uses": 1,
+        "openRequests": 0,
+        "usedBy": [
+          {
+            "record": "program",
+            "id": 58,
+            "name": "CLI review r8"
+          }
+        ]
+      },
+      {
+        "id": 85,
+        "ref": "app:85",
+        "appId": 38,
+        "kind": "incentiveType",
+        "key": "pays",
+        "name": "CLI review r8 pays",
+        "description": "",
+        "settings": {
+          "conversionTypes": [
+            "sale"
+          ]
+        },
+        "status": "active",
+        "origin": "file",
+        "dateCreated": "2026-11-29T11:13:27+00:00",
+        "dateModified": "2026-11-29T11:13:27+00:00",
+        "eventTypeId": null,
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null,
+        "uses": 3,
+        "openRequests": 3,
+        "usedBy": []
+      }
+    ],
+    "eventsAccess": {
+      "entitled": true,
+      "requiredCapability": null,
+      "requiredPlan": null
+    },
+    "needsAttention": 0,
+    "waitingSales": 3
+  },
+  "request0444827d": {
+    "id": "apr_0444827dcea5175ab14dd2cdf8e49361",
+    "appId": 38,
+    "feature": "app:85",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39835:58:t7712"
+    },
+    "status": "applied",
+    "sendCount": 1,
+    "answerBy": null,
+    "applyLease": null,
+    "answeredBy": "user:1",
+    "answeredAt": "2026-11-29T11:22:10+00:00",
+    "lastError": null,
+    "dropsAt": null,
+    "createdAt": "2026-11-29T11:21:04+00:00",
+    "data": {
+      "reason": "sale",
+      "program": {
+        "id": 58,
+        "name": "CLI review r8",
+        "units": "USD"
+      },
+      "conversionType": "sale",
+      "opportunity": {
+        "id": 39835
+      },
+      "transaction": {
+        "id": 7712,
+        "status": "complete",
+        "units": "USD",
+        "currency": {
+          "id": "USD",
+          "symbol": "$",
+          "position": "before",
+          "name": "US Dollar",
+          "scale": 2,
+          "decimalPlaces": 2,
+          "type": "monetary"
+        },
+        "total": 500,
+        "lines": [
+          {
+            "id": 10374,
+            "type": "product",
+            "name": "Order",
+            "quantity": 1,
+            "value": 500
+          }
+        ]
+      },
+      "binding": null,
+      "engagements": [
+        {
+          "engagementId": 41684,
+          "collaboratorId": 503,
+          "score": 100,
+          "createdDate": "2026-11-29T11:21:01+00:00"
+        }
+      ]
+    },
+    "answer": {
+      "outcome": "award",
+      "units": "USD",
+      "pool": 250,
+      "engagementIds": [
+        41684
+      ]
+    },
+    "answeredByUser": {
+      "id": 1,
+      "email": "admin@siren-uat.local"
+    },
+    "attempts": [
+      {
+        "send": 1,
+        "status": "failed",
+        "tries": 1,
+        "httpStatus": null,
+        "error": "The host name in the URL could not be found.",
+        "stopReason": null,
+        "lastTryError": null,
+        "queuedAt": "2026-11-29T11:17:40+00:00",
+        "lastTriedAt": "2026-11-29T11:17:49+00:00",
+        "nextTryAt": "2026-11-29T11:18:49+00:00",
+        "deliveredAt": null
+      }
+    ]
+  },
+  "request0444827dHeld": {
+    "id": "apr_0444827dcea5175ab14dd2cdf8e49361",
+    "appId": 38,
+    "feature": "app:85",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39835:58:t7712"
+    },
+    "status": "needs_attention",
+    "sendCount": 1,
+    "answerBy": null,
+    "applyLease": null,
+    "answeredBy": null,
+    "answeredAt": null,
+    "lastError": "CLI review r8 pays is archived, so Siren stopped asking. Put it back in siren.app.json and run apps apply, then send this again.",
+    "dropsAt": null,
+    "createdAt": "2026-11-29T11:21:04+00:00",
+    "data": {
+      "reason": "sale",
+      "program": {
+        "id": 58,
+        "name": "CLI review r8",
+        "units": "USD"
+      },
+      "conversionType": "sale",
+      "opportunity": {
+        "id": 39835
+      },
+      "transaction": {
+        "id": 7712,
+        "status": "complete",
+        "units": "USD",
+        "currency": {
+          "id": "USD",
+          "symbol": "$",
+          "position": "before",
+          "name": "US Dollar",
+          "scale": 2,
+          "decimalPlaces": 2,
+          "type": "monetary"
+        },
+        "total": 500,
+        "lines": [
+          {
+            "id": 10374,
+            "type": "product",
+            "name": "Order",
+            "quantity": 1,
+            "value": 500
+          }
+        ]
+      },
+      "binding": null,
+      "engagements": [
+        {
+          "engagementId": 41684,
+          "collaboratorId": 503,
+          "score": 100,
+          "createdDate": "2026-11-29T11:21:01+00:00"
+        }
+      ]
+    },
+    "answer": null,
+    "answeredByUser": null,
+    "attempts": [
+      {
+        "send": 1,
+        "status": "failed",
+        "tries": 1,
+        "httpStatus": null,
+        "error": "The host name in the URL could not be found.",
+        "stopReason": null,
+        "lastTryError": null,
+        "queuedAt": "2026-11-29T11:17:40+00:00",
+        "lastTriedAt": "2026-11-29T11:17:49+00:00",
+        "nextTryAt": "2026-11-29T11:18:49+00:00",
+        "deliveredAt": null
+      }
+    ]
+  },
+  "listD6cf9fa6": {
+    "id": "apr_d6cf9fa6289c82eac521c133e1869063",
+    "appId": 38,
+    "feature": "app:85",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39836:58:t7714"
+    },
+    "status": "needs_attention",
+    "sendCount": 1,
+    "answerBy": null,
+    "applyLease": null,
+    "answeredBy": null,
+    "answeredAt": null,
+    "lastError": "CLI review r8 pays is archived, so Siren stopped asking. Put it back in siren.app.json and run apps apply, then send this again.",
+    "dropsAt": null,
+    "createdAt": "2026-11-29T11:21:07+00:00"
+  },
+  "listBc499b4b": {
+    "id": "apr_bc499b4bb63b62a9314a150c6ca791e8",
+    "appId": 38,
+    "feature": "app:85",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39834:58:t7710"
+    },
+    "status": "applied",
+    "sendCount": 1,
+    "answerBy": "2026-11-29T12:17:49+00:00",
+    "applyLease": null,
+    "answeredBy": "user:1",
+    "answeredAt": "2026-11-29T11:20:30+00:00",
+    "lastError": null,
+    "dropsAt": null,
+    "createdAt": "2026-11-29T11:17:33+00:00"
+  },
+  "openSix": [
+    {
+      "id": "apr_c902b8cf90231797d9d581f488e94a97",
+      "appId": 38,
+      "feature": "app:85",
+      "kind": "incentiveType",
+      "mode": "ask",
+      "subject": {
+        "type": "award",
+        "id": "39826:58:t7695"
+      },
+      "status": "sent",
+      "sendCount": 1,
+      "answerBy": "2026-11-29T12:19:27+00:00",
+      "applyLease": null,
+      "answeredBy": null,
+      "answeredAt": null,
+      "lastError": "The host name in the URL could not be found.",
+      "dropsAt": null,
+      "createdAt": "2026-11-29T11:14:18+00:00"
+    },
+    {
+      "id": "apr_97cccf33aa43bff368aae32878711823",
+      "appId": 38,
+      "feature": "app:85",
+      "kind": "incentiveType",
+      "mode": "ask",
+      "subject": {
+        "type": "award",
+        "id": "39827:58:t7697"
+      },
+      "status": "sent",
+      "sendCount": 1,
+      "answerBy": "2026-11-29T12:15:02+00:00",
+      "applyLease": null,
+      "answeredBy": null,
+      "answeredAt": null,
+      "lastError": "Closed by admin@siren-uat.local, earning nothing from the app.",
+      "dropsAt": null,
+      "createdAt": "2026-11-29T11:14:58+00:00"
+    },
+    {
+      "id": "apr_50f80761362168101cec6352be12a426",
+      "appId": 38,
+      "feature": "app:85",
+      "kind": "incentiveType",
+      "mode": "ask",
+      "subject": {
+        "type": "award",
+        "id": "39828:58:t7699"
+      },
+      "status": "sent",
+      "sendCount": 1,
+      "answerBy": "2026-11-29T12:15:16+00:00",
+      "applyLease": null,
+      "answeredBy": null,
+      "answeredAt": null,
+      "lastError": "Closed by admin@siren-uat.local, earning nothing from the app.",
+      "dropsAt": null,
+      "createdAt": "2026-11-29T11:15:15+00:00"
+    },
+    {
+      "id": "apr_6f309773ea3109d70737daa3ae4062aa",
+      "appId": 38,
+      "feature": "app:85",
+      "kind": "incentiveType",
+      "mode": "ask",
+      "subject": {
+        "type": "award",
+        "id": "39829:58:t7701"
+      },
+      "status": "sent",
+      "sendCount": 1,
+      "answerBy": "2026-11-29T12:15:17+00:00",
+      "applyLease": null,
+      "answeredBy": null,
+      "answeredAt": null,
+      "lastError": "Closed by admin@siren-uat.local, earning nothing from the app.",
+      "dropsAt": null,
+      "createdAt": "2026-11-29T11:15:16+00:00"
+    },
+    {
+      "id": "apr_7113e64be59c15006a8cd56f4909abb4",
+      "appId": 38,
+      "feature": "app:85",
+      "kind": "incentiveType",
+      "mode": "ask",
+      "subject": {
+        "type": "award",
+        "id": "39830:58:t7703"
+      },
+      "status": "sent",
+      "sendCount": 1,
+      "answerBy": "2026-11-29T12:15:22+00:00",
+      "applyLease": null,
+      "answeredBy": null,
+      "answeredAt": null,
+      "lastError": "Closed by admin@siren-uat.local, earning nothing from the app.",
+      "dropsAt": null,
+      "createdAt": "2026-11-29T11:15:18+00:00"
+    },
+    {
+      "id": "apr_0f635df907500fd030c8f89bd3a94e12",
+      "appId": 38,
+      "feature": "app:85",
+      "kind": "incentiveType",
+      "mode": "ask",
+      "subject": {
+        "type": "award",
+        "id": "39831:58:t7705"
+      },
+      "status": "sent",
+      "sendCount": 1,
+      "answerBy": "2026-11-29T12:15:22+00:00",
+      "applyLease": null,
+      "answeredBy": null,
+      "answeredAt": null,
+      "lastError": "Closed by admin@siren-uat.local, earning nothing from the app.",
+      "dropsAt": null,
+      "createdAt": "2026-11-29T11:15:20+00:00"
+    }
+  ],
+  "program58Percent": {
+    "id": 58,
+    "name": "CLI review r8",
+    "description": "",
+    "status": "active",
+    "units": "USD",
+    "incentiveType": {
+      "id": "saleTransactionPercentage",
+      "name": "Percentage of Transaction"
+    },
+    "incentiveResolverType": {
+      "id": "newestBindingWins",
+      "name": "Newest engagement wins"
+    },
+    "incentiveTypeArgs": {
+      "activeConversionTypes": "[\"sale\"]",
+      "transactionPercent": "10"
+    }
+  },
+  "failedSend": {
+    "send": 1,
+    "status": "failed",
+    "tries": 1,
+    "httpStatus": null,
+    "error": "The host name in the URL could not be found.",
+    "stopReason": null,
+    "lastTryError": null,
+    "queuedAt": "2026-11-29T11:17:40+00:00",
+    "lastTriedAt": "2026-11-29T11:17:49+00:00",
+    "nextTryAt": "2026-11-29T11:18:49+00:00",
+    "deliveredAt": null
+  }
+}
