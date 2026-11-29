@@ -230,7 +230,9 @@ export async function unpickLines(
     lines.push(`To ${what}, run`, unbroken(command(`${plural} update ${id} ${data.map(([field, value]) => dPair(field, value)).join(' ')}`)));
   }
   if (paying.length > 0) {
-    lines.push(`Program ${id} still pays through ${listed(paying)}. Give it another incentiveType from`, unbroken(command('get /incentives/types')));
+    // Review round 9, C9-n5: a deleted program pays no one either way, but it keeps the feature until it selects another.
+    const lead = use.status === 'deleted' ? `Program ${id} is deleted, and still selects ${listed(paying)} until you give it another incentiveType from` : `Program ${id} still pays through ${listed(paying)}. Give it another incentiveType from`;
+    lines.push(lead, unbroken(command('get /incentives/types')));
   }
   return lines;
 }

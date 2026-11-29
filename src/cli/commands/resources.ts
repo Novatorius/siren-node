@@ -23,6 +23,7 @@ import type { CurrencyDefinitions } from '../money';
 import { holdsPayouts, pairedForJson, payoutsAsMoney } from '../record-money';
 import { withIsoTimes } from '../times';
 import { appIncentiveRef, conversionTypesOf } from '../feature-picks';
+import { awardSale, shortId } from './requests';
 
 /*
  * `siren <resource> <op>`, generated from Siren's openapi.json into
@@ -1097,6 +1098,7 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     const asideOut = styleFor(input.io, 'stdout', {});
     for (const line of after) run.aside(asideOut, asideOut.rich ? line.rich : line.plain);
     if (plan.words === 'test-sales create' && !plan.json) await realSaleLine(input, run, outgoing.body, body, readBack, definitions);
+    if (outgoing.method === 'DELETE' && !plan.json) await deletedProgramAsks(input, run, outgoing.path, body, readBack);
     return 0;
   } catch (error) {
     if (!(error instanceof SirenError) || error.statusCode === undefined) throw error;
@@ -1511,6 +1513,36 @@ function registryRows(record: Record<string, unknown>): Array<Record<string, unk
   if (values.length === 1 && Array.isArray(values[0]) && values[0].length > 0 && values[0].every(isObject)) return (values[0] as Array<Record<string, unknown>>).map(plain);
   if (values.length > 1 && values.every((value) => isObject(value))) return Object.entries(record).map(([key, value]) => ({ key, ...plain(value as Record<string, unknown>) }));
   return undefined;
+}
+
+/**
+ * After a program's delete, the open asks Siren still holds about its
+ * sales (review round 9, C9-n6). Siren keeps such an ask open, and an
+ * answer to it pays nothing, since the program is deleted (C9-2). One ask
+ * gets the line that closes it, and more get the list. Read only for a
+ * program whose answer names an app's incentive, so other deletes cost no
+ * more reads.
+ */
+async function deletedProgramAsks(input: CommandInput, run: CommandContext, path: string, answer: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<void> {
+  const id = /^\/programs\/(\d+)\/?$/.exec(path)?.[1];
+  // Siren answers a program's first delete with the program, and only one that paid through an app's incentive has asks.
+  if (id === undefined || !isObject(answer) || appIncentiveRef(answer.incentiveType) === undefined) return;
+  const pages = await Promise.all(['pending', 'sent', 'needs_attention'].map((status) => read('/apps/requests', { status, limit: '100' }).catch(() => undefined)));
+  const asks = pages
+    .flatMap((page) => (isObject(page) && Array.isArray(page.requests) ? page.requests.filter(isObject) : []))
+    .filter((row) => row.kind === 'incentiveType' && isObject(row.subject) && awardSale({ type: String(row.subject.type), id: String(row.subject.id) })?.program === Number(id));
+  if (asks.length === 0) return;
+  const style = styleFor(input.io, 'stdout', {});
+  if (asks.length === 1) {
+    const short = shortId(String(asks[0]!.id));
+    const subject = asks[0]!.subject as Record<string, unknown>;
+    const sale = awardSale({ type: String(subject.type), id: String(subject.id) })?.sale;
+    run.aside(style, `Siren still holds its ask ${short} about sale ${String(sale)}, which earns nothing from the app now, whatever the answer.`);
+    run.aside(style, style.next(`${style.command(unbroken(run.command(`apps close ${short} --yes`)))} closes it.`));
+    return;
+  }
+  run.aside(style, `Siren still holds ${asks.length} asks about its sales, which earn nothing from the app now, whatever the answer.`);
+  run.aside(style, style.next(`${style.command(unbroken(run.command('apps requests --all')))} lists them.`));
 }
 
 /**
