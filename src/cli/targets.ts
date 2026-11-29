@@ -109,13 +109,14 @@ export function assertTokenTarget(target: Target, env: Readonly<Record<string, s
     if (new URL(paired).origin === here) return;
     throw new CliRefusal(`SIREN_TOKEN is for ${hostName(paired)}, the Siren SIREN_BASE_URL names, and this command is for ${hostName(target.baseUrl)}.`, {
       why: 'A personal access token goes only to the Siren it was paired with, so nothing was sent.',
-      fixText: `Unset SIREN_TOKEN to use your session for ${hostName(target.baseUrl)}, or set SIREN_BASE_URL to ${target.baseUrl} if the token was made there.`,
+      // Review round 6, C6-n10: the tool can't tell here whether a session exists, so the words don't say one does.
+      fixText: `Unset SIREN_TOKEN to use a session for ${hostName(target.baseUrl)} instead, which siren login starts, or set SIREN_BASE_URL to ${target.baseUrl} if the token was made there.`,
     });
   }
   if (SIREN_ORIGINS.includes(here) || target.addressFlag.startsWith(' --base-url ')) return;
   throw new CliRefusal(`SIREN_TOKEN goes only to a Siren you name, and nothing named ${hostName(target.baseUrl)}.`, {
     why: 'A personal access token goes to Siren Cloud, or to the address in --base-url or SIREN_BASE_URL, so nothing was sent.',
-    fixText: `Set SIREN_BASE_URL to ${target.baseUrl} if the token was made there, or unset SIREN_TOKEN to use your session.`,
+    fixText: `Set SIREN_BASE_URL to ${target.baseUrl} if the token was made there, or unset SIREN_TOKEN to use a session instead, which siren login starts.`,
   });
 }
 

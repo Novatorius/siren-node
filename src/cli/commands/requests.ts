@@ -253,6 +253,8 @@ export async function appsRequests(input: CommandInput): Promise<number> {
   };
 
   const zone = io.env.TZ;
+  /** What the sends of an open ask whose latest try failed came to, read from the request itself (review round 6, C6-2). */
+  const reaches = new Map<string, SendReach>();
   // Short ids until a lookup shows this Siren can't find one, then whole ones.
   let label: IdLabel = shortId;
   const columns: Column[] = [
@@ -266,7 +268,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     { header: 'SENDS', cap: 5, cell: (row) => String(row.sendCount) },
     attention
       ? { header: 'WHY', cap: Number.POSITIVE_INFINITY, cell: (row) => (row.lastError ? out.red(clean(row.lastError)) : out.amber('No answer')) }
-      : { header: 'STATE', cap: 17, cell: (row) => stateCell(out, row) },
+      : { header: 'STATE', cap: 17, cell: (row) => stateCell(out, row, reaches.get(row.id)) },
   ];
   const width = out.rich ? out.width : Number.POSITIVE_INFINITY;
 
@@ -297,6 +299,17 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     if (out.rich) run.print('');
     // A terminal shows the newest TERMINAL_ROWS. Piped and --json, the list is whole.
     const listed = out.rich ? newestFirst.slice(0, TERMINAL_ROWS) : newestFirst;
+    // Review round 6, C6-2: the list's lastError says an open request's latest try failed. An ask may have reached
+    // its app on an earlier send, so its sends are read before the row says "send failed" rather than "waiting".
+    await Promise.all(
+      listed
+        .filter((row) => row.mode !== 'tell' && sendFailed(row))
+        .slice(0, TERMINAL_ROWS)
+        .map(async (row) => {
+          const reach = sendReach((await siren.apps.requests.retrieve(row.id).catch(() => undefined))?.attempts);
+          if (reach !== undefined) reaches.set(row.id, reach);
+        }),
+    );
     const shown = fitting(columns, listed, width, false);
     for (const line of out.table(shown.map((column) => column.header), listed.map((row) => shown.map((column) => column.cell(row))), width)) run.print(line);
     const newest = label(rows.at(-1)!.id);
@@ -306,7 +319,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     const one = out.command(unbroken(run.command(`apps requests ${newest}`)));
     // Review round 5, C5-4: each command on its own line.
     run.aside(out, out.next(`${one} shows ${attention ? 'it' : 'one'}.`));
-    if (attention && appsById.get(rows.at(-1)!.appId)?.status === 'active') run.aside(out, out.next(`${out.command(unbroken(run.command(`apps resend ${newest}`)))} sends it again.`));
+    if (attention && appsById.get(rows.at(-1)!.appId)?.status === 'active') run.aside(out, out.next(`${out.command(unbroken(run.command(`apps resend ${newest}`)))} sends it${rows.at(-1)!.sendCount === 0 ? '' : ' again'}.`));
     if (fromFile !== undefined) run.aside(out, out.next(`${out.command(run.command('apps requests --all'))} lists every app's.`));
     if (missing.length > 0) run.aside(out, ['', ...missing].join('\n'));
     return 0;
@@ -328,8 +341,10 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     for (let poll = 1; ; poll += 1) {
       if (poll > 1) await run.recheckEdition();
       for (const row of await read()) {
-        if (seen.get(row.id) === row.status) continue;
-        seen.set(row.id, row.status);
+        // Review round 6, C6-2: a failed try changes the row's state word, so it prints again.
+        const now = `${row.status}${sendFailed(row) ? ' failed' : ''}`;
+        if (seen.get(row.id) === now) continue;
+        seen.set(row.id, now);
         if (json) {
           run.print(JSON.stringify(withIsoTimes(row)));
           continue;
@@ -399,13 +414,63 @@ export function awardSale(subject: { type: string; id: string | number } | null 
   return match === null || match === undefined ? undefined : { opportunity: Number(match[1]), program: Number(match[2]), sale: Number(match[3]) };
 }
 
-/** A request's state in a word, as the list prints it, so every view of one request says the same word (review round 3, C3-n10). */
-export function requestStateWord(row: Pick<AppRequestRecord, 'status' | 'mode'>): string {
-  return stateOf({ cyan: (text: string) => text, amber: (text: string) => text, green: (text: string) => text, dim: (text: string) => text } as unknown as Style, row as AppRequestRecord)[1];
+/**
+ * What a request's sends came to, from the `attempts` Siren lists on one
+ * request, newest first (review round 6, C6-2). `delivered` once any send
+ * reached the app, `failed` when no send did and at least one try failed,
+ * and `untried` before any try ended. `error` is the newest try's error,
+ * and `nextTryAt` when Siren tries the newest failed send again. Undefined
+ * when Siren gave no list, as an older Siren does.
+ */
+export interface SendReach {
+  reach: 'delivered' | 'failed' | 'untried';
+  error: string | null;
+  nextTryAt: string | null;
 }
 
-/** A request's state: its mark, its word, and the color it takes in a terminal. */
-function stateOf(out: Style, row: AppRequestRecord): [string, string, (text: string) => string] {
+export function sendReach(attempts: unknown): SendReach | undefined {
+  if (!Array.isArray(attempts)) return undefined;
+  const tries = attempts.filter((one): one is Record<string, unknown> => typeof one === 'object' && one !== null);
+  const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null);
+  const failed = tries.filter((one) => one.status === 'failed');
+  const delivered = tries.some((one) => one.status === 'delivered' || text(one.deliveredAt) !== null);
+  const error = failed.map((one) => text(one.error)).find((one) => one !== null) ?? null;
+  const reach = delivered ? 'delivered' : failed.length > 0 ? 'failed' : 'untried';
+  return { reach, error, nextTryAt: reach === 'failed' ? text(failed[0]?.nextTryAt) : null };
+}
+
+/**
+ * Whether an open request's sends failed, from its sends when they were
+ * read, else from the list's fields: Siren clears `lastError` when a send
+ * reaches the app (FollowAppRequestDelivery), so an open request that holds
+ * one failed its latest try. Only an open request counts, since a closed or
+ * held one keeps its own note there.
+ */
+function sendFailed(row: Pick<AppRequestRecord, 'status' | 'lastError'>, reach?: SendReach): boolean {
+  if (row.status !== 'pending' && row.status !== 'sent') return false;
+  return reach !== undefined ? reach.reach === 'failed' : typeof row.lastError === 'string' && row.lastError !== '';
+}
+
+/**
+ * A request's state in a word, as the list prints it, so every view of one
+ * request says the same word (review round 3, C3-n10). `reach` is what its
+ * sends came to, when they were read (review round 6, C6-2).
+ */
+export function requestStateWord(row: Pick<AppRequestRecord, 'status' | 'mode'> & Partial<Pick<AppRequestRecord, 'lastError' | 'sendCount'>>, reach?: SendReach): string {
+  return stateOf({ cyan: (text: string) => text, amber: (text: string) => text, green: (text: string) => text, dim: (text: string) => text, red: (text: string) => text } as unknown as Style, row as AppRequestRecord, reach)[1];
+}
+
+/**
+ * A request's state: its mark, its word, and the color it takes in a
+ * terminal. An open ask reads "waiting" only once a send reached the app.
+ * Before that it is "sending", and when every try failed it is "send
+ * failed" (review round 6, C6-2).
+ */
+function stateOf(out: Style, row: AppRequestRecord, reach?: SendReach): [string, string, (text: string) => string] {
+  if (sendFailed(row, reach)) return ['●', 'send failed', (text) => out.red(text)];
+  if (row.mode !== 'tell' && (row.status === 'pending' || row.status === 'sent') && (reach?.reach === 'untried' || (reach === undefined && row.status === 'pending' && row.sendCount === 0))) {
+    return ['●', 'sending', (text) => out.cyan(text)];
+  }
   switch (row.status) {
     case 'needs_attention':
       return ['●', 'needs attention', (text) => out.amber(text)];
@@ -425,8 +490,8 @@ function stateOf(out: Style, row: AppRequestRecord): [string, string, (text: str
 }
 
 /** A request's state in a word, with a mark and a color in a terminal. */
-function stateCell(out: Style, row: AppRequestRecord): string {
-  const [mark, word, paint] = stateOf(out, row);
+function stateCell(out: Style, row: AppRequestRecord, reach?: SendReach): string {
+  const [mark, word, paint] = stateOf(out, row, reach);
   return out.rich ? paint(`${mark} ${word}`) : word;
 }
 
@@ -502,8 +567,12 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   const zone = input.io.env.TZ;
   const app = (await siren.apps.list()).find((candidate) => candidate.id === request.appId);
   const feature = app?.features.find((item) => item.ref === request.feature);
-  const [mark, word, paint] = stateOf(out, request);
-  const state = request.status === 'needs_attention' && request.lastError ? `${word}: ${clean(request.lastError)}` : word;
+  // Review round 6, C6-2: the sends Siren lists on the request say whether any reached the app.
+  const reach = sendReach(request.attempts);
+  const failed = sendFailed(request, reach);
+  const [mark, word, paint] = stateOf(out, request, reach);
+  const error = reach?.error ?? request.lastError;
+  const state = (request.status === 'needs_attention' || failed) && error ? `${word}: ${clean(error)}` : word;
   const who =
     request.answeredByUser !== null && request.answeredByUser !== undefined
       ? clean(request.answeredByUser.email)
@@ -516,7 +585,13 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
       : request.mode === 'tell'
         ? 'a tell takes none'
         : // Review round 4, C4-n19: at answerBy Siren sends the ask again, or after its last send gives it to a person.
-          `none yet${request.answerBy && ['pending', 'sent'].includes(request.status) ? `. Siren sends it again if none comes by ${when(request.answerBy, zone, out)}` : ''}`;
+          `none yet${
+            failed && reach?.nextTryAt
+              ? `. Siren tries again at ${when(reach.nextTryAt, zone, out)}`
+              : request.answerBy && ['pending', 'sent'].includes(request.status)
+                ? `. Siren sends it again if none comes by ${when(request.answerBy, zone, out)}`
+                : ''
+          }`;
   // Review round 4, C4-n13: the words explain uses for an app that is gone.
   const appCell = app === undefined ? 'a deleted app' : clean(app.key);
   const featureCell = feature === undefined ? clean(request.feature) : `${clean(feature.key)} (${clean(request.feature)})`;
@@ -542,7 +617,8 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
     const sends = (await siren.apps.deliveries(app.key))
       .filter((delivery) => delivery.eventId.startsWith(`${id}.`))
       .sort((a, b) => sendNumber(a.eventId) - sendNumber(b.eventId));
-    if (sends.length === 0) run.print("Siren holds no send of it among the app's latest 50 deliveries.");
+    // Review round 6, C6-n7: a request Siren never sent says so.
+    if (sends.length === 0) run.print(request.sendCount === 0 ? "Siren hasn't sent it yet." : "Siren holds no send of it among the app's latest 50 deliveries.");
     else {
       const width = out.rich ? out.width : Number.POSITIVE_INFINITY;
       const table = sends.map((send) => [
@@ -579,10 +655,11 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   if (request.status === 'needs_attention' && request.mode === 'ask' && request.kind === 'incentiveType' && (request.answer === null || request.answer === undefined)) {
     run.print(out.next(`${out.command(unbroken(run.command(`apps answer ${short} --body '{"outcome":"none"}'`)))} answers it with no reward.`));
   }
+  const again = request.sendCount === 0 ? '' : ' again';
   if (app.status === 'inactive') {
     run.print(out.next(`${out.command(unbroken(run.command(`apps on ${clean(app.key)}`)))} turns ${clean(app.key)} on.`));
-    run.print(out.next(`${out.command(unbroken(run.command(`apps resend ${short}`)))} then sends it again.`));
-  } else run.print(out.next(`${out.command(unbroken(run.command(`apps resend ${short}`)))} sends it again.`));
+    run.print(out.next(`${out.command(unbroken(run.command(`apps resend ${short}`)))} then sends it${again}.`));
+  } else run.print(out.next(`${out.command(unbroken(run.command(`apps resend ${short}`)))} sends it${again}.`));
   return 0;
 }
 
@@ -713,7 +790,8 @@ export async function appsClose(input: CommandInput): Promise<number> {
   }
   const out = styleFor(input.io, 'stdout', input.values);
   const short = (await idLabelFor(run, id, start))(id);
-  const earns = row.mode === 'ask' ? ' Its sale earns nothing from the app.' : '';
+  // Review round 6, C6-n8: the question already said what a close costs, so only an answer given without one says it.
+  const earns = row.mode === 'ask' && input.values.yes === true ? ' Its sale earns nothing from the app.' : '';
   run.print(out.success(`Closed ${out.bold(short)}.${earns}`));
   return 0;
 }
