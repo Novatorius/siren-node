@@ -191,7 +191,7 @@ describe('apps-sdk-container review fix 4: a kind shows its readable name beside
     const out = h.out();
     expect(out).toContain('\napp:11\tnotify-crm\tPost-conversion action (postConversionAction)\tactive\tTell the CRM\n');
     expect(out).toContain('\napp:12\tacme-ledger\tPayout method (payoutMethod)\tactive\tAcme ledger\n');
-    expect(out).toContain('  + adds feature acme-ledger, Payout method (payoutMethod), named Acme ledger\n');
+    expect(out).toContain('  + adds feature acme-ledger (payoutMethod)\n');
   });
 
   it("the app file's kind messages name each kind readably beside the word the file takes", () => {

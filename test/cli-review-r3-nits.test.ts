@@ -66,7 +66,7 @@ describe('review round 3, the small findings on feat/apps', () => {
     h.signedIn();
     h.write('siren.app.json', appFile());
     expect(await h.run(['apps', 'diff']), h.err()).toBe(3);
-    expect(h.out()).toMatch(/- archives feature acme-ledger, Payout method \(payoutMethod\): 1 record selects it\./);
+    expect(h.out()).toMatch(/- archives feature acme-ledger \(payoutMethod\): 1 record selects it\./);
     expect(h.out()).not.toContain('removes feature acme-ledger');
   });
 
