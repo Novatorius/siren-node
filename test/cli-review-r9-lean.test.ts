@@ -50,7 +50,7 @@ describe('review round 9, C9-n5: the delete refusal for a deleted program that s
   });
 });
 
-describe('review round 9, C9-n6: a program delete names the ask Siren still holds about its sales', () => {
+describe('review round 9, C9-n6: a program delete names the ask Siren drops about its sales', () => {
   const held = { ...r9.held068b2570, id: r9.request2f353273.id, subject: r9.request2f353273.subject, sendCount: 1 };
   const route = (asks: Array<Record<string, unknown>>) =>
     live((request, path, query) => {
@@ -59,19 +59,20 @@ describe('review round 9, C9-n6: a program delete names the ask Siren still hold
       return undefined;
     });
 
-  it('one held ask gets the line that closes it', async () => {
+  it('one held ask gets the line that says Siren drops it, and the command that shows it', async () => {
     const h = route([held]);
     expect(await h.run(['programs', 'delete', '65', '--yes', '--live']), h.err()).toBe(0);
     const all = flat(`${h.out()}${h.err()}`);
     expect(all).toContain('Deleted program 65 · CLI review r9 f.');
-    expect(all).toContain('Siren still holds its ask 2f353273 about sale 7753, which earns nothing from the app now, whatever the answer.');
-    expect(all).toContain('siren apps close 2f353273 --yes --live closes it.');
+    expect(all).toContain('Siren drops its ask 2f353273 about sale 7753 within five minutes, and the sale earns nothing from the app.');
+    expect(all).toContain('siren apps requests 2f353273 shows it.');
+    expect(all).not.toContain('apps close');
   });
 
   it("another program's ask, and a delete with none, add nothing", async () => {
     const other = { ...held, subject: { type: 'award', id: '39857:64:t7753' } };
     const h = route([other]);
     expect(await h.run(['programs', 'delete', '65', '--yes', '--live']), h.err()).toBe(0);
-    expect(`${h.out()}${h.err()}`).not.toContain('still holds');
+    expect(`${h.out()}${h.err()}`).not.toContain('Siren drops its');
   });
 });

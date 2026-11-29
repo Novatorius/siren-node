@@ -1543,11 +1543,12 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
     const short = shortId(String(asks[0]!.id));
     const subject = asks[0]!.subject as Record<string, unknown>;
     const sale = awardSale({ type: String(subject.type), id: String(subject.id) })?.sale;
-    run.aside(style, `Siren still holds its ask ${short} about sale ${String(sale)}, which earns nothing from the app now, whatever the answer.`);
-    run.aside(style, style.next(`${style.command(unbroken(run.command(`apps close ${short} --yes`)))} closes it.`));
+    // Siren's fix on PR 1188 (aefb664406) drops it within five minutes and refuses its answer, as the round 9 fix walk saw.
+    run.aside(style, `Siren drops its ask ${short} about sale ${String(sale)} within five minutes, and the sale earns nothing from the app.`);
+    run.aside(style, style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`));
     return;
   }
-  run.aside(style, `Siren still holds ${asks.length} asks about its sales, which earn nothing from the app now, whatever the answer.`);
+  run.aside(style, `Siren drops its ${asks.length} asks about its sales within five minutes, and those sales earn nothing from the app.`);
   run.aside(style, style.next(`${style.command(unbroken(run.command('apps requests --all')))} lists them.`));
 }
 
