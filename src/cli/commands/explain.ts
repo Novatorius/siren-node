@@ -12,7 +12,7 @@ import { isoTime } from '../times';
 import { CliRefusal } from '../targets';
 import { gated } from './condition-sets';
 import { recordArgs } from './open';
-import { awardSale, requestStateWord, sendReach, shortId, subjectWords } from './requests';
+import { awardSale, needsSends, requestStateWord, sendReach, shortId, subjectWords } from './requests';
 import type { SendReach } from './requests';
 
 /*
@@ -853,7 +853,11 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
   // Review round 6, C6-1 and C6-2: the list holds no sends and no person, so the sale's own ask is read whole when it
   // is open, for what its sends came to, or when a person answered it, for who. A read that fails leaves the list's fields.
   if (found !== null && saleId !== undefined) {
-    const whole = found.filter((request) => request.kind === 'incentiveType' && request.saleId === saleId && (request.status === 'pending' || request.status === 'sent' || request.answeredBy?.startsWith('user:') === true));
+    // Review round 7, C7-n1: any open request whose word hangs on its sends is read too, as the request list reads it,
+    // so a tell whose try failed reads "send failed" here as well, never "sending".
+    const opened = (request: ExplainRequest) => needsSends({ status: request.status, mode: request.mode, sendCount: request.sends ?? 0, lastError: request.lastError });
+    const ownAsk = (request: ExplainRequest) => request.kind === 'incentiveType' && request.saleId === saleId;
+    const whole = [...found.filter((request) => ownAsk(request) && (request.status === 'pending' || request.status === 'sent' || request.answeredBy?.startsWith('user:') === true)), ...found.filter((request) => !ownAsk(request) && opened(request))];
     await Promise.all(
       whole.slice(0, 5).map(async (request) => {
         const read = object(await readOrNothing(http, `/apps/requests/${encodeURIComponent(request.id)}`));
