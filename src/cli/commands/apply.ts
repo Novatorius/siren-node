@@ -1420,14 +1420,14 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
     .apps.retrieve(key)
     .catch(() => undefined);
   const status = app?.status;
-  const picks = (app?.features ?? []).flatMap((item) => pickingRecords(item).map((use) => ({ use, ref: item.ref })));
+  const picks = (app?.features ?? []).flatMap((item) => pickingRecords(item).map((use) => ({ use, ref: item.ref, kind: item.kind })));
   if (picks.length > 0) {
     const names = await namedPicks(run, picks.map(({ use }) => use));
-    const named = picks.map(({ use, ref }) => ({ use: names.get(`${use.record} ${String(use.id)}`) ?? use, ref }));
+    const named = picks.map(({ use, ref, kind }) => ({ use: names.get(`${use.record} ${String(use.id)}`) ?? use, ref, kind }));
     why.splice(0, 1, `Records still select its features: ${named.map(({ use, ref }) => `${ref} by ${clean(pickingWords(use))}`).join(', ')}.`);
     const http = createHttpTransport({ accessToken: new CallbackAccessTokenSource(() => run.accessToken(), () => run.refresh()), httpClient: run.io.httpClient, baseUrl: run.target.baseUrl });
     const read = (path: string, query: Record<string, string>) => http.requestData<unknown>({ method: 'GET', path, query, retriable: true });
-    const unpicks = (await Promise.all(named.map(({ use, ref }) => unpickLine(use, ref, (words) => run.command(words), read)))).filter((line): line is string => line !== undefined);
+    const unpicks = (await Promise.all(named.map(({ use, ref, kind }) => unpickLine(use, { ref, kind }, (words) => run.command(words), read)))).filter((line): line is string => line !== undefined);
     if (unpicks.length > 0) why.push(...unpicks);
   }
   const change = 'change each record that selects those features to another choice, then run';

@@ -44,6 +44,39 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     expect(flat(h.err())).toContain('Records still select its features: app:11 by program 26 · CLI review r2.');
   });
 
+  // Apps screen review, round 2 (Source 17022), item 4: the field that picks a feature follows its kind.
+  it('apps delete names another way to pay for an incentive structure, and never offers to edit post-conversion actions for it', async () => {
+    const record = appRecord();
+    const [notify, ledger] = record.features as Array<Record<string, unknown>>;
+    const pays = appRecord({
+      status: 'inactive',
+      features: [{ ...notify, kind: 'incentiveType', key: 'acme-pay', uses: 1, openRequests: 0, usedBy: [{ record: 'program', id: 26 }] }, { ...ledger, uses: 0, openRequests: 0, usedBy: [] }],
+    });
+    const h = harness([reply(409, IN_USE), reply(200, pays), reply(200, { id: 26, name: 'Spring partners' })]);
+    h.signedIn();
+    expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
+    // It reads no list of picks, since an incentive structure is the program's one way to pay.
+    expect(h.paths()).toEqual([`DELETE /apps/${APP_KEY}`, `GET /apps/${APP_KEY}`, 'GET /programs/26']);
+    expect(flat(h.err())).toContain(
+      `To take app:11 off program 26, pick another way to pay on it, such as with siren programs update 26 --data '{"incentiveType":"saleTransactionPercentage","incentiveTypeArgs":{"transactionPercent":10}}'. siren get /incentives/types lists the others.`,
+    );
+    expect(h.err()).not.toContain('postConversionActions');
+  });
+
+  it('apps delete names no line for a kind with no record command, rather than one that edits the wrong field', async () => {
+    const record = appRecord();
+    const [notify, ledger] = record.features as Array<Record<string, unknown>>;
+    const resolves = appRecord({
+      status: 'inactive',
+      features: [{ ...notify, kind: 'incentiveResolver', key: 'acme-resolve', uses: 1, openRequests: 0, usedBy: [{ record: 'program', id: 26 }] }, { ...ledger, uses: 0, openRequests: 0, usedBy: [] }],
+    });
+    const h = harness([reply(409, IN_USE), reply(200, resolves), reply(200, { id: 26, name: 'Spring partners' })]);
+    h.signedIn();
+    expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
+    expect(h.err()).not.toContain('programs update');
+    expect(flat(h.err())).toContain('Records still select its features: app:11 by program 26 · Spring partners.');
+  });
+
   it('still refuses in words when the names cannot be read', async () => {
     const h = harness([reply(409, IN_USE), reply(200, pickedBy([{ record: 'program', id: 26 }])), reply(404, { error: { message: 'No record found with that ID.' } })]);
     h.signedIn();
