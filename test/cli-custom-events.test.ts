@@ -82,16 +82,16 @@ describe('siren apps apply and a custom event', () => {
 
   it('lists the domains a new event allows, or that only the server sends it', () => {
     expect(appChanges(undefined, want(['example.com'])).lines).toContain(
-      'adds feature newsletter-signup, Custom event (customEvent), named Newsletter signup, allowing example.com',
+      'adds feature newsletter-signup (customEvent), allowing example.com',
     );
     expect(appChanges(undefined, want([])).lines).toContain(
-      "adds feature newsletter-signup, Custom event (customEvent), named Newsletter signup, from the app's server only",
+      "adds feature newsletter-signup (customEvent), from the app's server only",
     );
   });
 
   it('lists the domains a change adds and removes, and nothing when they match as Siren stores them', () => {
     expect(appChanges(held(['example.com', 'old.example.com']), want(['example.com', '*.example.com'])).lines).toEqual([
-      'changes feature newsletter-signup, Custom event (customEvent): allowed domains (adds *.example.com, removes old.example.com)',
+      'changes feature newsletter-signup (customEvent): allowed domains (adds *.example.com, removes old.example.com)',
     ]);
     expect(appChanges(held(['example.com']), want([' Example.com '])).lines).toEqual([]);
   });

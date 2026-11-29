@@ -761,15 +761,13 @@ class AppFileCheck {
     } else if (typeof entry.kind !== 'string') {
       this.problem(`${path}.kind`, this.where(`${path}.kind`), `${path}.kind is required, as text, such as postConversionAction.`);
     } else if (!KINDS.includes(entry.kind)) {
-      // CLI pass 2, finding 7: the nearest kind, not all of them in one line.
-      const [guess] = suggestions(entry.kind, KINDS, /$^/);
-      this.problem(
-        `${path}.kind`,
-        this.where(`${path}.kind`),
-        guess === undefined
-          ? `${path}.kind ${entry.kind} is not a kind. The schema lists every kind, and an editor completes them.`
-          : `${path}.kind ${entry.kind} is not a kind. Did you mean ${guess}, ${/^[aeiou]/i.test(kindName(guess)) ? 'an' : 'a'} ${kindName(guess)}?`,
-      );
+      // CLI pass 2, finding 7: the nearest kind, not all of them in one line. Review round 5, C5-5: a word that starts
+      // several kinds, such as incentive, names each of them, so the first in the catalog isn't offered as the one meant,
+      // and siren apps kinds lists every kind with what it does.
+      const guesses = suggestions(entry.kind, KINDS, /$^/);
+      const named = guesses.map((guess) => `${guess} (${kindName(guess)})`);
+      const offered = named.length === 0 ? '' : named.length === 1 ? ` Did you mean ${named[0]}?` : ` Did you mean ${named.slice(0, -1).join(', ')} or ${named.at(-1)}?`;
+      this.problem(`${path}.kind`, this.where(`${path}.kind`), `${path}.kind ${entry.kind} is not a kind.${offered} siren apps kinds lists every kind and what it does.`);
     }
     if (typeof entry.name !== 'string' || entry.name === '') {
       this.problem(`${path}.name`, this.where(`${path}.name`), `${path}.name is required, as text.`);

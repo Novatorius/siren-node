@@ -50,7 +50,7 @@ describe('siren apps requests: the list', () => {
     h.signedIn();
     expect(await h.run(['apps', 'requests', '--attention']), h.err()).toBe(0);
     expect(h.out()).toBe(['ID\tWHEN\tAPP\tFEATURE\tABOUT\tSENDS\tWHY', 'b79943ff\t2026-11-17T09:14:03+00:00\tacme-payouts\tacme-ledger\tpayout 88\t3\tHost not found', ''].join('\n'));
-    expect(h.err()).toBe(['1 request needs you in Acme (3), sandbox', 'siren apps requests b79943ff shows it, and siren apps resend b79943ff sends it again.', ''].join('\n'));
+    expect(h.err()).toBe(['1 request needs you in Acme (3), sandbox', 'siren apps requests b79943ff shows it.', 'siren apps resend b79943ff sends it again.', ''].join('\n'));
   });
 
   it('with --app: only that app, and a short line with the command to watch when it has none', async () => {
@@ -273,7 +273,9 @@ describe('siren apps requests <id>: one request', () => {
     stuck.signedIn();
     expect(await stuck.run(['apps', 'requests', APP_REQUEST_ID]), stuck.err()).toBe(0);
     expect(stuck.out()).toContain('  State     needs attention: Host not found');
-    expect(stuck.out()).toContain(`siren apps answer b79943ff --body '{"outcome":"…"}' answers it.\nsiren apps resend b79943ff sends it again.\n`);
+    // Review round 5, C5-4: a payout's ask has no answer the tool could fill in, so it prints no placeholder, only the resend.
+    expect(stuck.out()).toContain(`\nsiren apps resend b79943ff sends it again.\n`);
+    expect(stuck.out()).not.toContain('apps answer');
   });
 
   it('in a terminal: a dim id, a colored state, dim data keys, and nothing past 80 columns', async () => {

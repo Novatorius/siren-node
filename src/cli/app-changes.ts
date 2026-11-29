@@ -1,7 +1,6 @@
 import type { App, AppFeature, AppFeatureDeclaration, DeclareAppParams } from '../record-types';
 import { API_KEY_RECORD_SCOPES } from '../api-key-scopes';
 import { FeatureKind } from '../taxonomy';
-import { kindLabel } from './app-kinds';
 import { storedContacts } from './app-file';
 
 /*
@@ -61,9 +60,14 @@ export function madeInDashboard(item: AppFeature): boolean {
   return item.origin === 'dashboard';
 }
 
-/** A feature in a line: its key, then its kind's readable name beside the kind, as `acme-ledger, Payout method (payoutMethod)`. */
+/**
+ * A feature in a line: its key and its kind, as `acme-ledger (payoutMethod)`.
+ * Review round 5, C5-6: a line gave each feature three names, its key, its
+ * kind's readable name and the name it shows in the dashboard. The key and
+ * the kind are the two the file holds and a person types.
+ */
 function featureName(kind: string, key: string): string {
-  return `${key}, ${kindLabel(kind)}`;
+  return `${key} (${kind})`;
 }
 
 /**
@@ -196,7 +200,7 @@ export function appChanges(have: App | undefined, want: DeclareAppParams): AppCh
   if (have === undefined) {
     const parts = ['a key', ...(want.url != null ? ['an address'] : []), ...(features.length > 0 ? [`${features.length} ${features.length === 1 ? 'feature' : 'features'}`] : [])];
     const lines = [`makes the app with ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`}`];
-    for (const feature of features) lines.push(`adds feature ${featureName(feature.kind, feature.key)}, named ${feature.name.trim()}${allowing(feature)}`);
+    for (const feature of features) lines.push(`adds feature ${featureName(feature.kind, feature.key)}${allowing(feature)}`);
     const lineFeatures = [null, ...features.map((feature) => ({ key: feature.key, kind: feature.kind, ref: null, origin: null }))];
     return { isNew: true, lines, lineFeatures, dropped: [], kept: [], keptFeatures: [] };
   }
@@ -238,7 +242,7 @@ export function appChanges(have: App | undefined, want: DeclareAppParams): AppCh
     const name = featureName(feature.kind, feature.key);
     const before = lines.length;
     if (held === undefined) {
-      lines.push(`adds feature ${name}, named ${feature.name.trim()}${allowing(feature)}`);
+      lines.push(`adds feature ${name}${allowing(feature)}`);
       lineFeatures.push({ key: feature.key, kind: feature.kind, ref: null, origin: null });
       continue;
     }

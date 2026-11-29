@@ -1,8 +1,7 @@
 [1mPlan[0m  [1macme-payouts[0m → Acme (3), sandbox
 
   [38;5;49m+[0m makes the app with a key, an address and 1 feature
-  [38;5;49m+[0m adds feature notify, Post-conversion action (postConversionAction), named
-    Approved conversions
+  [38;5;49m+[0m adds feature notify (postConversionAction)
   [2m→[0m sends its requests to https://acme.example/siren
 
 [38;5;49m✓[0m Made [1macme-payouts[0m in Acme

@@ -25,18 +25,18 @@ describe('finding 7: an unknown kind gets the nearest kind, not all fourteen', (
   it('suggests the kind a cut-off name starts', () => {
     const { problems } = parseAppFile(fileWith({ url: 'https://acme.example', features: { note: { kind: 'postAllocation', name: 'Note' } } }), {});
     expect(problems.map((problem) => problem.message)).toEqual([
-      `apps.${KEY}.features.note.kind postAllocation is not a kind. Did you mean postAllocationAction, a Post-allocation action?`,
+      `apps.${KEY}.features.note.kind postAllocation is not a kind. Did you mean postAllocationAction (Post-allocation action)? siren apps kinds lists every kind and what it does.`,
     ]);
   });
 
   it('suggests the nearest kind for a typo', () => {
     const { problems } = parseAppFile(fileWith({ url: 'https://acme.example', features: { pay: { kind: 'payotMethod', name: 'Pay', currencies: ['USD'] } } }), {});
-    expect(problems[0]!.message).toContain('Did you mean payoutMethod, a Payout method?');
+    expect(problems[0]!.message).toContain('Did you mean payoutMethod (Payout method)?');
   });
 
   it('names where the kinds are listed when nothing is close', () => {
     const { problems } = parseAppFile(fileWith({ url: 'https://acme.example', features: { x: { kind: 'zzz', name: 'X' } } }), {});
-    expect(problems[0]!.message).toBe(`apps.${KEY}.features.x.kind zzz is not a kind. The schema lists every kind, and an editor completes them.`);
+    expect(problems[0]!.message).toBe(`apps.${KEY}.features.x.kind zzz is not a kind. siren apps kinds lists every kind and what it does.`);
   });
 });
 

@@ -61,7 +61,9 @@ describe('review round 4, C4-3: apps on says how many requests wait for a person
     const h = harness([reply(200, appRecord({ needsAttention: 2 }))]);
     h.signedIn();
     expect(await h.run(['apps', 'on', APP_KEY]), h.err()).toBe(0);
-    expect(h.out()).toBe(`${APP_KEY} is on. Siren sends it new requests.\n2 requests wait for you, and turning it on doesn't send them. siren apps requests --app ${APP_KEY} --attention lists them.\n`);
+    // Review round 5, C5-4: the command sits on its own line, which through a pipe goes to standard error with the other tips.
+    expect(h.out()).toBe(`${APP_KEY} is on. Siren sends it new requests.\n2 requests wait for you, and turning it on doesn't send them.\n`);
+    expect(h.err()).toBe(`siren apps requests --app ${APP_KEY} --attention lists them.\n`);
   });
 
   it('says nothing more when none waits', async () => {
@@ -102,7 +104,7 @@ describe('review round 4, C4-6: every hint runs as printed on the first try', ()
     const h = harness([reply(409, conflict), reply(200, request), reply(200, [appRecord()])]);
     h.signedIn();
     expect(await h.run(['apps', 'resend', REQUEST])).toBe(1);
-    expect(h.err()).toBe(`siren: Its app was deleted, so this request can't be sent again. Run siren apps requests ${REQUEST} to see what it holds.\n`);
+    expect(h.err()).toBe(`siren: Its app was deleted, so this request can't be sent again. Run siren apps requests ${REQUEST} to see where it stands.\n`);
     expect(h.err()).not.toContain('<app key>');
   });
 
@@ -178,7 +180,7 @@ describe('review round 4, nits on feat/apps', () => {
     const closed = { id: REQUEST, appId: 4, feature: 'app:14', kind: 'incentiveType', mode: 'ask', status: 'dropped', sendCount: 1, createdAt: '2026-11-29T04:41:00+00:00' };
     const h = harness([reply(200, closed)]);
     h.signedIn();
-    expect(await h.run(['apps', 'close', REQUEST]), h.err()).toBe(0);
+    expect(await h.run(['apps', 'close', REQUEST, '--yes']), h.err()).toBe(0);
     expect(h.paths()[0]).toBe(`POST /apps/requests/${REQUEST}/close`);
     expect(h.out()).toContain('Its sale earns nothing from the app.');
   });
