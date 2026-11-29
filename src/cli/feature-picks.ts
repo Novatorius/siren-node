@@ -192,16 +192,25 @@ export function pickingRecords(item: AppFeature | undefined): PickingRecord[] {
  * answers them: Siren serves a trashed program with the status `deleted`,
  * and answers 404 for a purged one, which is null here. A program the tool
  * couldn't read stands undefined.
+ *
+ * A program in a program group that is in the trash or off stands
+ * undefined too. Siren's award queue pays a group's sale at the program its
+ * group order reaches, which may be another program in the group, and only
+ * the refusal of an answer or a send names it, in `context.program`
+ * (PR 1188, bc8adf3bd3). So the tool names no steps for the ask's own
+ * program there.
  */
 export type AskStanding = 'pays' | 'inactive' | 'moved' | 'trashed' | 'deleted';
 
-export function askStanding(program: { status?: unknown; incentiveType?: unknown } | null | undefined, feature: string): AskStanding | undefined {
+export function askStanding(program: { status?: unknown; incentiveType?: unknown; programGroupId?: unknown } | null | undefined, feature: string): AskStanding | undefined {
   if (program === undefined) return undefined;
   if (program === null) return 'deleted';
-  if (program.status === 'deleted') return 'trashed';
+  const grouped = typeof program.programGroupId === 'number' && program.programGroupId > 0;
+  if (program.status === 'deleted') return grouped ? undefined : 'trashed';
   if (program.incentiveType === undefined) return undefined;
   if (appIncentiveRef(program.incentiveType) !== feature) return 'moved';
-  return program.status === 'inactive' ? 'inactive' : 'pays';
+  if (program.status === 'inactive') return grouped ? undefined : 'inactive';
+  return 'pays';
 }
 
 /** True for a standing Siren drops the ask for: a program that pays another way now, or one purged. */

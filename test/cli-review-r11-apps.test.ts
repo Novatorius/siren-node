@@ -206,6 +206,16 @@ describe("review round 11: the program Siren's context names is the one the step
     expect(err).toContain(`Then run siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.`);
   });
 
+  // The views read no refusal, so for a program in a group they name no steps for the ask's own program.
+  it("the view of an ask whose program is in a group and in the trash names no restore of that program", async () => {
+    const grouped = { '/programs/77': { ...r10.program77Trashed, programGroupId: 9 } };
+    const h = live(siren(r10.app43, [r10.ask15872cf0], grouped));
+    expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT])).toBe(0);
+    const out = `${h.out()}${h.err()}`;
+    expect(out).not.toMatch(/[Rr]estore|in the trash/);
+    expect(out).toContain(`siren apps answer 15872cf0 --body '{"outcome":"none"}'`);
+  });
+
   it('a resend in that group turns the fallback on, then sends it again', async () => {
     const h = live(siren(r10.app43, [r10.ask15872cf0], TRASHED, refused('app_request_program_inactive', 'turn_on_resend', FALLBACK, '/resend')));
     expect(await h.run(['apps', 'resend', '15872cf0', '--base-url', UAT, '--live'])).toBe(1);
