@@ -19,9 +19,12 @@ import { CliRefusal, CliUsageError, LIVE_BASE_URL, resolveTarget } from '../targ
 /**
  * The recipe stanzas a copy asks the live Siren for: every one but
  * `collaborators` and `mappings`, which hold the client's real people
- * (AP-A4133).
+ * (AP-A4133). `currencies` carries the org's points and store credit, which
+ * programs and distributors name by code, so a copy of a setup that pays in
+ * points validates on the sandbox. A Siren from before it exported
+ * currencies leaves the stanza out.
  */
-export const COPIED_STANZAS = ['tracking', 'commerce', 'customEvents', 'programs', 'programGroups', 'distributors', 'collaboratorGroups', 'notifications'] as const;
+export const COPIED_STANZAS = ['tracking', 'commerce', 'currencies', 'customEvents', 'programs', 'programGroups', 'distributors', 'collaboratorGroups', 'notifications'] as const;
 
 /** The stanzas that are lists of records, with their nouns. */
 const RECORD_STANZAS: ReadonlyArray<readonly [string, string, string, string]> = [
