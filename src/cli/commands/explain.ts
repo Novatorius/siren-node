@@ -152,6 +152,8 @@ export interface Explanation {
   sale: { id: number; name: string | null; amount: number | null; currency: string | null; status: string | null } | null;
   state: 'none' | 'unpaid' | 'partly_paid' | 'paid';
   summary: string;
+  /** Siren's code for why a sale earned nothing, such as `test_sale_asks_no_app`, or null when it earned something or Siren gave none. */
+  reason: string | null;
   earned: Array<{ amount: number; currency: string }>;
   rewards: Record<Exclude<RewardState, 'rejected'>, Array<{ amount: number; currency: string }>>;
   /** Each reward on its own, with the ids behind it (review round 2, C2-29). */
@@ -272,8 +274,9 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
   const state: Explanation['state'] = earned.size === 0 ? 'none' : by.paid.size === 0 ? 'unpaid' : standing.length === 1 ? 'paid' : 'partly_paid';
 
   let summary: string;
+  let reason: string | null = null;
   if (empty !== undefined) {
-    const reason = text(empty.reason);
+    reason = text(empty.reason);
     summary = `This sale earned no reward, because ${EMPTY_SALE[reason] ?? reason.replace(/_/g, ' ')}.`;
   } else if (earned.size === 0) {
     const rejected = by.rejected.size > 0;
@@ -302,6 +305,7 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
     sale,
     state,
     summary,
+    reason: reason === '' ? null : reason,
     earned: list(earned),
     rewards: { paid: list(by.paid), inPayout: list(by.inPayout), owed: list(by.owed), draft: list(by.draft) },
     obligations,
@@ -527,7 +531,11 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   const steps = explained.steps.filter((one) => wantsChain || !one.chainOnly);
   const url = link(type, id);
   const extras = await extrasFor(scope.http as unknown as Http, chain, explained, definitions);
-  explained.summary = testSaleSummary(explained, extras.noted) ?? explained.summary;
+  const testSale = testSaleSummary(explained, extras.noted);
+  if (testSale !== undefined) {
+    explained.summary = testSale;
+    explained.reason = 'test_sale_asks_no_app';
+  }
 
   if (values.json === true) {
     // Review round 2, C2-29: each sum names the rewards in it, and obligations lists each one with its collaborator and program ids.
@@ -541,7 +549,7 @@ export async function explainRecord(input: CommandInput): Promise<number> {
     const rewards = Object.fromEntries(Object.entries(explained.rewards).map(([state, list]) => [state, sums(list, state as RewardState)]));
     run.print(
       JSON.stringify(
-        { record: { type, id: Number(id), url }, sale, state: explained.state, summary: explained.summary, earned: sums(explained.earned), rewards, obligations, rules: extras.rules, noted: extras.noted, requests: extras.requests, capped: explained.capped, steps: steps.map(({ chainOnly: _chainOnly, ...rest }) => rest) },
+        { record: { type, id: Number(id), url }, sale, state: explained.state, summary: explained.summary, reason: explained.reason, earned: sums(explained.earned), rewards, obligations, rules: extras.rules, noted: extras.noted, requests: extras.requests, capped: explained.capped, steps: steps.map(({ chainOnly: _chainOnly, ...rest }) => rest) },
         null,
         2,
       ),

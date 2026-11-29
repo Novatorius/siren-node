@@ -170,12 +170,15 @@ describe('siren explain', () => {
     expect(h.out()).not.toContain('opportunity has no engagement');
     const json = signedIn(replies());
     expect(await json.run(['explain', 'sale', '7514', '--json']), json.err()).toBe(0);
-    expect(JSON.parse(json.out()).summary).toBe(summary);
+    expect(JSON.parse(json.out())).toMatchObject({ summary, reason: 'test_sale_asks_no_app' });
     // Siren's chain may give the reason itself one day, and explain reads it the same way.
     test.emptySale.reason = 'test_sale_asks_no_app';
     const coded = signedIn([reply(200, test), reply(200, REGISTRY), reply(200, { items: [], total: 0 }), reply(200, { requests: [] }), reply(200, [])]);
     expect(await coded.run(['explain', 'sale', '7514']), coded.err()).toBe(0);
     expect(coded.out()).toContain('This sale earned no reward, because it is a test sale, and a test sale asks no app');
+    const codedJson = signedIn([reply(200, test), reply(200, REGISTRY), reply(200, { items: [], total: 0 }), reply(200, { requests: [] }), reply(200, [])]);
+    expect(await codedJson.run(['explain', 'sale', '7514', '--json']), codedJson.err()).toBe(0);
+    expect(JSON.parse(codedJson.out()).reason).toBe('test_sale_asks_no_app');
   });
 
   it('adds each currency on its own when one sale rewards in money and points', async () => {
