@@ -134,6 +134,8 @@ describe('sandbox: siren sandbox create', () => {
     // The export leaves out the client's people.
     const include = new URL(h.http.requests[0]!.url).searchParams.get('include')!.split(',');
     expect(include).toContain('programs');
+    // Points and store credit, which a program that pays in them names by code.
+    expect(include).toContain('currencies');
     expect(include).not.toContain('collaborators');
     expect(include).not.toContain('mappings');
 
