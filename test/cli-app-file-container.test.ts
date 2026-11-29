@@ -64,7 +64,7 @@ describe('apps-sdk-container: the app file', () => {
       const text = JSON.stringify({ version: 1, name: 'A', description: '', apps: { [reserved]: { name: 'A' } } });
       const parsed = parseAppFile(text, {});
       expect(parsed.problems.map((problem) => problem.path), reserved).toContain(`apps.${reserved}`);
-      expect(parsed.problems[0]?.message).toContain('never requests, events, scopes, kinds, new or award-waits');
+      expect(parsed.problems[0]?.message).toContain('never requests, events, scopes, kinds, new, award-waits or attention');
     }
   });
 

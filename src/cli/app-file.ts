@@ -695,20 +695,20 @@ class AppFileCheck {
     for (const [featureKey, feature] of Object.entries(features)) this.checkItem(`${path}.features.${featureKey}`, featureKey, feature);
     // Siren refuses two features of one app with the same name, case and surrounding spaces aside, since the pickers
     // list features by name (Apps screen review, round 1, A7). Checked here so the words come before the upload.
-    const seen = new Map<string, string>();
+    const seen = new Map<string, { key: string; name: string }>();
     for (const [featureKey, feature] of Object.entries(features)) {
       if (!isObject(feature) || typeof feature.name !== 'string' || feature.name.trim() === '') continue;
       const folded = feature.name.trim().toLowerCase();
       const first = seen.get(folded);
       if (first === undefined) {
-        seen.set(folded, featureKey);
+        seen.set(folded, { key: featureKey, name: feature.name.trim() });
         continue;
       }
       const at = `${path}.features.${featureKey}.name`;
       this.problem(
         at,
         this.where(at),
-        `${at}: the feature ${first} is already named "${feature.name.trim()}". Give this feature a name of its own, so the pickers can tell them apart.`,
+        `${at}: the feature ${first.key} is already named "${first.name}", and Siren compares names without case or surrounding spaces. Give this feature a name of its own, so the pickers can tell them apart.`,
       );
     }
   }

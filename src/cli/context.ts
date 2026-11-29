@@ -11,7 +11,7 @@ import type { CliIo } from './io';
 import { SessionAuthClient, editionOf } from './session-auth';
 import type { Edition, EditionSource, Membership, PersonalToken, SessionTokens } from './session-auth';
 import { SANDBOX_BASE_URL } from '../http';
-import { CliRefusal, LIVE_BASE_URL, assertEditionAllowed, assertSessionMatches, commandLine, hostName } from './targets';
+import { CliRefusal, LIVE_BASE_URL, assertEditionAllowed, assertSessionMatches, assertTokenTarget, commandLine, hostName } from './targets';
 import type { Target } from './targets';
 import { clean, printReport, styleFor } from './style';
 import type { Report, Style } from './style';
@@ -397,6 +397,8 @@ export class CommandContext {
    * credentials.json.
    */
   private async withToken(token: string): Promise<StoredSession> {
+    // Navigator problem 11684: the token goes only to the Siren it was paired with, checked before any request.
+    assertTokenTarget(this.target, this.io.env);
     const edition = await this.targetEdition();
     if (!(this.readsOnly && edition === 'production')) assertEditionAllowed(this.target, edition, this.retry);
     let about: PersonalToken;
