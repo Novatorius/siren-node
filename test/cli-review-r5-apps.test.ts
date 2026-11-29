@@ -92,14 +92,16 @@ describe('review round 5, C5-3: the request view and resend read where the reque
       expect(await h.run(['apps', 'requests', REQUEST]), h.err()).toBe(0);
       expect(h.printed(), status).not.toContain('apps resend');
     }
-    const waiting = await view(ask({ status: 'sent', lastError: null }), [app()]);
+    // Review round 6, C6-n7: a request Siren sent once is sent again, so the fixture sends it once.
+    const waiting = await view(ask({ status: 'sent', sendCount: 1, lastError: null }), [app()]);
     expect(waiting.printed()).toContain(`siren apps resend ${SHORT} sends it again.`);
   });
 
   it('a held ask whose app is off names the two commands, each on its own line', async () => {
     const h = await view(ask(), [app({ status: 'inactive' })]);
     expect(h.err()).toBe('');
-    expect(h.out()).toContain(`\nsiren apps on ${APP_KEY} turns ${APP_KEY} on.\nsiren apps resend ${SHORT} then sends it again.\n`);
+    // Review round 6, C6-n7: 7645's held ask was never sent, so the resend sends it, not "again".
+    expect(h.out()).toContain(`\nsiren apps on ${APP_KEY} turns ${APP_KEY} on.\nsiren apps resend ${SHORT} then sends it.\n`);
   });
 
   it("a resend of a closed request says it was closed, never that its app is off, as 78631cad did while its app was on", async () => {

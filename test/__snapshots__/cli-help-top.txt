@@ -110,6 +110,7 @@ EXAMPLES
   $ siren login
   $ siren apps init
   $ siren apps apply
+  $ siren apps apply --live
 
 LEARN MORE
   Run siren <command> --help for a command's flags and examples.

@@ -908,6 +908,20 @@ function pairs(input: CommandInput): Array<[string, string]> {
   });
 }
 
+/**
+ * A dotted key as the bracket form -d sets, when the route types its first
+ * part as an object: `incentiveTypeArgs.transactionPercent` is
+ * `incentiveTypeArgs[transactionPercent]`, the name Siren's own refusals and
+ * the help give (review round 6, C6-n4). Any other key is left as typed, so
+ * a field whose name really holds a dot still goes out whole.
+ */
+export function bracketed(key: string, types: Readonly<Record<string, string>>): string {
+  if (key.includes('[') || !key.includes('.')) return key;
+  const [first, ...rest] = key.split('.');
+  if (first === undefined || first === '' || rest.some((part) => part === '') || !types[first]?.startsWith('object')) return key;
+  return `${first}${rest.map((part) => `[${part}]`).join('')}`;
+}
+
 /** Sets `a[b][c]` in `target`, making the objects on the way. */
 export function setNested(target: Record<string, unknown>, key: string, value: unknown): void {
   const parts = key.split(/\[|\]\[|\]/).filter((part) => part !== '');
@@ -986,7 +1000,8 @@ async function outgoingOf(input: CommandInput, method: HttpMethod, given: string
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new CliUsageError('--data must be a JSON object, with the fields as its keys.');
     body = parsed as Record<string, unknown>;
   }
-  for (const [key, value] of fields) {
+  for (const [typed, value] of fields) {
+    const key = bracketed(typed, types);
     const field = key.replace(/\[\]$/, '').replace(/\[([^\]]*)\]/g, '.$1').replace(/^\./, '');
     // An item added with a[]=x is one value, not the whole list.
     const type = key.endsWith('[]') ? undefined : types[field];
@@ -1072,7 +1087,8 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     const money = !plan.ids && (holdsMoney(body) || holdsPayouts(body));
     const defined = money ? await definitions() : undefined;
     body = await withPicks(plan, body, readBack);
-    body = await programView(input, plan, body, readBack);
+    const after: Array<{ rich: string; plain: string }> = [];
+    body = await programView(input, plan, body, readBack, after);
     body = await withPrograms(plan, body, readBack);
     let shown = !money ? body : plan.json ? withMoneyText(body, defined) : withMoney(payoutsAsMoney(body, defined), defined);
     if (plan.json && !plan.ids) shown = withIsoTimes(pairedForJson(shown, defined));
@@ -1083,6 +1099,9 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     const link = linkType !== undefined && isObject(body) && /^\d+$/.test(String(body.id ?? '')) ? recordLink(run.target.baseUrl, input.io.env, current.orgSlug || String(current.orgId), linkType, String(body.id), { fulfillmentId: body.fulfillmentId }) : undefined;
     print(input, plan, status, shown, outgoing.method === 'GET' ? undefined : orgLabel(run), link);
     for (const line of filled) run.aside(styleFor(input.io, 'stdout', {}), line);
+    // Review round 6, C6-n5: the warning follows the ✓ in a terminal, with its command on a › line of its own.
+    const asideOut = styleFor(input.io, 'stdout', {});
+    for (const line of after) run.aside(asideOut, asideOut.rich ? line.rich : line.plain);
     if (plan.words === 'test-sales create' && !plan.json) await realSaleLine(input, run, outgoing.body, body, readBack, definitions);
     return 0;
   } catch (error) {
@@ -1221,7 +1240,7 @@ async function withConversionTypes(input: CommandInput, plan: Plan, body: unknow
  * sets them. An empty description and empty settings print no line.
  * --json keeps Siren's record.
  */
-async function programView(input: CommandInput, plan: Plan, body: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<unknown> {
+async function programView(input: CommandInput, plan: Plan, body: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>, after: Array<{ rich: string; plain: string }> = []): Promise<unknown> {
   if (plan.resource?.name !== 'programs' || !['programs get', 'programs create', 'programs update'].includes(plan.words) || plan.ids === true || plan.json) return body;
   if (!isObject(body) || (typeof body.id !== 'number' && typeof body.id !== 'string')) return body;
   const record: Record<string, unknown> = { ...body };
@@ -1239,9 +1258,16 @@ async function programView(input: CommandInput, plan: Plan, body: unknown, read:
       record['conversion types'] = 'none, so it pays nothing';
       if (plan.words !== 'programs get') {
         const types = owner !== undefined && owner.conversionTypes.length > 0 ? owner.conversionTypes : ['sale'];
-        input.io.stderr(`siren: Program ${String(record.id)} pays no conversion type yet, so Siren never asks ${owner?.app ?? 'its app'}. ${typesFix(input, String(record.id), types)} sets it.\n`);
+        const words = `Program ${String(record.id)} pays no conversion type yet, so Siren never asks ${owner?.app ?? 'its app'}.`;
+        const fix = typesFix(input, String(record.id), types);
+        const out = styleFor(input.io, 'stdout', {});
+        after.push({ rich: out.warning(`${words} This sets them:`), plain: `siren: ${words}` }, { rich: out.next(out.command(unbroken(fix))), plain: `${fix} sets it.` });
       }
     }
+  }
+  // Review round 6, C6-n5: PUT /programs answers without incentiveTypeArgs, so an update that names the types reads them from what it sent.
+  if (plan.words === 'programs update' && !('incentiveTypeArgs' in body) && sentArgs !== undefined && conversionTypesIn(sentArgs) !== undefined) {
+    record['conversion types'] = conversionTypesIn(sentArgs)!.join(', ');
   }
   // Review round 5, C5-6: the conversion types get a short row of their own, so the key column stays narrow.
   const types = conversionTypesIn(record.incentiveTypeArgs);
