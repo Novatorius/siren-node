@@ -115,9 +115,9 @@ describe('apps-sdk-followups-1: siren apps requests <id> reads the one request',
     const h = harness([renamedReply(ONE), reply(200, []), reply(200, [])]);
     h.signedIn();
     expect(await h.run(['apps', 'requests', ONE_ID]), h.err()).toBe(0);
-    // It reads no list to find it. The one list call is the idPrefix lookup for the tip's id.
+    // It reads no list to find it. Review round 5, C5-3: its app is gone, so it prints no resend tip and needs no idPrefix lookup.
     const lists = h.http.requests.filter((request) => new URL(request.url).pathname.endsWith('/apps/requests'));
-    expect(lists.map((request) => [...new URL(request.url).searchParams.keys()])).toEqual([['idPrefix']]);
+    expect(lists).toEqual([]);
   });
 
   it("refuses a request the organization does not have in one line that says where to see the latest, with the target flags", async () => {

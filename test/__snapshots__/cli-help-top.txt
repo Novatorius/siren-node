@@ -16,6 +16,7 @@ APPS
   apps show           Show one app and its features
   apps scopes         List the scopes an app's key may hold
   apps events         List the events Siren can send an app
+  apps kinds          List the kinds of feature an app can have
   apps rotate-key     Replace the app's key and revoke the old one
   apps rotate-secret  Replace the address's signing secret
   apps add-key        Make a key for an app that has none
@@ -89,7 +90,7 @@ ACCOUNT
 
 FLAGS
   --sandbox           Use Siren's sandbox, whatever you logged in to last
-  --live              Log in to or change a live organization
+  --live              Change a live organization. Every change there needs it
   --base-url <url>    Use another Siren, such as siren.example.com
   --org <slug>        The organization to act in, when you have several
   -q, --quiet         Skip the logo animation

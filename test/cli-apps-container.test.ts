@@ -134,10 +134,10 @@ describe('apps-sdk-container item 4: apply shows what it will change and asks', 
       '  ~ moves the address from elsewhere.example to acme.example, keeping its signing secret',
       '  ~ events: removes sale.created',
       '  ~ key scopes: removes event:sale',
-      '  ~ changes feature notify-crm, Post-conversion action (postConversionAction): name "Tell the CRM, renamed" becomes "Tell the CRM"',
-      '  ~ brings back the archived feature acme-ledger, Payout method (payoutMethod)',
-      '  - archives feature added-in-dashboard, Post-conversion action (postConversionAction): 2 records select it, so Siren keeps it and never calls it',
-      '  - removes feature unused, Post-conversion action (postConversionAction): nothing selects it, so Siren deletes it',
+      '  ~ changes feature notify-crm (postConversionAction): name "Tell the CRM, renamed" becomes "Tell the CRM"',
+      '  ~ brings back the archived feature acme-ledger (payoutMethod)',
+      '  - archives feature added-in-dashboard (postConversionAction): 2 records select it, so Siren keeps it and never calls it',
+      '  - removes feature unused (postConversionAction): nothing selects it, so Siren deletes it',
     ]) {
       expect(out, line).toContain(`${line}\n`);
     }
@@ -175,8 +175,8 @@ describe('apps-sdk-container item 4: apply shows what it will change and asks', 
     expect(h.out()).toContain(
       `Plan  ${KEY} → Acme (3), sandbox\n\n` +
         '  + makes the app with a key, an address and 2 features\n' +
-        '  + adds feature notify-crm, Post-conversion action (postConversionAction), named Tell the CRM\n' +
-        '  + adds feature acme-ledger, Payout method (payoutMethod), named Acme ledger\n',
+        '  + adds feature notify-crm (postConversionAction)\n' +
+        '  + adds feature acme-ledger (payoutMethod)\n',
     );
     expect(h.paths()).toEqual([`GET /apps/${KEY}`, `PUT /apps/${KEY}`]);
   });

@@ -80,11 +80,11 @@ describe('siren apps init: the success output', () => {
     expect(h.err()).toBe(
       [
         'Next',
-        '  siren apps apply   once SIREN_APP_URL is set',
+        '  siren apps apply   once SIREN_APP_URL in .env names your https handler',
         '',
         // Review round 2, C2-8: through a pipe a tip stays on one line.
-        "Set SIREN_APP_URL in .env to the https address of your handler. On a sandbox with Siren's developer tools, the listen command can forward requests to your machine instead, and apply says whether this one has them.",
-        'Add features in siren.app.json. Your editor completes them.',
+        "On a sandbox with Siren's developer tools, the listen command can forward requests to your machine instead, and apply says whether this one has them.",
+        'Add features in siren.app.json.',
         '',
       ].join('\n'),
     );
@@ -135,7 +135,7 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
         'Plan  acme-payouts → Acme (3), sandbox',
         '',
         '  + makes the app with a key, an address and 1 feature',
-        '  + adds feature notify, Post-conversion action (postConversionAction), named Approved conversions',
+        '  + adds feature notify (postConversionAction)',
         // Review round 2, C2-15: the whole address, path and all.
         '  → sends its requests to https://acme.example/siren',
         '',

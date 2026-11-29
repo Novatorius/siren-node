@@ -56,7 +56,7 @@ describe('apps-sdk-container: the app file', () => {
   it('names where the kinds are listed when a kind is unknown and none is close, and calls them features', () => {
     const parsed = parseAppFile(file({ name: 'Pay', url: 'https://acme.example', features: { pay: { kind: 'other', name: 'Pay' } } }), {});
     // CLI pass 2, finding 7: the nearest kind when one is close, and where the kinds are listed when none is.
-    expect(parsed.problems[0]?.message).toBe('apps.acme-reports.features.pay.kind other is not a kind. The schema lists every kind, and an editor completes them.');
+    expect(parsed.problems[0]?.message).toBe('apps.acme-reports.features.pay.kind other is not a kind. siren apps kinds lists every kind and what it does.');
   });
 
   it("refuses the app keys Siren keeps for its own routes", () => {

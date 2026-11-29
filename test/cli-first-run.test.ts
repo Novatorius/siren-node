@@ -215,8 +215,9 @@ describe('cli pass 1, finding 5: apps init writes a first app a newcomer can app
     expect(parseAppFile(h.file('siren.app.json'), { SIREN_APP_URL: 'https://acme.example/siren' }).problems).toEqual([]);
     // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error.
     expect(h.err()).toContain('.env');
-    expect(h.err()).toContain('Your editor completes them.');
-    expect(h.err()).toContain('Set SIREN_APP_URL in .env to the https address of your handler.');
+    // Review round 5, C5-n14: the $schema answers 404 until this version is published, so init promises no completion.
+    expect(h.err()).not.toContain('Your editor completes them.');
+    expect(h.err()).toContain('once SIREN_APP_URL in .env names your https handler');
     // Review round 2, C2-2: siren listen runs on no Siren today, so init no longer offers it as a next step.
     expect(h.err()).not.toContain('siren listen --forward-to');
   });

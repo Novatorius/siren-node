@@ -12,7 +12,7 @@ import { APP_FILE_NAME, APP_FILE_SCHEMA_PATH, RECIPE_NOTE, appFileTemplate, decl
 import { appChanges, changeFeature, droppedLine, droppedRecordWords, droppedRecords, storedScopes } from '../app-changes';
 import type { ChangeFeature, DroppedRecord } from '../app-changes';
 import { recordLink } from '../links';
-import { kindLabel, kindName } from '../app-kinds';
+import { APP_KINDS, kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
 import { askOrg, findOrg, membershipsOf, orgList } from '../org';
 import { paysNoConversionType, pickingRecords, pickingWords, recordsPicking, unpickLines, unpickedSummary } from '../feature-picks';
@@ -111,12 +111,12 @@ export async function appsInit(input: CommandInput): Promise<number> {
       ],
       // Review round 2, C2-2: siren listen runs on no Siren today, so init's Next never names it.
       // Review round 3, C3-12 and C3-n21: the address is said once, in a sentence, and Next holds only commands.
-      next: [{ text: style.command(input.command('apps apply')), aside: 'once SIREN_APP_URL is set' }],
+      // Review round 5, C5-n12: the step says what to set before it, since Next prints above the tips.
+      next: [{ text: style.command(input.command('apps apply')), aside: 'once SIREN_APP_URL in .env names your https handler' }],
       tips: [
-        live
-          ? 'Set SIREN_APP_URL in .env to the https address of your handler.'
-          : `Set SIREN_APP_URL in .env to the https address of your handler. On a sandbox with ${DEV_TOOLS_WORDS.name}, the listen command can forward requests to your machine instead, and apply says whether this one has them.`,
-        `Add features in ${APP_FILE_NAME}. Your editor completes them.`,
+        ...(live ? [] : [`On a sandbox with ${DEV_TOOLS_WORDS.name}, the listen command can forward requests to your machine instead, and apply says whether this one has them.`]),
+        // Review round 5, C5-5 and C5-n14: the file's $schema answers 404 until this version is published, so no editor completes the features yet.
+        `Add features in ${APP_FILE_NAME}.`,
       ],
     });
   return 0;
@@ -987,6 +987,29 @@ export async function appsEvents(input: CommandInput): Promise<number> {
   return 0;
 }
 
+/**
+ * `siren apps kinds [--json]`: every kind of feature an app can have, from
+ * the catalog this build carries (app-kinds.json, Siren's own), with the
+ * name the dashboard shows and what Siren does with it. It sends nothing,
+ * so it works before a sign-in and with no Siren in reach (review round 5,
+ * C5-5: no command printed the kinds, and the schema an editor completes
+ * them from isn't published yet).
+ */
+export async function appsKinds(input: CommandInput): Promise<number> {
+  const { io, values } = input;
+  if (values.json === true) {
+    io.stdout(`${JSON.stringify(APP_KINDS.map(({ kind, name, mode, description }) => ({ kind, name, mode, description })), null, 2)}\n`);
+    return 0;
+  }
+  const out = styleFor(io, 'stdout', values);
+  const rows = APP_KINDS.map((entry) => [entry.kind, entry.name, entry.mode, entry.description]);
+  for (const line of out.table(['KIND', 'DASHBOARD NAME', 'SIREN', 'WHAT IT DOES'], rows, widthOf(input, out))) io.stdout(`${line}\n`);
+  const tip = `"kind" in ${APP_FILE_NAME} takes the first column. Under SIREN, tell means Siren tells the app, ask means it waits for the app's answer, and receive means the app sends Siren an event.`;
+  if (out.rich) io.stdout(`\n${out.dim(out.wrap('', tip, ''))}\n`);
+  else io.stderr(`${tip}\n`);
+  return 0;
+}
+
 /** `siren apps list [--json]`: a count line and a table of the apps, or the JSON Siren sent. */
 export async function appsList(input: CommandInput): Promise<number> {
   const run = contextOf(input);
@@ -1465,11 +1488,13 @@ export async function appsDelete(input: CommandInput): Promise<number> {
   const key = await appKeyFor(run, input, 'apps delete');
   // CLI pass 3, should-fix 12: the question names the organization, as every other write question does,
   // so it asks after the organization is settled, and the warning goes on a line of its own.
+  // Review round 5, C5-4: the session comes first, so the refusal for want of a yes names --live where it is needed,
+  // and its line runs as printed on the first try.
+  const session = await run.signedIn();
   const asking = values.yes !== true && io.interactive;
-  const session = asking ? await run.signedIn() : undefined;
   if (values.yes !== true) {
     let typed: string | undefined;
-    if (session !== undefined) {
+    if (asking) {
       // Pass 3 re-check, must-fix 2: the question is its own wrapped lines, and the answer goes on a short prompt,
       // so a long key and organization never push the typed answer past 80 columns.
       const out = styleFor(io, 'stdout', values);
@@ -1485,7 +1510,6 @@ export async function appsDelete(input: CommandInput): Promise<number> {
       });
     }
   }
-  if (session === undefined) await run.signedIn();
   try {
     await run.siren().apps.delete(key);
   } catch (error) {
@@ -1581,7 +1605,9 @@ export function offWords(app: Pick<App, 'name' | 'key' | 'features' | 'waitingSa
     return `Each call Siren skips waits as Needs attention, to send again once ${name} is on.`;
   }
   const waiting = typeof app.waitingSales === 'number' ? app.waitingSales : undefined;
-  const now = waiting === undefined ? '' : `${waiting === 0 ? 'No sale waits' : waiting === 1 ? '1 sale waits' : `${waiting} sales wait`} on ${name} now. `;
+  // Review round 5, C5-6: with no sale waiting, how long one would wait is said nowhere it matters, so it goes.
+  if (waiting === 0) return `No sale waits on ${name} now.`;
+  const now = waiting === undefined ? '' : `${waiting === 1 ? '1 sale waits' : `${waiting} sales wait`} on ${name} now. `;
   return `${now}A sale waits 24 hours for its answer, not counting time off, and never more than 7 days.`;
 }
 
@@ -1625,9 +1651,10 @@ async function setStatus(input: CommandInput, status: 'active' | 'inactive'): Pr
     const held = attentionCount(app);
     run.print(out.success(`${shown} is on. Siren sends it new requests.`));
     if (held > 0) {
-      const list = run.command(`apps requests --app ${clean(app.key)} --attention`);
-      const line = `${held === 1 ? '1 request waits' : `${held} requests wait`} for you, and turning it on doesn't send ${held === 1 ? 'it' : 'them'}. ${list} lists ${held === 1 ? 'it' : 'them'}.`;
+      // Review round 5, C5-4: the command goes on its own line, whole, never inside wrapped words.
+      const line = `${held === 1 ? '1 request waits' : `${held} requests wait`} for you, and turning it on doesn't send ${held === 1 ? 'it' : 'them'}.`;
       run.print(out.rich ? out.wrap('  ', line) : line);
+      run.aside(out, out.next(`${out.command(unbroken(run.command(`apps requests --app ${clean(app.key)} --attention`)))} lists ${held === 1 ? 'it' : 'them'}.`));
     }
     return 0;
   }
@@ -1665,6 +1692,8 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
   const status = app?.status;
   const picks = (app?.features ?? []).flatMap((item) => pickingRecords(item).map((use) => ({ use, ref: item.ref, kind: item.kind })));
   const steps: string[] = [];
+  /** The programs that still pay through the app once their lines run. */
+  const paying: string[] = [];
   if (picks.length > 0) {
     const names = await namedPicks(run, picks.map(({ use }) => use));
     // Review round 3, C3-3: one line per record, taking every feature of this app off it at once.
@@ -1676,6 +1705,7 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
       records.set(id, entry);
     }
     const groups = [...records.values()];
+    paying.push(...groups.filter(({ use, features }) => use.record === 'program' && features.some((feature) => feature.kind === 'incentiveType')).map(({ use }) => String(use.id)));
     // A deleted program still holds its picks, so it says so.
     why.splice(0, 1, ...groups.map(({ use, features }) => `${upperFirst(clean(pickingWords(use))).replace(/, deleted$/, ', though deleted,')} still selects ${listedWords(features.map((feature) => feature.ref))}.`));
     const http = createHttpTransport({ accessToken: new CallbackAccessTokenSource(() => run.accessToken(), () => run.refresh()), httpClient: run.io.httpClient, baseUrl: run.target.baseUrl });
@@ -1684,14 +1714,15 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
   }
   const deleteAgain = run.command(`apps delete ${key} --yes`);
   if (steps.length > 0) {
+    // Review round 5, C5-4: a program that still pays through the app keeps it after the first line, so the delete
+    // waits until that program pays another way, and "then" is said only when the lines before it are enough.
     // Each record's line on its own, then the delete, with turning it off as the other way.
     return new CliRefusal(headline, {
       why: why.join(' '),
       steps,
-      fixLead: 'Then run',
-      fix: deleteAgain,
-      fixWords: 'again',
-      ...(status === 'inactive' ? {} : { note: `${run.command(`apps off ${key}`)} turns it off instead, and keeps what it already did.` }),
+      ...(paying.length === 0 ? { fixLead: 'Then run', fix: deleteAgain, fixWords: 'again' } : { fixLead: `Once ${paying.length === 1 ? `program ${paying[0]} pays` : `programs ${listedWords(paying)} pay`} another way, run`, fix: deleteAgain }),
+      // Review round 5, C5-6: the other way in one short line.
+      ...(status === 'inactive' ? {} : { note: `${run.command(`apps off ${key}`)} turns it off and keeps what it did.` }),
     });
   }
   const change = 'change each record that selects those features to another choice, then run';

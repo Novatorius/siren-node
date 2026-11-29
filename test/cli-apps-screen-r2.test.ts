@@ -102,7 +102,7 @@ describe('Apps screen review, round 2: the plan and the file', () => {
     h.signedIn();
     h.write('siren.app.json', file);
     expect(await h.run(['apps', 'diff']), h.err()).toBe(3);
-    expect(h.out()).toContain('  ~ adopts feature from-dashboard, Post-conversion action (postConversionAction), made in the dashboard\n');
+    expect(h.out()).toContain('  ~ adopts feature from-dashboard (postConversionAction), made in the dashboard\n');
     expect(h.out()).not.toContain('keeps feature');
   });
 
@@ -126,7 +126,7 @@ describe('Apps screen review, round 2: the plan and the file', () => {
     const file = fileWith({ 'notify-crm': { kind: 'postConversionAction', name: 'Tell the CRM' }, 'acme-ledger': { kind: 'payoutMethod', name: 'Acme ledger', currencies: ['USD'], answerWindowMinutes: 1 } });
     const link = (id: number) => recordLink(SANDBOX_BASE_URL, {}, 'acme', 'program', id);
     const expected = [
-      '  - archives feature acme-pay, Incentive structure (incentiveType): 3 records select it. Siren stops asking Acme. These programs earn no reward from it until you pick another way to pay on each:',
+      '  - archives feature acme-pay (incentiveType): 3 records select it. Siren stops asking Acme. These programs earn no reward from it until you pick another way to pay on each:',
       `      program 26 · Spring partners ${link(26)}`,
       `      program 27 · Old partners, in the trash ${link(27)}`,
       '      and 1 more',
@@ -242,10 +242,10 @@ describe('Apps screen review, round 3: keeps, adopts and the dashboard pull comm
   it('brings back every archived feature the file names, and says it adopts one made in the dashboard', async () => {
     const archived = fromFile().map((item) => (item.key === 'notify-crm' ? { ...item, status: 'archived' } : item));
     for (const [have, line] of [
-      [appRecord({ features: archived }), '  + brings back the archived feature notify-crm, Post-conversion action (postConversionAction)\n'],
+      [appRecord({ features: archived }), '  + brings back the archived feature notify-crm (postConversionAction)\n'],
       [
         appRecord({ features: archived.map((item) => (item.key === 'notify-crm' ? { ...item, origin: 'dashboard' } : item)) }),
-        '  + brings back the archived feature notify-crm, Post-conversion action (postConversionAction), made in the dashboard, and adopts it\n',
+        '  + brings back the archived feature notify-crm (postConversionAction), made in the dashboard, and adopts it\n',
       ],
     ] as const) {
       const h = harness([reply(200, have)], { env: URL_ENV });

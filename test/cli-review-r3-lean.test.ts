@@ -34,16 +34,20 @@ describe('review round 3, C3-3: apps delete gives one line per record, which tak
     const said = h.err();
     expect(flat(said)).toContain('Program 31 · CLI review r3 still selects app:43, app:44 and app:47.');
     // One line, with its command whole on it, so it pastes as printed. Review round 4, C4-5: it sets no rate nobody chose.
-    const step = said.split('\n').find((line) => line.startsWith('To take '));
-    expect(step).toBe(`To take app:43 and app:44 off program 31, run siren programs update 31 -d 'postConversionActions=[{"type":"app:3"}]'`);
+    // Review round 5, C5-4: the command sits on a line of its own, under the sentence that says what it does.
+    const lines0 = said.split('\n');
+    const at = lines0.findIndex((line) => line.startsWith('To take '));
+    expect(lines0[at]).toBe('To take app:43 and app:44 off program 31, run');
+    expect(lines0[at + 1]).toBe(`siren programs update 31 -d 'postConversionActions=[{"type":"app:3"}]'`);
     expect(said.split('\n').filter((line) => line.startsWith('To take '))).toHaveLength(1);
-    expect(flat(said)).toContain('Program 31 still pays through app:47, so Siren keeps the app until you pick another way to pay.');
+    expect(flat(said)).toContain('Program 31 still pays through app:47. Give it another incentiveType from');
     expect(said).not.toContain('transactionPercent');
-    expect(flat(said)).toContain(`Then run siren apps delete ${APP_KEY} --yes again.`);
+    // Review round 5, C5-4: program 31 still pays through the app after the first line, so the delete waits until it pays another way.
+    expect(flat(said)).toContain(`Once program 31 pays another way, run siren apps delete ${APP_KEY} --yes.`);
+    expect(said).not.toContain('Then run');
     // Through a pipe the delete comes after the line that unpicks, in the order they run (found on the live walk).
     const lines = said.split('\n');
-    expect(lines.findIndex((line) => line.startsWith('Then run '))).toBeGreaterThan(lines.findIndex((line) => line.startsWith('To take ')));
-    expect(lines[0]).not.toContain('Then run');
+    expect(lines.findIndex((line) => line.startsWith('Once program'))).toBeGreaterThan(lines.findIndex((line) => line.startsWith('To take ')));
   });
 });
 
@@ -117,7 +121,9 @@ describe('review round 3, C3-12: the lean cuts', () => {
     h.signedIn();
     expect(await h.run(['conversions', 'list', '--limit', '3'])).toBe(0);
     expect(h.err()).toContain('1 of 5670 conversions  page 1 of 1890\n');
-    expect(h.err()).toContain('--all reads every page.');
+    // Review round 5, C5-n10: --all would read 1,890 pages, so a long list names the next page instead.
+    expect(h.err()).toContain('--offset 1 reads the next page.');
+    expect(h.err()).not.toContain('--all');
     expect(h.err()).not.toContain('--ids prints');
     expect(await h.run(['conversions', 'list', '--limit', '3'])).toBe(0);
     expect(h.err().split('1 conversion\n').at(-1)).not.toContain('--all');

@@ -12,14 +12,15 @@ import { DELETE_ROUTES, RESOURCE_COMMANDS } from '../resources.generated';
 import type { DeleteRoute, ResourceCommand, ResourceOp, ResourceRoute } from '../resources.generated';
 import { fieldProblems, fieldsLine } from '../validation';
 import { CliRefusal, CliUsageError } from '../targets';
-import { clean, styleFor } from '../style';
+import { clean, styleFor, unbroken } from '../style';
 import { cell, table } from './resource-output';
 import { recordView } from '../record-view';
 import { recordLink, resourceTypeOf } from '../links';
 import { nearest } from '../suggest';
 import { FIELD_GUIDES, MONEY_WORDS, OPEN_BODY_FIELDS, READ_STATUSES, WRITE_NOTES, WRITE_VALUES } from '../record-values';
 import type { FieldGuide } from '../record-values';
-import { FORMATTED_SUFFIX, currenciesFor, holdsMoney, isAmountField, withMoney, withMoneyText } from '../money';
+import { FORMATTED_SUFFIX, currenciesFor, currencyDecimalPlaces, holdsMoney, isAmountField, resolveCurrencyDefinition, toShownAmount, withMoney, withMoneyText } from '../money';
+import type { CurrencyDefinitions } from '../money';
 import { holdsPayouts, pairedForJson, payoutsAsMoney } from '../record-money';
 import { withIsoTimes } from '../times';
 import { appIncentiveRef, conversionTypesOf } from '../feature-picks';
@@ -305,12 +306,15 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
       name: verb,
       spec: {
         usage: `${verb} <path> ${method === 'GET' ? '[-d key=value] [--limit <n>] [--all]' : method === 'DELETE' ? '[--confirm <id>]' : '[-d key=value] [--data <json or @file>]'} [--json] [--dry-run]`,
-        summary: `Send ${method} to any of Siren's routes, such as /programs.`,
+        // Review round 5, C5-5: a sale that asks the organization's apps goes through POST /event/sale, which no record command sends.
+        summary: `Send ${method} to any of Siren's routes, such as /programs.${method === 'POST' ? " POST /event/sale records a sale, which asks your apps. It takes source, externalId, total in whole units such as 20.00, and trackingId, the opportunity id of an earlier visit, such as a test sale's." : ''}`,
         short: `Send ${method} to any route`,
         group: 'Records',
         options,
         flags,
-        examples: [method === 'GET' ? 'siren get /programs --limit 5' : method === 'DELETE' ? 'siren delete /programs/12' : `siren ${verb} /programs${method === 'POST' ? '' : '/12'} -d name="Referral program"`],
+        examples: [
+          method === 'GET' ? 'siren get /programs --limit 5' : method === 'DELETE' ? 'siren delete /programs/12' : `siren ${verb} /programs${method === 'POST' ? '' : '/12'} -d name="Referral program"`,
+        ],
         positionals: [1, 1],
         readsOnly: method === 'GET',
         run: (input) => sendRaw(input, method),
@@ -363,7 +367,7 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
     name: `${resource.name} ${op}`,
     spec: {
       usage: `${resource.name} ${op}${takesId ? ' <id>' : ''}${Object.keys(flags).length > 0 ? ' [options]' : ''}`,
-      summary: `${sentenceOf(resource, op, route)} Sends ${route.method} ${route.path}.${route.required?.length ? ` Siren requires ${route.required.join(', ')}.` : ''}`,
+      summary: `${sentenceOf(resource, op, route)} Sends ${route.method} ${route.path}.${route.required?.length ? ` Siren requires ${route.required.join(', ')}.` : ''}${resource.name === 'test-sales' && op === 'create' ? ` A test sale asks no app. ${unbroken('siren post --help')} shows how to send a real sale, which does.` : ''}`,
       short: sentenceOf(resource, op, route).replace(/\.$/, '').replace(/, newest first$/, ''),
       group: 'Records',
       options,
@@ -1053,7 +1057,8 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
   try {
     // Review round 4, C4-1: a program paid by an app's incentive structure names the conversion types it pays, or
     // Siren never asks the app. The dashboard fills them, and POST /programs doesn't, so the tool does.
-    if (plan.programWrite !== undefined && outgoing.body !== undefined) outgoing.body = (await withConversionTypes(input, plan, outgoing.body, readBack)) as Record<string, unknown>;
+    const filled: string[] = [];
+    if (plan.programWrite !== undefined && outgoing.body !== undefined) outgoing.body = (await withConversionTypes(input, plan, outgoing.body, readBack, filled)) as Record<string, unknown>;
     let { status, body } = await request(outgoing.query);
     if (plan.all && outgoing.method === 'GET' && isEnvelope(body)) {
       const paged = plan.resource === undefined ? undefined : PAGED_BY_PAGE[plan.resource.name];
@@ -1066,6 +1071,7 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     const defined = money ? await definitions() : undefined;
     body = await withPicks(plan, body, readBack);
     body = await programView(input, plan, body, readBack);
+    body = await withPrograms(plan, body, readBack);
     let shown = !money ? body : plan.json ? withMoneyText(body, defined) : withMoney(payoutsAsMoney(body, defined), defined);
     if (plan.json && !plan.ids) shown = withIsoTimes(pairedForJson(shown, defined));
     // A record read names its page in Siren's app: the last line of the view, and `url` in --json.
@@ -1074,6 +1080,8 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     // Only a plain id goes into an address, so nothing Siren sends can make the link say something else.
     const link = linkType !== undefined && isObject(body) && /^\d+$/.test(String(body.id ?? '')) ? recordLink(run.target.baseUrl, input.io.env, current.orgSlug || String(current.orgId), linkType, String(body.id), { fulfillmentId: body.fulfillmentId }) : undefined;
     print(input, plan, status, shown, outgoing.method === 'GET' ? undefined : orgLabel(run), link);
+    for (const line of filled) run.aside(styleFor(input.io, 'stdout', {}), line);
+    if (plan.words === 'test-sales create' && !plan.json) await realSaleLine(input, run, outgoing.body, body, readBack, definitions);
     return 0;
   } catch (error) {
     if (!(error instanceof SirenError) || error.statusCode === undefined) throw error;
@@ -1114,6 +1122,21 @@ async function withPicks(plan: Plan, body: unknown, read: (path: string, query: 
   }
 }
 
+/**
+ * A collaborator write that names programs, with the programs it joined
+ * (review round 5, C5-n9). Siren's answer leaves them out, so the view reads
+ * them back with `fields=programs`, each named with its id. --json keeps
+ * Siren's answer, and a read that fails leaves the view as it came.
+ */
+async function withPrograms(plan: Plan, body: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<unknown> {
+  if (plan.json || plan.ids || !['collaborators create', 'collaborators update'].includes(plan.words) || !isObject(body) || !/^\d+$/.test(String(body.id ?? ''))) return body;
+  if (!isObject(plan.outgoing.body) || !('programs' in plan.outgoing.body) || 'programs' in body) return body;
+  const held = await read(`/collaborators/${String(body.id)}`, { fields: 'id,programs' }).catch(() => undefined);
+  const programs = isObject(held) && Array.isArray(held.programs) ? held.programs.filter(isObject) : undefined;
+  if (programs === undefined) return body;
+  return { ...body, programs: programs.length === 0 ? 'none' : programs.map((program) => `${clean(String(program.name ?? 'a program'))} (program ${clean(String(program.id))})`).join(', ') };
+}
+
 /** The conversion types an app's incentive structure can pay, in Siren's order (AppIncentiveType::CONVERSION_TYPES). */
 const APP_CONVERSION_TYPES: readonly string[] = ['sale', 'lead', 'renewal'];
 
@@ -1124,7 +1147,7 @@ const appRefIn = appIncentiveRef;
 const conversionTypesIn = conversionTypesOf;
 
 /** The app and feature that own `ref`, from GET /apps, or undefined when the read fails or none does. */
-async function featureOf(ref: string, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<{ app: string; feature: string; conversionTypes: string[] } | undefined> {
+async function featureOf(ref: string, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<{ app: string; feature: string; key: string; conversionTypes: string[] } | undefined> {
   try {
     const answer = await read('/apps', {});
     const apps = (Array.isArray(answer) ? answer : isObject(answer) && Array.isArray(answer.data) ? answer.data : []) as Array<Record<string, unknown>>;
@@ -1136,7 +1159,7 @@ async function featureOf(ref: string, read: (path: string, query: Record<string,
       const settings = isObject(feature.settings) ? feature.settings : {};
       const named = Array.isArray(settings.conversionTypes) ? settings.conversionTypes : Array.isArray(feature.conversionTypes) ? feature.conversionTypes : undefined;
       const types = named === undefined ? [...APP_CONVERSION_TYPES] : named.map(String).filter((type) => APP_CONVERSION_TYPES.includes(type));
-      return { app: clean(String(app.name ?? app.key ?? '')), feature: clean(String(feature.name ?? feature.key ?? ref)), conversionTypes: types };
+      return { app: clean(String(app.name ?? app.key ?? '')), feature: clean(String(feature.name ?? feature.key ?? ref)), key: clean(String(feature.key ?? feature.name ?? ref)), conversionTypes: types };
     }
   } catch {
     // A token that can't read apps leaves the program as typed, and the view says what it pays.
@@ -1158,7 +1181,7 @@ function typesFix(input: CommandInput, id: string, types: readonly string[]): st
  * An update keeps the types the program already has. A feature that names
  * none is refused before anything is sent, with the line that sets them.
  */
-async function withConversionTypes(input: CommandInput, plan: Plan, body: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<unknown> {
+async function withConversionTypes(input: CommandInput, plan: Plan, body: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>, filled: string[]): Promise<unknown> {
   if (!isObject(body)) return body;
   const ref = appRefIn(body.incentiveType);
   if (ref === undefined || conversionTypesIn(body.incentiveTypeArgs) !== undefined) return body;
@@ -1181,8 +1204,9 @@ async function withConversionTypes(input: CommandInput, plan: Plan, body: unknow
     });
   }
   const types = owner.conversionTypes;
-  input.io.stderr(`siren: The program pays ${types.join(', ')} through ${owner.app}'s ${owner.feature} (${ref}), the types it names, so Siren asks ${owner.app} about them.\n`);
   const args = isObject(body.incentiveTypeArgs) ? body.incentiveTypeArgs : {};
+  // Review round 5, C5-6: one short line, printed once Siren made the program, so a refusal never follows a fill.
+  filled.push(`Filled activeConversionTypes with ${JSON.stringify(types)} from ${owner.key} (${ref}).`);
   return { ...body, incentiveTypeArgs: { ...args, activeConversionTypes: types } };
 }
 
@@ -1200,8 +1224,11 @@ async function programView(input: CommandInput, plan: Plan, body: unknown, read:
   if (!isObject(body) || (typeof body.id !== 'number' && typeof body.id !== 'string')) return body;
   const record: Record<string, unknown> = { ...body };
   const ref = appRefIn(record.incentiveType);
+  // Review round 5, C5-n7: PUT /programs answers without incentiveTypeArgs, so an update that empties the list is read from what it sent.
+  const sentArgs = isObject(plan.outgoing.body) && isObject(plan.outgoing.body.incentiveTypeArgs) ? plan.outgoing.body.incentiveTypeArgs : undefined;
+  const emptied = plan.words === 'programs update' && sentArgs !== undefined && 'activeConversionTypes' in sentArgs && conversionTypesIn(sentArgs) === undefined;
   // A read that left the settings out says nothing of them.
-  const nothing = ref !== undefined && 'incentiveTypeArgs' in body && conversionTypesIn(record.incentiveTypeArgs) === undefined;
+  const nothing = ref !== undefined && (('incentiveTypeArgs' in body && conversionTypesIn(record.incentiveTypeArgs) === undefined) || emptied);
   if (ref !== undefined) {
     const owner = await featureOf(ref, read);
     if (owner !== undefined) record.incentiveType = `${owner.app}: ${owner.feature} (${ref})`;
@@ -1213,6 +1240,13 @@ async function programView(input: CommandInput, plan: Plan, body: unknown, read:
         input.io.stderr(`siren: Program ${String(record.id)} pays no conversion type yet, so Siren never asks ${owner?.app ?? 'its app'}. ${typesFix(input, String(record.id), types)} sets it.\n`);
       }
     }
+  }
+  // Review round 5, C5-6: the conversion types get a short row of their own, so the key column stays narrow.
+  const types = conversionTypesIn(record.incentiveTypeArgs);
+  if (types !== undefined && isObject(record.incentiveTypeArgs)) {
+    const { activeConversionTypes: _types, ...rest } = record.incentiveTypeArgs;
+    record.incentiveTypeArgs = rest;
+    record['conversion types'] = types.join(', ');
   }
   const args = record.incentiveTypeArgs;
   if (args === null || args === undefined || args === '' || args === 'none' || (isObject(args) && Object.keys(args).length === 0) || (Array.isArray(args) && args.length === 0)) delete record.incentiveTypeArgs;
@@ -1352,7 +1386,10 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     // Review round 4, C4-7: a list names no Next step. The first row's id was a guess at what the person wanted.
     const hints: string[] = [];
     // Review round 3, C3-12: the flags a list takes are in its --help, so the list names only --all, and only when there are more pages.
-    const more = paged ? ['', '--all reads every page.'] : [];
+    // Review round 5, C5-n10: --all is named only for a list it can read in a few pages. A long one names the next page.
+    const pages = paged ? (body as Envelope).totalPages! : 0;
+    const nextOffset = Number(plan.outgoing.query.offset ?? 0) + rows.length;
+    const more = !paged ? [] : pages <= 10 ? ['', '--all reads every page.'] : ((body as Envelope).page ?? 1) >= pages ? [] : ['', `--offset ${nextOffset} reads the next page.`];
     if (!style.rich) {
       // Through a pipe, standard output carries the table alone, and the count and Next go to standard error (lean output, section 5).
       const shown = records.length === rows.length ? table(style, records, { ...dated, indent: false }) : rows.map((row) => cell(row));
@@ -1385,6 +1422,14 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
       const shown = (field: string) => field === 'id' || /Id$/.test(field) || ['key', 'ref', 'name', 'status', 'reason', 'message'].includes(field);
       const rows = Object.keys(record).filter((field) => shown(field) && record[field] !== undefined && record[field] !== null && typeof record[field] !== 'object').map((field) => [clean(field), clean(cell(record[field]))] as [string, string]);
       out(style.report({ headline: `${style.bold(`${plan.outgoing.method} ${plan.outgoing.path}`)} answered ${status}${org === undefined ? '' : ` in ${org}`}.`, ...(rows.length > 0 ? { rows } : {}), ...(style.rich ? { tips: ['--json prints the whole answer.'] } : {}) }).replace(/\n+$/, ''));
+      return;
+    }
+    if (plan.words === 'test-sales create' && (typeof record.transactionId === 'number' || typeof record.transactionId === 'string')) {
+      // Review round 5, C5-6: a test sale's answer names the sale once, and leaves out what its headline says or what is empty.
+      const kept = Object.fromEntries(Object.entries(record).filter(([key, value]) => !['transactionId', 'created', 'isTest'].includes(key) && !(key === 'status' && value === 'recorded') && !(key === 'conversions' && (value === 'none' || (Array.isArray(value) && value.length === 0)))));
+      const written = recordView(style, kept, { ...viewOptions, nameRow: true });
+      const what = `test sale ${cell(record.transactionId)} ${record.created === false ? 'was already' : ''}`.trim();
+      out([style.report({ headline: `${style.bold(what)} recorded in ${org}` }).replace(/\n+$/, ''), ...written.lines.slice(1)].join('\n'));
       return;
     }
     if (plan.outgoing.method !== 'GET') {
@@ -1446,8 +1491,41 @@ function registryRows(record: Record<string, unknown>): Array<Record<string, unk
   return undefined;
 }
 
+/**
+ * After a test sale that asked no app, the command that sends a real sale on
+ * the same visit, which does ask it (review round 5, C5-5). Siren's answer
+ * says so by its reason code, `test_sale_asks_no_app`, never by its words.
+ * The visit is the opportunity the test sale's chain names, and the total
+ * is the test sale's value in the currency's own units, as POST /event/sale
+ * takes it. When either can't be read, no line prints, so nothing holds a
+ * placeholder.
+ */
+async function realSaleLine(input: CommandInput, run: CommandContext, sent: unknown, answer: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>, definitions: () => Promise<CurrencyDefinitions>): Promise<void> {
+  if (!isObject(answer) || answer.reason !== 'test_sale_asks_no_app' || !/^\d+$/.test(String(answer.transactionId ?? ''))) return;
+  const id = Number(answer.transactionId);
+  const chain = await read('/notes/chain', { recordType: 'transaction', recordId: String(id) }).catch(() => undefined);
+  const sales = (isObject(chain) && Array.isArray(chain.chains) ? chain.chains : []).filter(isObject).flatMap((one) => (Array.isArray(one.transactions) ? one.transactions.filter(isObject) : []));
+  const opportunity = sales.find((one) => Number(one.id) === id)?.opportunityId;
+  if (typeof opportunity !== 'number' && !/^\d+$/.test(String(opportunity ?? ''))) return;
+  const value = isObject(sent) ? Number(sent.value) : NaN;
+  const code = isObject(sent) && typeof sent.currency === 'string' && sent.currency !== '' ? sent.currency : undefined;
+  const definition = resolveCurrencyDefinition(code ?? null, await definitions());
+  if (!Number.isSafeInteger(value) || definition === undefined) return;
+  const total = toShownAmount(value, definition).toFixed(currencyDecimalPlaces(definition));
+  const style = styleFor(input.io, 'stdout', {});
+  run.aside(style, style.next('A real sale on the same visit asks the app:'));
+  run.aside(style, `  ${unbroken(input.command(`post /event/sale -d source=siren-cli -d externalId=after-test-sale-${id} -d total=${total} -d currency=${definition.code} -d trackingId=${String(opportunity)}`))}`.replace(/\u00a0/g, ' '));
+}
+
+/** Registries whose path names them for something else. */
+const REGISTRY_WORDS: Readonly<Record<string, string>> = { '/programs/incentive-types': 'attribution models (incentiveResolverType)', '/incentives/types': 'incentive types (incentiveType)' };
+
 /** A registry's name from its path: /programs/currency-types is "currency types", /engagements/types "engagement types". */
 function registryWords(path: string): string {
+  // Review round 5, C5-n1: GET /programs/incentive-types answers the attribution models, the incentiveResolverType
+  // values, so its footer names them apart from GET /incentives/types, the ways a program pays.
+  const own = REGISTRY_WORDS[path.replace(/\/+$/, '')];
+  if (own !== undefined) return own;
   const parts = path.split('/').filter(Boolean);
   const last = (parts.at(-1) ?? 'entries').replace(/-/g, ' ');
   return last === 'types' && parts.length > 1 ? `${singular(parts.at(-2)!).replace(/-/g, ' ')} types` : last;

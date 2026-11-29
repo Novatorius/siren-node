@@ -181,15 +181,34 @@ function recipeProblems(error: unknown): RecipeProblem[] {
   return Array.isArray(error.data.errors) ? (error.data.errors as RecipeProblem[]).filter(isJsonObject) : [];
 }
 
-/** True for a problem that names an app's feature, which no recipe may carry. The copy turns or drops those itself. */
-function isAppChoice(problem: RecipeProblem): boolean {
-  return problem.code === 'APP_FEATURE' || /app's feature/.test(problem.message ?? '');
+/** The value at a dotted recipe path, such as `distributors.d1.metricFilters.0`, or undefined. */
+function valueAt(recipe: unknown, path: string): unknown {
+  let holder: unknown = recipe;
+  for (const part of path.split('.')) holder = Array.isArray(holder) ? holder[Number(part)] : isJsonObject(holder) ? holder[part] : undefined;
+  return holder;
+}
+
+/** True for a value that names an app's feature, as `app:12` or `{"type": "app:12"}`. */
+function namesAppFeature(value: unknown): boolean {
+  if (typeof value === 'string') return /^app:\d+$/.test(value);
+  if (isJsonObject(value)) return Object.values(value).some((inner) => typeof inner === 'string' && /^app:\d+$/.test(inner));
+  return false;
+}
+
+/**
+ * True for a problem that names an app's feature, which no recipe may carry.
+ * The copy turns or drops those itself. Siren's code says so where it gives
+ * one, and otherwise the recipe sent holds an app's ref at the problem's
+ * path, so the check never reads Siren's sentence (review round 5, C5-1).
+ */
+function isAppChoice(problem: RecipeProblem, recipe: unknown): boolean {
+  return problem.code === 'APP_FEATURE' || (typeof problem.path === 'string' && namesAppFeature(valueAt(recipe, problem.path)));
 }
 
 /** The paths of a 422 recipe refusal that name an app's feature, which a recipe cannot carry. */
-function appFeaturePaths(error: unknown): string[] {
+function appFeaturePaths(error: unknown, recipe: unknown): string[] {
   const problems = recipeProblems(error);
-  const app = problems.filter((problem) => typeof problem.path === 'string' && isAppChoice(problem));
+  const app = problems.filter((problem) => typeof problem.path === 'string' && isAppChoice(problem, recipe));
   return app.length > 0 && app.length === problems.length ? app.map((problem) => problem.path!) : [];
 }
 
@@ -254,7 +273,7 @@ export async function create(input: CommandInput): Promise<number> {
   try {
     await writeRecord(transportOf(run), 'POST', '/recipes/preview', { ...recipe, configurationOnly: true, name: copyName });
   } catch (error) {
-    const fields = recipeProblems(error).filter((problem) => !isAppChoice(problem));
+    const fields = recipeProblems(error).filter((problem) => !isAppChoice(problem, recipe));
     if (fields.length > 0) throw new CliRefusal(`Siren would refuse ${clean(liveSession.orgName)}'s setup, so nothing was made.`, {
         why: `Siren checked it on the sandbox first and refused ${counted(fields.length, 'field', 'fields')}.`,
         problems: refusedFields(fields),
@@ -335,7 +354,7 @@ export async function create(input: CommandInput): Promise<number> {
       started = await applyRecipe(sent);
     } catch (error) {
       // A recipe cannot name an app's feature in some places, such as a sorter. Those are left out and listed.
-      const paths = appFeaturePaths(error);
+      const paths = appFeaturePaths(error, sent);
       if (paths.length === 0) throw error;
       sent = withoutPaths(sent, paths);
       for (const path of paths) notCopied.push({ what: `app choice at ${path}`, why: 'a recipe cannot carry it. Pick it again here.' });
@@ -345,7 +364,7 @@ export async function create(input: CommandInput): Promise<number> {
     progress?.stop(false, `Made ${slug}, but its setup was not applied.`);
     if (!(error instanceof SirenError)) throw error;
     // The check above passed, so the sandbox refused something only the new organization shows. It stays, and the person is told so.
-    const fields = recipeProblems(error).filter((problem) => !isAppChoice(problem));
+    const fields = recipeProblems(error).filter((problem) => !isAppChoice(problem, sent));
     throw new CliRefusal(`Made ${slug}, but Siren refused its setup.`, {
       why: fields.length > 0 ? `Siren refused ${counted(fields.length, 'field', 'fields')} once the organization was made.` : clean(error.message.replace(/^Siren: /, '')),
       problems: refusedFields(fields),

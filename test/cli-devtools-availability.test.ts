@@ -58,10 +58,12 @@ describe('a developer tool refused on a live Siren', () => {
     expect(h.err()).not.toContain('--sandbox');
   });
 
-  it('points trigger at simulate, which keeps nothing and runs on a live Siren today', async () => {
+  // Review round 5, C5-4: simulate needs the developer tools too, so trigger points at a real sale, which runs here.
+  it('points trigger at a real sale through siren post, never at simulate, which needs the same tools', async () => {
     const h = live([lacks()]);
     expect(await h.run(['trigger', 'sale', '--collaborator', '42', '--program', '3', '--amount', '4999', '--currency', 'USD'])).toBe(1);
-    expect(flat(h)).toContain("siren simulate --help shows how to run a sale through this organization's setup that keeps nothing.");
+    expect(flat(h)).toContain('siren post --help shows how to send a real sale here, which asks your apps.');
+    expect(flat(h)).not.toContain('simulate');
   });
 });
 

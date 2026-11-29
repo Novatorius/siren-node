@@ -16,5 +16,4 @@
   [2mamount[0m    2500
   [2mcurrency[0m  USD
 
-[2m›[0m [1msiren apps answer b79943ff --body '{"outcome":"…"}'[0m answers it.
 [2m›[0m [1msiren apps resend b79943ff[0m sends it again.

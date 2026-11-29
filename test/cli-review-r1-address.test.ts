@@ -56,8 +56,8 @@ describe('review round 1, C10: init on a live Siren', () => {
     const out = h.err();
     expect(out).not.toContain('siren listen');
     expect(out).not.toContain('On a sandbox');
-    expect(out).toMatch(/\n {2}siren apps apply --live +once SIREN_APP_URL is set\n/);
-    expect(out).toContain('Set SIREN_APP_URL in .env to the https address of your handler.');
+    // Review round 5, C5-n12: the step says what to set, since it prints above the tips.
+    expect(out).toMatch(/\n {2}siren apps apply --live +once SIREN_APP_URL in \.env names your https handler\n/);
   });
 
   // Review round 2, C2-2 (Source 16956): no Siren serves siren listen today, so init's Next never names it, on a sandbox either.
@@ -66,7 +66,7 @@ describe('review round 1, C10: init on a live Siren', () => {
     h.signedIn();
     expect(await h.run(['apps', 'init']), h.err()).toBe(0);
     expect(h.err()).not.toContain('siren listen --forward-to');
-    expect(h.err()).toMatch(/\n {2}siren apps apply +once SIREN_APP_URL is set\n/);
-    expect(flat(h.err())).toContain("Set SIREN_APP_URL in .env to the https address of your handler. On a sandbox with Siren's developer tools, the listen command can forward requests to your machine instead");
+    expect(h.err()).toMatch(/\n {2}siren apps apply +once SIREN_APP_URL in \.env names your https handler\n/);
+    expect(flat(h.err())).toContain("On a sandbox with Siren's developer tools, the listen command can forward requests to your machine instead");
   });
 });

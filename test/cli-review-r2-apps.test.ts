@@ -59,9 +59,8 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     // It reads no list of picks, since an incentive structure is the program's one way to pay.
     expect(h.paths()).toEqual([`DELETE /apps/${APP_KEY}`, `GET /apps/${APP_KEY}`, 'GET /programs/26']);
     // Review round 4, C4-5: the tool never picks a rate nobody chose, so it names where the choices are.
-    expect(flat(h.err())).toContain(
-      'Program 26 still pays through app:11, so Siren keeps the app until you pick another way to pay. siren get /incentives/types lists them, and siren programs update --help shows incentiveType and incentiveTypeArgs.',
-    );
+    // Review round 5, C5-4: the command that lists the choices sits on a line of its own.
+    expect(h.err()).toContain('Program 26 still pays through app:11. Give it another incentiveType from\nsiren get /incentives/types\n');
     expect(h.err()).not.toContain('postConversionActions');
     expect(h.err()).not.toContain('transactionPercent');
   });

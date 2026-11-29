@@ -1,4 +1,6 @@
-Log in by approving a code in your browser.
+Log in by approving a code in your browser. --base-url logs in to another Siren,
+such as siren.example.com. Logging in changes nothing, so it needs no --live,
+even on a live Siren. Each change you then make there needs --live.
 
 USAGE
   siren login [flags]
@@ -10,4 +12,4 @@ FLAGS
 
 EXAMPLES
   $ siren login
-  $ siren login --password
+  $ siren login --password --base-url siren.example.com

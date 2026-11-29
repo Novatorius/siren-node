@@ -39,7 +39,8 @@ describe('review round 4, C4-1: a program paid by an app names the conversion ty
     expect(sentBody(h, 'POST').incentiveTypeArgs).toEqual({ activeConversionTypes: ['sale'] });
     const said = h.err().trim().split('\n');
     expect(said).toHaveLength(1);
-    expect(said[0]).toBe("siren: The program pays sale through Acme's CLI fix r4 pays (app:61), the types it names, so Siren asks Acme about them.");
+    // Review round 5, C5-6: one short line, printed after the create.
+    expect(said[0]).toBe('Filled activeConversionTypes with ["sale"] from pays (app:61).');
     // The view names the app's feature, as it names the post-conversion actions, and drops the empty description.
     expect(h.out()).toContain('Acme: CLI fix r4 pays (app:61)');
     expect(h.out()).not.toMatch(/^\s*description\s*$/m);
@@ -145,7 +146,7 @@ describe('review round 4, C4-5: apps delete never picks a way to pay for the per
     expect(said).not.toContain('saleTransactionPercentage');
     expect(said).not.toMatch(/--live,/);
     expect(flat(said)).toContain(`To take app:60 off program 37 and pause it, run siren programs update 37 -d status=inactive -d 'postConversionActions=[{"type":"app:62"}]' --live`);
-    expect(flat(said)).toContain('Program 37 still pays through app:61, so Siren keeps the app until you pick another way to pay. siren get /incentives/types lists them');
+    expect(flat(said)).toContain('Program 37 still pays through app:61. Give it another incentiveType from siren get /incentives/types Once program 37 pays another way, run siren apps delete acme-payouts --yes --live.');
     // In a 120-column terminal, for the review's program, whose actions were all this app's, the command sits
     // whole on its own line, under 100 columns. Prose wraps to the terminal.
     const tty = harness([reply(409, IN_USE), reply(200, app), reply(200, { id: 37, name: 'CLI review r4', status: 'active' }), reply(200, { postConversionActions: [{ type: 'app:60' }] })], { edition: 'production', env: { SIREN_BASE_URL: UAT, TERM: 'xterm-256color' } });
