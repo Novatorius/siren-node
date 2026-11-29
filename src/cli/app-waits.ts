@@ -1,7 +1,8 @@
 import { AppErrorCode, SirenError, appErrorCode } from '../errors';
-import type { AppRequestRecord } from '../record-types';
+import type { App, AppRequestRecord } from '../record-types';
 import { askStandingsOf, shortId } from './commands/requests';
 import type { CommandContext } from './context';
+import { nextFor, nextSays, nextSteps } from './feature-picks';
 import type { AskStanding } from './feature-picks';
 import { clean, unbroken } from './style';
 import { CliRefusal } from './targets';
@@ -82,6 +83,8 @@ export interface OpenRequest extends WaitingRequest {
   kind?: string;
   holdsAnswer?: boolean;
   program?: { id: number; standing: AskStanding };
+  /** The request's app, by its key, and whether it is off, so a tell's send comes after the app's turn-on (review round 12, R12-1). */
+  app?: { key: string; off: boolean };
 }
 
 /** The sale an ask about a reward is for, from its `award` subject `<opportunity>:<program>:t<sale>`. */
@@ -109,20 +112,30 @@ export function openRequestOf(row: AppRequestRecord): OpenRequest {
  * names a command Siren takes. A request the tool couldn't read keeps what
  * the refusal said of it.
  */
-export async function readWaiting(run: Pick<CommandContext, 'siren'>, waiting: Waiting): Promise<OpenRequest[]> {
+export async function readWaiting(run: Pick<CommandContext, 'siren'>, waiting: Waiting, apps?: readonly App[]): Promise<OpenRequest[]> {
   const siren = run.siren();
   const shown = waiting.requests.slice(0, SHOWN_REQUESTS);
   const rows = await Promise.all(shown.map(async (one) => siren.apps.requests.retrieve(one.id).catch(() => undefined)));
   const read = shown.map((one, at) => (rows[at] === undefined ? { ...one } : { ...openRequestOf(rows[at]!), saleId: one.saleId ?? saleOf(rows[at]!.subject) }));
-  return withStandings(run, read, rows.filter((row): row is NonNullable<typeof row> => row !== undefined));
+  return withStandings(run, read, rows.filter((row): row is NonNullable<typeof row> => row !== undefined), apps);
 }
 
-/** The requests with each incentive ask's program standing, read once a program. */
-export async function withStandings(run: Pick<CommandContext, 'siren'>, requests: OpenRequest[], rows: readonly AppRequestRecord[]): Promise<OpenRequest[]> {
+/**
+ * The requests with each incentive ask's program standing, read once a
+ * program, and each tell's app with whether it is off. `apps` are the apps
+ * the caller already read. Without them the tool reads the org's apps, and
+ * only when a tell is among the requests.
+ */
+export async function withStandings(run: Pick<CommandContext, 'siren'>, requests: OpenRequest[], rows: readonly AppRequestRecord[], apps?: readonly App[]): Promise<OpenRequest[]> {
   const standings = rows.length === 0 ? new Map<string, { program: number; standing: AskStanding }>() : await askStandingsOf(run, rows).catch(() => new Map<string, { program: number; standing: AskStanding }>());
+  const tells = rows.filter((row) => row.mode === 'tell');
+  const known = apps ?? (tells.length === 0 ? [] : await run.siren().apps.list().catch(() => [] as App[]));
+  const appOf = new Map(rows.map((row) => [row.id, known.find((app) => app.id === row.appId)] as const));
   return requests.map((one) => {
     const standing = standings.get(one.id);
-    return standing === undefined ? one : { ...one, program: { id: standing.program, standing: standing.standing } };
+    const app = appOf.get(one.id);
+    const withApp = app === undefined ? one : { ...one, app: { key: app.key, off: app.status === 'inactive' } };
+    return standing === undefined ? withApp : { ...withApp, program: { id: standing.program, standing: standing.standing } };
   });
 }
 
@@ -157,7 +170,9 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
     const close = run(`apps close ${short} --yes`);
     if (one.mode === 'tell') {
       const where = one.feature === null ? '' : ` to ${clean(one.feature)}`;
-      lines.push(`Tell ${short}${where} hasn't reached the app. Send it again, or close it:`, run(`apps resend ${short}`), close);
+      // Review round 12, R12-1: Siren sends nothing while the app is off, so its turn-on comes first, as the tell's view says.
+      if (one.app?.off === true) lines.push(`Tell ${short}${where} hasn't reached the app, and ${clean(one.app.key)} is off. Turn it on and send the tell again, or close it:`, run(`apps on ${one.app.key}`), run(`apps resend ${short}`), close);
+      else lines.push(`Tell ${short}${where} hasn't reached the app. Send it again, or close it:`, run(`apps resend ${short}`), close);
       continue;
     }
     const sale = about(one);
@@ -176,8 +191,13 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
     }
     const standing = one.program?.standing;
     if (one.program !== undefined && (standing === 'trashed' || standing === 'inactive')) {
+      // Review round 12, R12-2: the program's steps come first, as every view gives them, and the close, which gives up
+      // the sale, is the other way.
       const why = standing === 'trashed' ? 'is in the trash' : 'is off';
-      lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren takes no answer for it. Close it, ${aside}:`, close);
+      const next = nextFor(standing, one.status ?? 'needs_attention');
+      lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren takes no answer for it yet. ${nextSays(next).replace(/\.$/, ':')}`);
+      for (const step of nextSteps(next, one.program.id, short, command)) lines.push(step.command === undefined ? `  ${step.words}` : `  ${unbroken(step.command)}`);
+      lines.push(`Or close it, which can't be undone and ${aside.replace(/^which /, '')}:`, close);
       continue;
     }
     // A program that pays another way, or a row gone some other way than a purge, makes Siren drop the ask on its own.
@@ -220,6 +240,9 @@ export async function waitingRefusal(run: Pick<CommandContext, 'siren' | 'comman
   const headline = said === '' ? `Siren refused it, since ${requestsAre(waiting.count)} still open.` : /[.!?]$/.test(said) ? said : `${said}.`;
   const steps = clearingLines(read, waiting.count, (words) => run.command(words));
   const why = `Nothing changed. Clear ${waiting.count === 1 ? 'it' : 'each one'} first:`;
-  if (again === undefined) return new CliRefusal(headline, { why, steps, fixText: 'Then run the command again.' });
-  return new CliRefusal(headline, { why, steps, fixLead: 'Then run', fix: again, fixWords: 'again' });
+  // Review round 12, R12-n2: past the lines shown, the run again waits for the rest too.
+  const rest = Math.max(0, waiting.count - Math.min(read.length, SHOWN_REQUESTS));
+  const once = rest === 0 ? 'Then run' : `Once the other ${rest} ${rest === 1 ? 'is' : 'are'} cleared too, run`;
+  if (again === undefined) return new CliRefusal(headline, { why, steps, fixText: `${once} the command again.` });
+  return new CliRefusal(headline, { why, steps, fixLead: once, fix: again, fixWords: 'again' });
 }

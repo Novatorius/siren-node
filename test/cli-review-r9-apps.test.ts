@@ -96,7 +96,8 @@ describe('review round 9, C9-1: the archive plan, now a refusal Siren gives whil
   });
 
   // Review round 10, C10-2, and round 11: Siren takes no answer for a trashed program's ask, so only the close clears it.
-  it("a trashed program's ask gets the close alone, and the trashed program is still counted apart", async () => {
+  // Review round 12, R12-2: the restore, the turn-on and the answer come first, and the close is the other way.
+  it("a trashed program's ask gets the restore and the answer, then the close, and the trashed program is still counted apart", async () => {
     const app = { ...r9.app40Two, features: r9.app40Two.features.map((item: Record<string, unknown>) => (item.key === 'pays' ? { ...item, uses: 2, openRequests: 1, usedBy: [{ record: 'program', id: 65, name: 'CLI review r9 f', trashed: true }] } : item)) };
     const ask = { ...r9.held068b2570, id: r9.request2f353273.id, subject: r9.request2f353273.subject };
     const h = live(siren(app, [ask]));
@@ -104,8 +105,7 @@ describe('review round 9, C9-1: the archive plan, now a refusal Siren gives whil
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
     const out = flat(h.out());
     expect(out).toContain('removes feature pays (incentiveType): Siren refuses to archive it while 1 app request is open on it');
-    expect(out).toContain(`Ask 2f353273 about sale 7753 waits on program 65, which is in the trash, so Siren takes no answer for it. Close it, which sets the sale aside: siren apps close 2f353273 --yes --base-url ${UAT} --live`);
-    expect(out).not.toContain('apps answer');
+    expect(out).toContain(`Ask 2f353273 about sale 7753 waits on program 65, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it: Restore program 65 in the dashboard and turn it on, since a restored program comes back off. siren apps answer 2f353273 --body '{"outcome":"none"}' --base-url ${UAT} --live Or close it, which can't be undone and sets the sale aside: siren apps close 2f353273 --yes --base-url ${UAT} --live`);
     expect(out).not.toContain('wait on a person');
   });
 
