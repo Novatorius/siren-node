@@ -10,7 +10,7 @@ import type { App, AppFeature, AppFeatureDeclaration, AppRequestRecord } from '.
 import { FeatureKind } from '../../taxonomy';
 import { APP_FILE_NAME, APP_FILE_SCHEMA_PATH, RECIPE_NOTE, appFileTemplate, declarationFor, parseAppFile, placeIn } from '../app-file';
 import { appChanges, changeFeature, droppedLine, droppedRecordWords, droppedRecords, storedScopes } from '../app-changes';
-import type { AskSplit, ChangeFeature, DroppedRecord } from '../app-changes';
+import type { AskSplit, ChangeFeature, DroppedRecord, HeldTells } from '../app-changes';
 import { recordLink } from '../links';
 import { APP_KINDS, kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
@@ -538,7 +538,7 @@ interface Plan {
   /** Beside each of `lines`, the feature it is about, or null for a line about the app. */
   lineFeatures: Array<ChangeFeature | null>;
   /** Under each line, the records it names: for a dropped feature, each record that selects it, and how many more `usedBy` left out. */
-  details: Array<{ records: DroppedRecord[]; more: number; openAsks: number; waitingAsks?: number; droppedAsks?: number; after?: string }>;
+  details: Array<{ records: DroppedRecord[]; more: number; openAsks: number; waitingAsks?: number; droppedAsks?: number; trashedAsks?: number; heldTells?: string[]; after?: string }>;
   envPath: string;
   /** False when Siren holds the app and it is off, true when it is on, undefined for a new app. */
   on: boolean | undefined;
@@ -655,6 +655,15 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   const waiting = unbroken(run.command(`apps requests --app ${key} --attention`));
   changes.dropped.forEach(({ item }, at) => refuseKindChange(item, uses[at], params.features ?? [], shown));
   const splits = await askSplits(run, current, changes.dropped.map(({ item }) => item), open);
+  // Review round 10, C10-1: Siren deletes a feature nothing selects even while it holds a tell for it, so the plan reads
+  // the app's held tells, as apps show does, for each feature it deletes.
+  const deleting = current !== undefined && attentionCount(current) > 0 && changes.dropped.some((_, at) => uses[at] === 0 && open[at] === 0);
+  const tells = deleting ? await heldTellsOf(run, current!.id) : [];
+  const tellsOf = (item: AppFeature): HeldTells | undefined => {
+    const mine = tells.filter((tell) => tell.feature === item.ref);
+    if (mine.length === 0) return undefined;
+    return { ids: mine.map((tell) => tell.id), shorts: mine.map((tell) => shortId(tell.id)), close: (short) => unbroken(run.command(`apps close ${short} --yes`)), list: unbroken(run.command(`apps requests --app ${key} --attention`)) };
+  };
   // Apps screen review, round 2, item 2: each record that selects a dropped feature, named and linked, with what it loses.
   const org = session.orgSlug;
   const pages: Readonly<Record<string, string>> = { program: 'program', distributor: 'distributor', programGroup: 'program_group', collaboratorGroup: 'collaborator_group' };
@@ -671,6 +680,7 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
       open[at],
       waiting,
       splits[at],
+      tellsOf(item),
     ),
   );
   const on = current === undefined ? undefined : current.status === 'active';
@@ -687,12 +697,14 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
     lineFeatures: [...changes.lineFeatures, ...changes.dropped.map(({ item }) => changeFeature(item))],
     details: [
       ...changes.lines.map(() => ({ records: [], more: 0, openAsks: 0 })),
-      ...removals.map(({ records, more, openAsks, waitingAsks, droppedAsks, after }) => ({
+      ...removals.map(({ records, more, openAsks, waitingAsks, droppedAsks, trashedAsks, heldTells, after }) => ({
         records,
         more,
         openAsks,
         ...(waitingAsks === undefined ? {} : { waitingAsks }),
         ...(droppedAsks === undefined ? {} : { droppedAsks }),
+        ...(trashedAsks === undefined ? {} : { trashedAsks }),
+        ...(heldTells === undefined ? {} : { heldTells }),
         ...(after === undefined ? {} : { after }),
       })),
     ],
@@ -722,13 +734,20 @@ async function askSplits(run: CommandContext, app: App | undefined, dropped: rea
   return dropped.map((item, at) => {
     if (!asked[at]) return undefined;
     const mine = asks.filter((ask) => ask.feature === item.ref);
-    const split: AskSplit = { waiting: 0, dropping: [] };
+    const split: AskSplit = { waiting: 0, dropping: [], trashed: [] };
     for (const ask of mine) {
       const program = askProgramId(ask);
       const standing = program === undefined || !programs.has(program) ? undefined : askStanding(programs.get(program), item.ref);
       if (standing === undefined) return undefined;
       if (standing === 'pays') {
         split.waiting += 1;
+        continue;
+      }
+      // Review round 10, C10-2: Siren holds a trashed program's ask until a restore or a purge.
+      if (standing === 'trashed') {
+        const held = split.trashed!.find((one) => one.program === program);
+        if (held === undefined) split.trashed!.push({ program: program!, asks: 1 });
+        else held.asks += 1;
         continue;
       }
       const entry = split.dropping.find((one) => one.program === program);
@@ -893,9 +912,12 @@ function planData(plan: Plan): Record<string, unknown> {
         ? {
             openAsks: plan.details[at]!.openAsks,
             ...(plan.details[at]!.waitingAsks === undefined ? {} : { waitingAsks: plan.details[at]!.waitingAsks, droppedAsks: plan.details[at]!.droppedAsks ?? 0 }),
+            ...(plan.details[at]!.trashedAsks === undefined ? {} : { trashedAsks: plan.details[at]!.trashedAsks }),
             waiting: plan.details[at]!.after?.replace(/\u00a0/g, ' '),
           }
         : {}),
+      // Review round 10, C10-1: the held tells a delete strands, and what clears them.
+      ...((plan.details[at]?.heldTells?.length ?? 0) > 0 ? { heldTells: plan.details[at]!.heldTells, stranded: plan.details[at]!.after?.replace(/\u00a0/g, ' ') } : {}),
     })),
     kept: plan.changes.kept.map((text, at) => ({ text, feature: plan.changes.keptFeatures[at] ?? null })),
     sendsTo: plan.changes.isNew ? origin : null,

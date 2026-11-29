@@ -41,10 +41,16 @@ function live(route: Route, options: Parameters<typeof harness>[1] = {}) {
 }
 
 /** Siren with the app as `app` answers it, and every app read. */
+/**
+ * Program 58 while it paid through pays, as Siren served it before it moved. Review round 10, C10-2: Siren answers
+ * 404 for a purged program, which the tool reads as purged, so a fake that holds the asks holds their program too.
+ */
+const PROGRAM58_PAYS = { ...r8.program58Percent, incentiveType: { id: 'app:85', name: 'Your apps' }, incentiveTypeArgs: { activeConversionTypes: '["sale"]' } };
+
 const appRoute =
   (app: unknown, more: Route = () => undefined): Route =>
   (request, path, query) =>
-    more(request, path, query) ?? (path === `/apps/${KEY}` ? reply(200, app) : path === '/apps' ? reply(200, [app]) : undefined);
+    more(request, path, query) ?? (path === `/apps/${KEY}` ? reply(200, app) : path === '/apps' ? reply(200, [app]) : path === '/programs/58' ? reply(200, PROGRAM58_PAYS) : undefined);
 
 const flat = (text: string) => text.replace(/\n {4,}/g, ' ');
 

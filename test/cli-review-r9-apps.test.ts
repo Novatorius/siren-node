@@ -65,7 +65,8 @@ describe('review round 9, C9-1: the archive plan says Siren drops the open asks 
     expect(out).not.toContain('wait on a person');
     // Review round 9, C9-n5: the programs in the trash are counted apart, with what they cost.
     expect(out).toContain('  - archives feature pays (incentiveType): 1 record selects it, and 2 in the trash do too. Siren stops asking CLI review r9.');
-    expect(out).toContain('    Programs 61 and 62 are in the trash, so they earn nothing either way, and keep pays archived until you give each another incentiveType.');
+    // Review round 10, C10-2: a restore brings a trashed program back, so the line claims nothing it earns.
+    expect(out).toContain('    Programs 61 and 62 are in the trash, and keep pays archived until you purge them or give each another incentiveType.');
   });
 
   it('--json splits the open asks between a person and the drop', async () => {
@@ -86,7 +87,8 @@ describe('review round 9, C9-1: the archive plan says Siren drops the open asks 
     );
   });
 
-  it("a deleted program's ask is said to drop, and the deleted program is no record that keeps its asks waiting", async () => {
+  // Review round 10, C10-2: from PR 1188's 4ceacdc60d Siren holds a trashed program's ask until a restore or a purge.
+  it("a trashed program's ask is said to be held until a restore or a purge, and the trashed program is no record that keeps its asks waiting", async () => {
     const app = { ...r9.app40Two, features: r9.app40Two.features.map((item: Record<string, unknown>) => (item.key === 'pays' ? { ...item, uses: 2, openRequests: 1, usedBy: [{ record: 'program', id: 65, name: 'CLI review r9 f', trashed: true }] } : item)) };
     const ask = { ...r9.held068b2570, id: r9.request2f353273.id, subject: r9.request2f353273.subject };
     const h = live(siren(app, [ask]));
@@ -94,8 +96,8 @@ describe('review round 9, C9-1: the archive plan says Siren drops the open asks 
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
     const out = flat(h.out());
     expect(out).toContain('archives feature pays (incentiveType): only a record in the trash selects it, so Siren keeps it:');
-    // Siren's fix on PR 1188 (aefb664406) drops a deleted program's open ask within five minutes, as the fix walk saw.
-    expect(out).toContain('Program 65 is deleted, so Siren drops its open ask, and that sale earns nothing from the app.');
+    expect(out).toContain('Program 65 is in the trash, so Siren holds its open ask until the program is restored or purged. A purge drops it, and that sale earns nothing from the app.');
+    expect(out).not.toContain('Siren drops its open ask');
     expect(out).not.toContain('wait on a person');
     expect(out).not.toContain('waits on a person');
   });
@@ -158,12 +160,17 @@ describe('review round 9, C9-1: the request views say Siren drops a moved progra
   });
 });
 
+/** The review's programs with program 65 purged, which Siren answers 404 for (review round 10, C10-2). */
+const PURGED: Record<string, unknown> = Object.fromEntries(Object.entries(PROGRAMS).filter(([path]) => path !== '/programs/65'));
+
+// Review round 10, C10-2: from PR 1188's 4ceacdc60d only a purge drops a deleted program's ask, so round 9's words
+// stand for a purged program, which Siren answers 404 for.
 describe('review round 9, C9-2, the apps side: a held ask whose program was deleted', () => {
   const held = { ...r9.held068b2570, id: r9.request2f353273.id, subject: r9.request2f353273.subject, sendCount: 1, status: 'needs_attention' };
   const ANSWER = '{"outcome":"award","units":"USD","pool":300,"engagementIds":[41706]}';
 
   it('the request view says the program is deleted and Siren drops the ask, and prints no step', async () => {
-    const h = live(withRequests(OFF, [held]));
+    const h = live(withRequests(OFF, [held], undefined, PURGED));
     expect(await h.run(['apps', 'requests', '2f353273', '--base-url', UAT, '--live']), h.err()).toBe(0);
     expect(h.out()).toContain('  State     dropping: Program 65 is deleted, so Siren drops this ask, and its sale earns nothing from the app.\n');
     const all = `${h.out()}${h.err()}`;
@@ -171,7 +178,7 @@ describe('review round 9, C9-2, the apps side: a held ask whose program was dele
   });
 
   it('--attention leaves it out of the count and offers no close, since Siren drops it', async () => {
-    const h = live(withRequests(OFF, [held]));
+    const h = live(withRequests(OFF, [held], undefined, PURGED));
     expect(await h.run(['apps', 'requests', '--attention', '--base-url', UAT, '--live']), h.err()).toBe(0);
     const all = flat(`${h.out()}${h.err()}`);
     expect(all).toContain('Siren drops the request in Acme (uat-org), live, and none needs you');
@@ -181,7 +188,7 @@ describe('review round 9, C9-2, the apps side: a held ask whose program was dele
 
   it("names the deleted program on Siren's 409 app_request_dropped, the refusal Siren's fix on PR 1188 gives", async () => {
     const refusal = reply(409, { error: { message: 'Siren stopped waiting for this answer.', code: 'app_request_dropped', context: {} } });
-    const h = live(withRequests(OFF, [held], (request, path) => (request.method === 'POST' && path.endsWith('/answer') ? refusal : undefined)));
+    const h = live(withRequests(OFF, [held], (request, path) => (request.method === 'POST' && path.endsWith('/answer') ? refusal : undefined), PURGED));
     expect(await h.run(['apps', 'answer', '2f353273', '--body', ANSWER, '--base-url', UAT, '--live'])).toBe(1);
     expect(h.err()).toBe(`siren: Program 65 is deleted, so Siren took no answer. Siren stopped waiting for this answer. Run siren apps requests ${String(held.id)} --base-url ${UAT} to see where it stands.\n`);
   });

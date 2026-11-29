@@ -5,8 +5,8 @@ import type { App, AppAnswer, AppRequestDetail, AppRequestListParams, AppRequest
 import { MAX_APP_ANSWER_BYTES } from '../../resources/apps';
 import { appKeyArgument, appKeyInFolder, orgNamed } from './apply';
 import { APP_FILE_NAME } from '../app-file';
-import { appIncentiveRef, askStanding, askStandingWords } from '../feature-picks';
-import type { AskStanding } from '../feature-picks';
+import { appIncentiveRef, askStanding, askStandingWords, restoreSteps } from '../feature-picks';
+import type { AskStanding, Step } from '../feature-picks';
 import { kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
@@ -278,7 +278,14 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     { header: 'ABOUT', cap: 16, cell: (row) => (row.subject ? clean(subjectWords(row.subject)) : '') },
     { header: 'SENDS', cap: 5, cell: (row) => String(row.sendCount) },
     attention
-      ? { header: 'WHY', cap: Number.POSITIVE_INFINITY, cell: (row) => (standingWhy(row) !== undefined ? out.amber(standingWhy(row)!) : row.lastError ? out.red(clean(row.lastError)) : out.amber('No answer')) }
+      ? {
+          header: 'WHY',
+          cap: Number.POSITIVE_INFINITY,
+          cell: (row) => {
+            const why = standingWhy(row) ?? goneWords(appsById.get(row.appId), row);
+            return why !== undefined ? out.amber(why) : row.lastError ? out.red(clean(row.lastError)) : out.amber('No answer');
+          },
+        }
       : { header: 'STATE', cap: 17, cell: (row) => stateCell(out, row, reaches.get(row.id), standings.get(row.id)?.standing) },
   ];
   const width = out.rich ? out.width : Number.POSITIVE_INFINITY;
@@ -345,7 +352,12 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     const archived = newestApp?.features.find((item) => item.ref === rows.at(-1)!.feature && item.status === 'archived');
     // Review round 9, C9-1 and C9-2: an ask whose program no longer pays through the app earns nothing, so no resend is offered.
     const newestStanding = ((standing) => (standing === 'pays' ? undefined : standing))(standings.get(rows.at(-1)!.id)?.standing);
-    const offered = attention && newestStanding === undefined;
+    // Review round 10, C10-1: Siren can't send a request whose feature it deleted, so the tip closes it.
+    const gone = attention && featureGone(newestApp, rows.at(-1)!);
+    const offered = attention && newestStanding === undefined && !gone;
+    // Review round 10, C10-2: Siren holds a trashed program's ask, so the tip brings the program back.
+    if (attention && newestStanding === 'trashed') for (const step of restoreSteps(standings.get(rows.at(-1)!.id)!.program, (words) => run.command(words))) run.aside(out, out.next(stepLine(out, step)));
+    if (gone) run.aside(out, out.next(`${out.command(unbroken(run.command(`apps close ${newest} --yes`)))} closes it.`));
     if (offered && newestApp?.status === 'active' && archived !== undefined) {
       run.aside(out, out.next(`${out.command(unbroken(run.command('apps apply')))} brings back ${clean(archived.key)} once ${APP_FILE_NAME} names it again.`));
       run.aside(out, out.next(`Then ${resend}.`));
@@ -571,6 +583,27 @@ export function requestStateWord(row: Pick<AppRequestRecord, 'status' | 'mode'> 
   return stateOf({ cyan: (text: string) => text, amber: (text: string) => text, green: (text: string) => text, dim: (text: string) => text, red: (text: string) => text } as unknown as Style, row as AppRequestRecord, reach, standing)[1];
 }
 
+/**
+ * True when the request's app is there and no longer holds the request's
+ * feature (review round 10, C10-1). Siren deletes a post-conversion action
+ * nothing selects even while it holds a tell for it, and then refuses to
+ * send that tell again with 409 `app_request_not_resendable`, so only a
+ * close ends it. Read from the app's features, never from Siren's words.
+ */
+export function featureGone(app: Pick<App, 'features'> | undefined, row: Pick<AppRequestRecord, 'feature'>): boolean {
+  return app !== undefined && Array.isArray(app.features) && typeof row.feature === 'string' && row.feature !== '' && !app.features.some((item) => item.ref === row.feature);
+}
+
+/** The tool's words for a request whose feature its app no longer holds, or undefined for any other. */
+function goneWords(app: Pick<App, 'features'> | undefined, row: Pick<AppRequestRecord, 'feature'>): string | undefined {
+  return featureGone(app, row) ? "Its feature is gone from the app, so Siren can't send it again. Close it to clear it." : undefined;
+}
+
+/** One step as a line: its command, styled, then its words, or the words alone. */
+function stepLine(out: Style, step: Step): string {
+  return step.command === undefined ? step.words : `${out.command(unbroken(step.command))} ${step.words}`;
+}
+
 /** The statuses of an ask Siren may still answer or drop, for where its program stands. */
 const STANDING_STATUSES: readonly string[] = ['pending', 'sent', 'needs_attention'];
 
@@ -713,7 +746,9 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   const standing = (await askStandingsOf(run, [request])).get(request.id);
   const lost = standing === undefined ? undefined : askStandingWords(standing.program, standing.standing);
   const [mark, word, paint] = stateOf(out, request, reach, standing?.standing);
-  const reason = lost ?? stateReason(request, reach);
+  // Review round 10, C10-1: a request whose feature Siren deleted can't be sent, whatever Siren's note says.
+  const gone = resendable(request) && request.status !== 'answered' && featureGone(app, request);
+  const reason = lost ?? (gone ? goneWords(app, request) : undefined) ?? stateReason(request, reach);
   const state = reason === null ? word : `${word}: ${clean(reason)}`;
   const who =
     request.answeredByUser !== null && request.answeredByUser !== undefined
@@ -791,9 +826,21 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   // Review round 5, C5-3: the tip names resend only for a request Siren will send again (AppRequestService::resend
   // on Siren PR 1188), and only while its app and feature are there to take it. Every command sits on its own line.
   // An answered request is being applied, so it prints no tip, as before.
+  if (gone) {
+    const closing = (await idLabelFor(run, id, start))(id);
+    run.print('');
+    run.print(out.next(`${out.command(unbroken(run.command(`apps close ${closing} --yes`)))} closes it.`));
+    return 0;
+  }
+  // Review round 10, C10-2: Siren holds a trashed program's ask and takes no answer until the program is back and on.
+  const restore = standing?.standing === 'trashed' && STANDING_STATUSES.includes(request.status) ? restoreSteps(standing.program, (words) => run.command(words)) : [];
+  if (restore.length > 0) {
+    run.print('');
+    for (const step of restore) run.print(out.next(stepLine(out, step)));
+  }
   if (request.status === 'answered' || !resendable(request) || app === undefined || standing?.standing === 'moved' || standing?.standing === 'deleted' || (queued && app.status === 'active' && feature?.status !== 'archived')) return 0;
   const short = (await idLabelFor(run, id, start))(id);
-  run.print('');
+  if (restore.length === 0) run.print('');
   // Review round 9, C9-n1: Siren sends nothing while the feature is archived, so it comes back first, then the app goes
   // on if it is off, then the send. An archived feature takes no answer, so none is offered.
   if (feature?.status === 'archived') {
@@ -1065,6 +1112,10 @@ async function notResendableRefusal(run: ReturnType<typeof contextOf>, id: strin
   if (found !== undefined && found.app === undefined) return new CliRefusal("Its app was deleted, so this request can't be sent again.", { why: '', ...see });
   const app = found?.app;
   const feature = app?.features.find((item) => item.ref === found?.request.feature);
+  // Review round 10, C10-1: Siren deleted the request's feature, so no send can reach it, and a close ends it.
+  if (found !== undefined && featureGone(app, found.request)) {
+    return new CliRefusal("Its feature is gone from the app, so this request can't be sent again.", { why: '', fix: run.command(`apps close ${id} --yes`), fixWords: 'to close it' });
+  }
   if (app !== undefined && app.status === 'active' && feature?.status === 'archived') {
     return new CliRefusal(`Its feature ${clean(feature.key)} is archived, so Siren sent nothing.`, {
       why: `Name ${clean(feature.key)} in ${APP_FILE_NAME} again and apply it to bring it back.`,
@@ -1103,12 +1154,23 @@ async function movedProgramRefusal(run: ReturnType<typeof contextOf>, error: unk
   if (code !== undefined && WORDED_ANSWER_CODES.has(code)) return undefined;
   const siren = run.siren();
   const request = await siren.apps.requests.retrieve(id).catch(() => undefined);
+  // Review round 10, C10-2: Siren's code says the program is in the trash and the ask is still open. A restore brings
+  // the program back off, and an answer to an inactive program pays nothing, so the tool says to turn it on too.
+  if (code === AppErrorCode.ProgramTrashed) {
+    const trashedId = request === undefined ? undefined : askProgramId(request);
+    const named = trashedId === undefined ? 'The program this sale waits on' : `Program ${trashedId}`;
+    return new CliRefusal(`${named} is in the trash, so Siren took no answer and keeps the ask open.`, {
+      why: `Restore ${trashedId === undefined ? 'the program' : `program ${trashedId}`} and turn it on, then answer again. A restored program comes back off, and an answer then pays nothing.`,
+      fix: run.command(`apps requests ${id}`),
+      fixWords: 'to see where it stands',
+    });
+  }
   if (request === undefined || request.kind !== 'incentiveType') return undefined;
   const programId = askProgramId(request);
   if (programId === undefined) return undefined;
   // Review round 9, C9-2: from the Siren fix on PR 1188, an answer to an ask whose program was deleted gets the same 409.
   const standing = askStanding((await askProgramsOf(run, [programId])).get(programId), request.feature);
-  if (standing === undefined || standing === 'pays') return undefined;
+  if (standing === undefined || standing === 'pays' || standing === 'trashed') return undefined;
   const said = sentence(clean(error.message.replace(/^Siren: /, '')));
   const headline = standing === 'deleted' ? `Program ${programId} is deleted, so Siren took no answer.` : `Program ${programId} no longer pays through ${clean(request.feature)}, so Siren took no answer.`;
   return new CliRefusal(headline, {
