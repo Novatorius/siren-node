@@ -28,8 +28,19 @@ function valueText(value: unknown): string {
  */
 export function unknownCodeWords(code: string | undefined, data: unknown): string | undefined {
   if (code === undefined || code === '' || KNOWN_REFUSAL_CODES.has(code)) return undefined;
+  const sent = sentWords(code, data);
+  return `Siren's code: ${clean(code)}.${sent === undefined ? '' : ` ${sent}`}`;
+}
+
+/** The fields Siren sent with a refusal whose code this SDK doesn't know, as "Siren sent count: 2; ...". Undefined otherwise. */
+export function unknownCodeFields(code: string | undefined, data: unknown): string | undefined {
+  if (code === undefined || code === '' || KNOWN_REFUSAL_CODES.has(code)) return undefined;
+  return sentWords(code, data);
+}
+
+function sentWords(code: string, data: unknown): string | undefined {
   const fields = typeof data === 'object' && data !== null && !Array.isArray(data) ? Object.entries(data as Record<string, unknown>).filter(([key, value]) => !(key === 'reason' && value === code) && value !== null && value !== undefined) : [];
   const shown = fields.slice(0, MOST).map(([key, value]) => `${clean(key)}: ${valueText(value)}`);
   const rest = fields.length > MOST ? `, and ${fields.length - MOST} more fields` : '';
-  return `Siren's code: ${clean(code)}.${shown.length === 0 ? '' : ` Siren sent ${shown.join('; ')}${rest}.`}`;
+  return shown.length === 0 ? undefined : `Siren sent ${shown.join('; ')}${rest}.`;
 }
