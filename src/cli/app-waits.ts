@@ -2,8 +2,8 @@ import { AppErrorCode, SirenError, appErrorCode } from '../errors';
 import type { App, AppRequestRecord } from '../record-types';
 import { askStandingsOf, shortId } from './commands/requests';
 import type { CommandContext } from './context';
-import { nextFor, nextSays, nextSteps } from './feature-picks';
-import type { AskStanding } from './feature-picks';
+import { groupedWords, nextFor, nextSays, nextSteps } from './feature-picks';
+import type { AskStanding, GroupedWhere } from './feature-picks';
 import { clean, unbroken } from './style';
 import { CliRefusal } from './targets';
 
@@ -82,7 +82,7 @@ export interface OpenRequest extends WaitingRequest {
   status?: string;
   kind?: string;
   holdsAnswer?: boolean;
-  program?: { id: number; standing: AskStanding };
+  program?: { id: number; standing: AskStanding; where?: GroupedWhere };
   /** The request's app, by its key, and whether it is off, so a tell's send comes after the app's turn-on (review round 12, R12-1). */
   app?: { key: string; off: boolean };
 }
@@ -127,7 +127,7 @@ export async function readWaiting(run: Pick<CommandContext, 'siren'>, waiting: W
  * only when a tell is among the requests.
  */
 export async function withStandings(run: Pick<CommandContext, 'siren'>, requests: OpenRequest[], rows: readonly AppRequestRecord[], apps?: readonly App[]): Promise<OpenRequest[]> {
-  const standings = rows.length === 0 ? new Map<string, { program: number; standing: AskStanding }>() : await askStandingsOf(run, rows).catch(() => new Map<string, { program: number; standing: AskStanding }>());
+  const standings = rows.length === 0 ? new Map<string, { program: number; standing: AskStanding; where?: GroupedWhere }>() : await askStandingsOf(run, rows).catch(() => new Map<string, { program: number; standing: AskStanding; where?: GroupedWhere }>());
   const tells = requests.filter((one) => one.mode === 'tell');
   const known = apps ?? (tells.length === 0 ? [] : await run.siren().apps.list().catch(() => [] as App[]));
   // A request read whole names its app, and one the tool couldn't read is found by its feature's `app:{id}`.
@@ -141,7 +141,7 @@ export async function withStandings(run: Pick<CommandContext, 'siren'>, requests
     const standing = standings.get(one.id);
     const app = appFor(one);
     const withApp = app === undefined ? one : { ...one, app: { key: app.key, off: app.status === 'inactive' } };
-    return standing === undefined ? withApp : { ...withApp, program: { id: standing.program, standing: standing.standing } };
+    return standing === undefined ? withApp : { ...withApp, program: { id: standing.program, standing: standing.standing, ...(standing.where === undefined ? {} : { where: standing.where }) } };
   });
 }
 
@@ -207,6 +207,12 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
       lines.push(`Or close it, which can't be undone and ${aside.replace(/^which /, '')}:`, close);
       continue;
     }
+    // Review round 12, R12-n1: Siren may pay a grouped program's sale at another program in the group, and refuses every
+    // answer while that one is off, so no answer or wait is offered, and the close is the one sure way.
+    if (one.program !== undefined && standing === 'grouped') {
+      lines.push(`Ask ${short}${sale}: ${groupedWords(one.program.id, one.program.where).replace('this sale', 'the sale').replace('this ask', 'it')} Close it to clear it now, which can't be undone and ${aside.replace(/^which /, '')}:`, close);
+      continue;
+    }
     // A program that pays another way, or a row gone some other way than a purge, makes Siren drop the ask on its own.
     if (one.program !== undefined && (standing === 'moved' || standing === 'deleted')) {
       const why = standing === 'moved' ? 'pays another way now' : 'is deleted';
@@ -249,7 +255,7 @@ export async function waitingRefusal(run: Pick<CommandContext, 'siren' | 'comman
   const why = `Nothing changed. Clear ${waiting.count === 1 ? 'it' : 'each one'} first:`;
   // Review round 12, R12-n2: past the lines shown, the run again waits for the rest too.
   const rest = Math.max(0, waiting.count - Math.min(read.length, SHOWN_REQUESTS));
-  const once = rest === 0 ? 'Then run' : `Once the other ${rest} ${rest === 1 ? 'is' : 'are'} cleared too, run`;
+  const once = rest === 0 ? 'Then run' : `Once ${rest === 1 ? 'that one is' : `those ${rest} are`} cleared too, run`;
   if (again === undefined) return new CliRefusal(headline, { why, steps, fixText: `${once} the command again.` });
   return new CliRefusal(headline, { why, steps, fixLead: once, fix: again, fixWords: 'again' });
 }

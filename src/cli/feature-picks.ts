@@ -194,22 +194,36 @@ export function pickingRecords(item: AppFeature | undefined): PickingRecord[] {
  * couldn't read stands undefined.
  *
  * A program in a program group that is in the trash or off stands
- * undefined too. Siren's award queue pays a group's sale at the program its
+ * `grouped`. Siren's award queue pays a group's sale at the program its
  * group order reaches, which may be another program in the group, and only
  * the refusal of an answer or a send names it, in `context.program`
  * (PR 1188, bc8adf3bd3). So the tool names no steps for the ask's own
- * program there.
+ * program there, and offers no answer, send or wait that Siren may refuse
+ * (review round 12, R12-n1). {@link groupedWhere} says which group, and
+ * whether the program is in the trash or off.
  */
-export type AskStanding = 'pays' | 'inactive' | 'moved' | 'trashed' | 'deleted';
+export type AskStanding = 'pays' | 'inactive' | 'moved' | 'trashed' | 'deleted' | 'grouped';
+
+/** Where a `grouped` ask's program stands: its group, and whether it is in the trash or off. */
+export interface GroupedWhere {
+  group: number;
+  own: 'trashed' | 'inactive';
+}
+
+/** The group and own standing of a program that stands `grouped`, or undefined for any other. */
+export function groupedWhere(program: { status?: unknown; incentiveType?: unknown; programGroupId?: unknown } | null | undefined, feature: string): GroupedWhere | undefined {
+  if (askStanding(program, feature) !== 'grouped') return undefined;
+  return { group: program!.programGroupId as number, own: program!.status === 'deleted' ? 'trashed' : 'inactive' };
+}
 
 export function askStanding(program: { status?: unknown; incentiveType?: unknown; programGroupId?: unknown } | null | undefined, feature: string): AskStanding | undefined {
   if (program === undefined) return undefined;
   if (program === null) return 'deleted';
   const grouped = typeof program.programGroupId === 'number' && program.programGroupId > 0;
-  if (program.status === 'deleted') return grouped ? undefined : 'trashed';
+  if (program.status === 'deleted') return grouped ? 'grouped' : 'trashed';
   if (program.incentiveType === undefined) return undefined;
   if (appIncentiveRef(program.incentiveType) !== feature) return 'moved';
-  if (program.status === 'inactive') return grouped ? undefined : 'inactive';
+  if (program.status === 'inactive') return grouped ? 'grouped' : 'inactive';
   return 'pays';
 }
 
@@ -275,12 +289,27 @@ function cantPayCause(programId: number, standing: 'trashed' | 'inactive'): stri
  * which says whose answer Siren waits for once the program can pay again
  * (review round 11, R11-1).
  */
-export function askStandingWords(programId: number, standing: AskStanding | undefined, status = 'needs_attention'): string | undefined {
+export function askStandingWords(programId: number, standing: AskStanding | undefined, status = 'needs_attention', where?: GroupedWhere): string | undefined {
+  if (standing === 'grouped') return groupedWords(programId, where);
   if (standing === 'moved') return `Program ${programId} pays another way now, so Siren drops this ask, and its sale earns nothing from the app.`;
   if (cantPay(standing)) return `${cantPayCause(programId, standing)} ${nextSays(nextFor(standing, status))}`;
   // A program row gone some other way than a purge, which Siren refuses while an ask waits, drops the ask.
   if (standing === 'deleted') return `Program ${programId} is deleted, so Siren drops this ask, and its sale earns nothing from the app.`;
   return undefined;
+}
+
+/**
+ * What a view says of an open ask whose program is in a group and in the
+ * trash or off (review round 12, R12-n1). Siren may pay the sale at another
+ * program in the group, and while that program is off it refuses every
+ * answer, the app's too, and every send, and names the program in the
+ * refusal. The tool can't tell which program that is, so it says so and
+ * offers no answer, send or wait.
+ */
+export function groupedWords(programId: number, where: GroupedWhere | undefined): string {
+  const own = where === undefined ? 'is in the trash or off' : where.own === 'trashed' ? 'is in the trash' : 'is off';
+  const group = where === undefined ? 'a program group' : `program group ${where.group}`;
+  return `Program ${programId} ${own}, and it sits in ${group}, so Siren may pay this sale at another program in that group. If that program is off too, Siren takes no answer for this ask, the app's included, and sends nothing, and an answer it refuses names the program to turn on.`;
 }
 
 /** One step a view prints: a command with the words after it, or words alone where there is no command. */
