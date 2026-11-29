@@ -221,6 +221,18 @@ describe('review round 4, C4-7: the record commands print less', () => {
     expect(lines.length).toBeLessThanOrEqual(5);
   });
 
+  it("a raw sale keeps the ids and Siren's words a person reads next, as the live walk needed", async () => {
+    // As POST /event/sale answered on PR 1188's preview for sale 7632.
+    const sale = { status: 'recorded', created: true, transactionId: 7632, conversions: [], message: 'The sale was recorded. CLI fix r4 decides its reward. Siren asked it and waits for its answer.', reason: 'app_deciding' };
+    const h = harness([reply(200, sale)]);
+    h.signedIn();
+    expect(await h.run(['post', '/event/sale', '--data', '{"total":20}'])).toBe(0);
+    expect(h.out()).toMatch(/transactionId\s+7632/);
+    expect(h.out()).toMatch(/reason\s+app_deciding/);
+    expect(h.out()).toContain('Siren asked it and waits for its answer.');
+    expect(h.out()).not.toContain('created');
+  });
+
   it("apply's unpicked line names the record command beside the dashboard", async () => {
     const { unpickedSummary } = await import('../src/cli/feature-picks');
     const [notify] = appRecord().features as Array<Record<string, unknown>>;

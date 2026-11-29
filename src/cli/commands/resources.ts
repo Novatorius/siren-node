@@ -1375,7 +1375,9 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     if (plan.outgoing.method !== 'GET' && plan.unmatched === true) {
       // Review round 4, C4-7 and C4-n5: a raw write says what it sent and what it changed, in a few rows, as the route
       // names it, since its first path word is no record type (POST /apps/requests/apr_.../close is no app). --json prints the record.
-      const rows = ['id', 'key', 'ref', 'name', 'status'].filter((field) => record[field] !== undefined && record[field] !== null && typeof record[field] !== 'object').map((field) => [field, clean(cell(record[field]))] as [string, string]);
+      // The ids it names, such as a sale's transactionId, and what it says of itself, in Siren's order.
+      const shown = (field: string) => field === 'id' || /Id$/.test(field) || ['key', 'ref', 'name', 'status', 'reason', 'message'].includes(field);
+      const rows = Object.keys(record).filter((field) => shown(field) && record[field] !== undefined && record[field] !== null && typeof record[field] !== 'object').map((field) => [clean(field), clean(cell(record[field]))] as [string, string]);
       out(style.report({ headline: `${style.bold(`${plan.outgoing.method} ${plan.outgoing.path}`)} answered ${status}${org === undefined ? '' : ` in ${org}`}.`, ...(rows.length > 0 ? { rows } : {}), ...(style.rich ? { tips: ['--json prints the whole answer.'] } : {}) }).replace(/\n+$/, ''));
       return;
     }
