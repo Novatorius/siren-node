@@ -230,7 +230,9 @@ export async function unpickLines(
     lines.push(`To ${what}, run`, unbroken(command(`${plural} update ${id} ${data.map(([field, value]) => dPair(field, value)).join(' ')}`)));
   }
   if (paying.length > 0) {
-    lines.push(`Program ${id} still pays through ${listed(paying)}. Give it another incentiveType from`, unbroken(command('get /incentives/types')));
+    // Review round 9, C9-n5: a deleted program pays no one either way, but it keeps the feature until it selects another.
+    const lead = use.status === 'deleted' ? `Program ${id} is deleted, and still selects ${listed(paying)} until you give it another incentiveType from` : `Program ${id} still pays through ${listed(paying)}. Give it another incentiveType from`;
+    lines.push(lead, unbroken(command('get /incentives/types')));
   }
   return lines;
 }
@@ -241,4 +243,32 @@ export function pickingRecords(item: AppFeature | undefined): PickingRecord[] {
   return (item.usedBy as Array<{ record?: unknown; id?: unknown }>)
     .filter((use) => typeof use.record === 'string' && (typeof use.id === 'number' || typeof use.id === 'string'))
     .map((use) => ({ record: use.record as string, id: use.id as number | string }));
+}
+
+/**
+ * Where an app's incentive ask stands by its program (review round 9, C9-1
+ * and C9-2): `pays` while the program still pays through the ask's feature,
+ * `moved` once it pays another way, and `deleted` once it is deleted or
+ * gone. Siren drops a moved program's ask within five minutes and sets its
+ * sale aside (PR 1188's 289fa1603d). A deleted program's sale earns nothing
+ * from the app, whatever the answer. Read from the program's `status` and
+ * `incentiveType` as `GET /programs/{id}` answers them. Siren keeps a
+ * deleted program with the status `deleted`, so a program it answers 404
+ * for, null here, or one the tool couldn't read stands undefined.
+ */
+export type AskStanding = 'pays' | 'moved' | 'deleted';
+
+export function askStanding(program: { status?: unknown; incentiveType?: unknown } | null | undefined, feature: string): AskStanding | undefined {
+  if (program === undefined) return undefined;
+  if (program === null) return undefined;
+  if (program.status === 'deleted') return 'deleted';
+  if (program.incentiveType === undefined) return undefined;
+  return appIncentiveRef(program.incentiveType) === feature ? 'pays' : 'moved';
+}
+
+/** What becomes of one ask whose program no longer pays through its app, or undefined for one that still does. */
+export function askStandingWords(programId: number, standing: AskStanding | undefined): string | undefined {
+  if (standing === 'moved') return `Program ${programId} pays another way now, so Siren drops this ask, and its sale earns nothing from the app.`;
+  if (standing === 'deleted') return `Program ${programId} is deleted, so its sale earns nothing from the app, whatever the answer.`;
+  return undefined;
 }
