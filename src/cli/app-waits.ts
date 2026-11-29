@@ -125,7 +125,14 @@ export async function readWaiting(run: Pick<CommandContext, 'siren'>, waiting: W
   const shown = waiting.requests.slice(0, SHOWN_REQUESTS);
   const rows = await Promise.all(shown.map(async (one) => siren.apps.requests.retrieve(one.id).catch(() => undefined)));
   const read = shown.map((one, at) => (rows[at] === undefined ? { ...one } : { ...openRequestOf(rows[at]!), saleId: one.saleId ?? saleOf(rows[at]!.subject), ...(one.next === undefined ? {} : { next: one.next }) }));
-  return withStandings(run, read, rows.filter((row): row is NonNullable<typeof row> => row !== undefined), apps);
+  // Review round 13, R13-n3: past the lines shown, the count line names the app, so the org's apps are read then too.
+  return withStandings(run, read, rows.filter((row): row is NonNullable<typeof row> => row !== undefined), apps, waiting.count > SHOWN_REQUESTS);
+}
+
+/** The key of the one app every listed request is to, found by each request's feature, or undefined when they are to more than one or the tool can't tell. */
+export function appOfAll(requests: readonly Pick<OpenRequest, 'feature' | 'app'>[]): string | undefined {
+  const keys = new Set(requests.map((one) => one.app?.key));
+  return keys.size === 1 ? [...keys][0] : undefined;
 }
 
 /**
@@ -134,10 +141,10 @@ export async function readWaiting(run: Pick<CommandContext, 'siren'>, waiting: W
  * the caller already read. Without them the tool reads the org's apps, and
  * only when a tell is among the requests.
  */
-export async function withStandings(run: Pick<CommandContext, 'siren'>, requests: OpenRequest[], rows: readonly AppRequestRecord[], apps?: readonly App[]): Promise<OpenRequest[]> {
+export async function withStandings(run: Pick<CommandContext, 'siren'>, requests: OpenRequest[], rows: readonly AppRequestRecord[], apps?: readonly App[], readApps = false): Promise<OpenRequest[]> {
   const standings = rows.length === 0 ? new Map<string, { program: number; standing: AskStanding; where?: GroupedWhere }>() : await askStandingsOf(run, rows).catch(() => new Map<string, { program: number; standing: AskStanding; where?: GroupedWhere }>());
   const tells = requests.filter((one) => one.mode === 'tell');
-  const known = apps ?? (tells.length === 0 ? [] : await run.siren().apps.list().catch(() => [] as App[]));
+  const known = apps ?? (tells.length === 0 && !readApps ? [] : await run.siren().apps.list().catch(() => [] as App[]));
   // A request read whole names its app, and one the tool couldn't read is found by its feature's `app:{id}`.
   const rowOf = new Map(rows.map((row) => [row.id, row] as const));
   const appFor = (one: OpenRequest): App | undefined => {
@@ -217,7 +224,7 @@ function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, 
  * {@link SHOWN_REQUESTS}, the rest are counted with the command that lists
  * them.
  */
-export function clearingLines(requests: readonly OpenRequest[], count: number, command: (words: string) => string): string[] {
+export function clearingLines(requests: readonly OpenRequest[], count: number, command: (words: string) => string, appKey: string | undefined = appOfAll(requests)): string[] {
   const lines: string[] = [];
   // A command that is already whole, such as a program's step, takes the same indent (review round 12 fix walk).
   const run = (words: string, build = true) => `  ${unbroken(build ? command(words) : words)}`;
@@ -231,7 +238,11 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
       // an older Siren's.
       const off = one.next === undefined ? one.app?.off === true : one.next === AppRequestClearing.AppOnResend;
       if (off && one.app !== undefined) lines.push(`Tell ${short}${where} hasn't reached the app, and ${clean(one.app.key)} is off. Turn it on and send the tell again, or close it:`, run(`apps on ${one.app.key}`), run(`apps resend ${short}`), close);
-      else if (off) lines.push(`Tell ${short}${where} hasn't reached the app, which is off. Turn the app on and send the tell again, or close it:`, run(`apps resend ${short}`), close);
+      // Review round 13, R13-n2: Siren says the app is off, and the tool couldn't find it to name its turn-on, so the
+      // list that names it comes first, and the send only after the turn-on.
+      else if (off) lines.push(`Tell ${short}${where} hasn't reached the app, and Siren says its app is off. The first command lists the apps, so turn that one on with siren apps on and its key, then send the tell again, or close it:`, run('apps list'), run(`apps resend ${short}`), close);
+      // With no code and no app found, the tool can't tell whether the app is on, so it says so.
+      else if (one.next === undefined && one.app === undefined) lines.push(`Tell ${short}${where} hasn't reached the app. If its app is off, turn it on first. Send it again, or close it:`, run(`apps resend ${short}`), close);
       else lines.push(`Tell ${short}${where} hasn't reached the app. Send it again, or close it:`, run(`apps resend ${short}`), close);
       continue;
     }
@@ -294,8 +305,16 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
     lines.push(`Ask ${short}${sale} waits for the app's answer. Close it, ${aside}, or wait for the app:`, close);
   }
   const rest = Math.max(0, count - Math.min(requests.length, SHOWN_REQUESTS));
-  if (rest > 0) lines.push(`${rest} more ${rest === 1 ? 'request waits' : 'requests wait'}, which ${unbroken(command('apps requests --all'))} lists.`);
+  // Review round 13, R13-n3: the list of the one app the requests are to finds the rest faster than every app's list.
+  const listing = appKey === undefined ? 'apps requests --all' : `apps requests --app ${appKey}`;
+  if (rest > 0) lines.push(`${rest} more ${rest === 1 ? 'request waits' : 'requests wait'}, which ${unbroken(command(listing))} lists.`);
   return lines;
+}
+
+/** True for an ask whose lines restore its own program from the trash: by Siren's restore code, or with no code, by its standing. */
+function restoresProgram(one: OpenRequest): boolean {
+  if (one.mode === 'tell' || one.program?.standing !== 'trashed') return false;
+  return one.next === undefined || one.next.startsWith('restore_');
 }
 
 /** `1 app request is`, `3 app requests are`. */
@@ -318,6 +337,10 @@ export async function waitingRefusal(run: Pick<CommandContext, 'siren' | 'comman
   // Review round 12, R12-n2: past the lines shown, the run again waits for the rest too.
   const rest = Math.max(0, waiting.count - Math.min(read.length, SHOWN_REQUESTS));
   const once = rest === 0 ? 'Then run' : `Once ${rest === 1 ? 'that one is' : `those ${rest} are`} cleared too, run`;
-  if (again === undefined) return new CliRefusal(headline, { why, steps, fixText: `${once} the command again.` });
-  return new CliRefusal(headline, { why, steps, fixLead: once, fix: again, fixWords: 'again' });
+  // Review round 13, R13-1: a purge's lines may restore a program in the trash, and the delete of a restored program
+  // only moves it back to the trash, so a note says to run the delete twice then.
+  const restored = isObject(error.data) && error.data.reason === 'purge_program' ? [...new Set(read.filter(restoresProgram).map((one) => one.program!.id))] : [];
+  const note = restored.length === 0 ? {} : { note: `If you restore ${restored.length === 1 ? `program ${restored[0]}` : `programs ${restored.join(' and ')}`}, run the delete twice: the first run moves ${restored.length === 1 ? 'it' : 'them'} back to the trash, and the second deletes ${restored.length === 1 ? 'it' : 'them'} for good.` };
+  if (again === undefined) return new CliRefusal(headline, { why, steps, fixText: `${once} the command again.`, ...note });
+  return new CliRefusal(headline, { why, steps, fixLead: once, fix: again, fixWords: 'again', ...note });
 }
