@@ -743,7 +743,9 @@ export async function appsResend(input: CommandInput): Promise<number> {
   run.report(out, {
     headline: `Sent ${out.bold(short)} again`,
     rows: [
-      ['State', stateCell(out, row)],
+      // Review round 6 fix walk: the new send is queued, and Siren keeps the last try's error until it ends, so the
+      // state reads as the new send stands, never "send failed" from the try before.
+      ['State', stateCell(out, row, { reach: 'untried', error: null, nextTryAt: null })],
       ['Sends', String(row.sendCount)],
     ],
     tips: [`${out.command(run.command(`apps requests ${short}`))} shows each send.`],
