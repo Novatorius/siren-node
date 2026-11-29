@@ -134,6 +134,14 @@ describe('review round 3, the small findings on pkt/cli-lean', () => {
     expect(h.http.requests).toHaveLength(0);
   });
 
+  it('C3-n18: sandbox list --sandbox with a token paired elsewhere sends nothing, not even the edition read', async () => {
+    const h = harness([], { env: { SIREN_TOKEN: `siren_pat_${'a'.repeat(48)}`, SIREN_BASE_URL: 'http://127.0.0.1:39999/siren/v1' } });
+    expect(await h.run(['sandbox', 'list', '--sandbox', '--json'])).toBe(1);
+    expect(h.err()).toContain('SIREN_TOKEN is for 127.0.0.1:39999, the Siren SIREN_BASE_URL names, and this command is for sandbox.sirenaffiliates.com.');
+    expect(h.editionReads).toHaveLength(0);
+    expect(h.http.requests).toHaveLength(0);
+  });
+
   it("C3-n14: a write's field the route doesn't take is named, with the one it likely meant", async () => {
     const h = harness([reply(201, { id: 484, email: 'a@example.com', status: 'active' })]);
     h.signedIn();
