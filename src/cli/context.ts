@@ -465,7 +465,19 @@ export class CommandContext {
    */
   command(words: string): string {
     const live = this.target.live || this.session?.edition === 'production';
-    return commandLine({ ...this.target, live }, words);
+    return commandLine({ ...this.target, live }, this.withOrg(words));
+  }
+
+  /**
+   * The words with the --org the person typed, so a hint acts on the same
+   * organization. Without it, `siren trigger sale --org copy` pointed its
+   * refund at the session's own organization. A hint that names an org
+   * already, and the sign-in commands, keep their words.
+   */
+  private withOrg(words: string): string {
+    const org = this.orgFlag?.trim();
+    if (org === undefined || org === '' || /(^|\s)--org(\s|=|$)/.test(words) || /^(login|logout)\b/.test(words)) return words;
+    return `${words} --org ${/^[\w.@-]+$/.test(org) ? org : `'${org.replace(/'/g, `'\\''`)}'`}`;
   }
 
   /**
