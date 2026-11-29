@@ -326,9 +326,11 @@ const NEXT_SAYS: Readonly<Record<AppRequestNext, string>> = {
   [AppRequestNext.RestoreTurnOnAnswer]: 'Restore the program and turn it on, then answer it.',
   [AppRequestNext.RestoreTurnOnAwaitApp]: "Restore the program and turn it on. Siren then waits for the app's answer.",
   [AppRequestNext.RestoreTurnOnResend]: 'Restore the program and turn it on, then send it again.',
+  [AppRequestNext.RestoreTurnOnAppOnResend]: 'Restore the program and turn it on, turn the app on, then send it again.',
   [AppRequestNext.TurnOnAnswer]: 'Turn the program on, then answer it.',
   [AppRequestNext.TurnOnAwaitApp]: "Turn the program on. Siren then waits for the app's answer.",
   [AppRequestNext.TurnOnResend]: 'Turn the program on, then send it again.',
+  [AppRequestNext.TurnOnAppOnResend]: 'Turn the program on, turn the app on, then send it again.',
 };
 
 /** The sentence for a `next` code. */
@@ -383,6 +385,19 @@ export function groupedWords(programId: number, where: GroupedWhere | undefined)
   return `Program ${programId} ${own}, and it sits in ${group}, so Siren may pay this sale at another program in that group. If that program is off too, Siren takes no answer for this ask, the app's included, and sends nothing, and an answer it refuses names the program to turn on.`;
 }
 
+/**
+ * What the strand guard says of a grouped program's ask when Siren's code
+ * for it, from PR 1188's b01ac33a3c, is a program's: the program its group
+ * pays the sale at is off or in the trash. The guard lists no program, so
+ * the words name the group, and the answer's refusal names the program.
+ */
+export function groupedHeldWords(programId: number, where: GroupedWhere | undefined, next: AppRequestNext): string {
+  const own = where === undefined ? 'is in the trash or off' : where.own === 'trashed' ? 'is in the trash' : 'is off';
+  const group = where === undefined ? 'its program group' : `program group ${where.group}`;
+  const held = restoresFirst(next) ? 'in the trash' : 'off';
+  return `Program ${programId} ${own}, so Siren pays the sale at another program in ${group}, and that program is ${held} too. Siren takes no answer for it until that program is on, and an answer it refuses names that program.`;
+}
+
 /** One step a view prints: a command with the words after it, or words alone where there is no command. */
 export interface Step {
   command?: string;
@@ -421,11 +436,14 @@ export function programSteps(next: AppRequestNext, programId: number, command: (
 /**
  * Every step for a `next` code: the program's, then the answer or the send
  * when the person gives it. Siren waits for the app's own answer after an
- * `*_await_app` code, so none is offered then. `short` is the request's id
- * as the commands take it.
+ * `*_await_app` code, so none is offered then. An `*_app_on_resend` code
+ * turns the app on before the send (review round 12, R12-1 and S12-2), by
+ * `appKey` when the tool knows it. `short` is the request's id as the
+ * commands take it.
  */
-export function nextSteps(next: AppRequestNext, programId: number, short: string, command: (words: string) => string): Step[] {
+export function nextSteps(next: AppRequestNext, programId: number, short: string, command: (words: string) => string, appKey?: string): Step[] {
   const steps = programSteps(next, programId, command);
+  if (next.endsWith('_app_on_resend')) steps.push(appKey === undefined ? { words: 'Then turn the app on.' } : { command: command(`apps on ${appKey}`), words: 'then turns the app on.' });
   if (next.endsWith('_answer')) steps.push({ command: command(`apps answer ${short} --body '{"outcome":"none"}'`), words: 'then answers it with no reward. Put the award in --body to pay one.' });
   if (next.endsWith('_resend')) steps.push({ command: command(`apps resend ${short}`), words: 'then sends it again.' });
   return steps;
