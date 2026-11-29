@@ -836,7 +836,8 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   explain: {
     usage: 'explain <type> <id> [--chain]',
-    summary: "Say why a sale, conversion or reward paid what it did: who won it, the rule or rate behind each reward, each conversion and reward and where it stands, from a draft to paid, Siren's notes on the sale, and the app requests it caused, with their ids. --chain shows the whole chain, from the sale and every engagement that competed for it to the payout. Name a sale, conversion, reward or engagement and its id. A sale is a transaction and a reward an obligation, so those words work too.",
+    // Review round 3, C3-12: one line, and the flags and examples say the rest.
+    summary: 'Say why a sale, conversion or reward paid what it did, and which app decided.',
     group: 'Developer tools',
     short: 'Say why a sale paid what it did',
     options: { chain: { type: 'boolean' }, json: { type: 'boolean' } },

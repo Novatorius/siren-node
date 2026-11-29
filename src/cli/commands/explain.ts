@@ -12,7 +12,7 @@ import { isoTime } from '../times';
 import { CliRefusal } from '../targets';
 import { gated } from './condition-sets';
 import { recordArgs } from './open';
-import { shortId } from './requests';
+import { awardSale, requestStateWord, shortId, subjectWords } from './requests';
 import { kindName } from '../app-kinds';
 
 /*
@@ -70,6 +70,40 @@ const TEST_SALE_ASKS_NO_APP = /a test sale asks no app/i;
 export function testSaleSummary(explained: Pick<Explanation, 'earned'>, noted: ReadonlyArray<{ text: string }>): string | undefined {
   if (explained.earned.length > 0 || !noted.some((note) => TEST_SALE_ASKS_NO_APP.test(note.text))) return undefined;
   return `This sale earned no reward. ${EMPTY_SALE.test_sale_asks_no_app!.replace(/^it is/, 'It is')}.`;
+}
+
+/**
+ * The app that decides a program's rewards, by name, for the words below,
+ * or undefined when the tool can't tell which app it is (it was deleted, or
+ * the requests couldn't be read).
+ */
+export type AppFor = (programId: number | null) => string | undefined;
+
+/** Siren's `notCredited` codes for a sale whose reward an app decides (Siren PR 1188), in the Apps screen's words. */
+const APP_DECIDED = ['app_deciding', 'app_gave_nothing', 'app_set_aside'] as const;
+type AppDecided = (typeof APP_DECIDED)[number];
+const isAppDecided = (code: unknown): code is AppDecided => (APP_DECIDED as readonly unknown[]).includes(code);
+
+/**
+ * The summary for a sale an app decides, review round 3, C3-1. The words
+ * follow the Apps screen's chart: the app is asked and Siren waits, the app
+ * gave nothing, or Siren stopped waiting and set the sale aside.
+ */
+export function appDecidedSummary(code: AppDecided, app: string | undefined): string {
+  switch (code) {
+    case 'app_deciding':
+      return `${app ?? 'An app'} decides this sale's reward. Siren asked it and waits for its answer.`;
+    case 'app_gave_nothing':
+      return `This sale earned no reward. ${app === undefined ? "The app that decides this program's rewards" : `${app}, which decides this program's rewards,`} gave it nothing.`;
+    default:
+      return `This sale earned no reward. Siren stopped waiting for ${app ?? "the app that decides this program's rewards"}, so it set the sale aside.`;
+  }
+}
+
+/** An engagement's outcome when an app decides the sale, for its step. */
+function appDecidedOutcome(code: AppDecided, app: string | undefined): string {
+  const who = app ?? 'the app';
+  return code === 'app_deciding' ? `waiting for ${who} to decide its reward` : code === 'app_gave_nothing' ? `${who} gave it nothing` : `set aside, since ${who} didn't answer in time`;
 }
 
 /** How a win that no longer stands ended, by Siren's `ending`. */
@@ -160,10 +194,12 @@ export interface Explanation {
   obligations: ExplainReward[];
   steps: ExplainStep[];
   capped: boolean;
+  /** The programs whose app decides this sale, with Siren's `notCredited` code for each, review round 3, C3-1. */
+  appDecided: Array<{ code: AppDecided; programId: number | null }>;
 }
 
 /** The explanation of Siren's chain answer. `link` builds a record's address in the app. */
-export function explain(chain: unknown, definitions: CurrencyDefinitions, link: (type: string, id: unknown, extra?: { fulfillmentId?: unknown }) => string, zone: string | undefined, plain = false): Explanation {
+export function explain(chain: unknown, definitions: CurrencyDefinitions, link: (type: string, id: unknown, extra?: { fulfillmentId?: unknown }) => string, zone: string | undefined, plain = false, appFor: AppFor = () => undefined): Explanation {
   // Through a pipe and in --json a date is ISO 8601 with its offset (review round 2, C2-11). People read Jul 7, 2026.
   const dated = (value: string) => (plain ? isoTime(value) ?? clean(value) : day(value, zone));
   const answer = object(chain) ?? {};
@@ -174,15 +210,23 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
   const idOf = (value: unknown): number | null => (value != null && /^\d+$/.test(String(value)) ? Number(value) : null);
   const who2 = (record: Row | undefined, nameKey: string) => (record === undefined || idOf(record.id) === null ? null : { id: idOf(record.id)!, name: text(record[nameKey]) || text(record.name) });
   const winners: string[] = [];
+  const appDecided: Explanation['appDecided'] = [];
   let sale: Explanation['sale'] = null;
+  let testSale = false;
   const step = (type: string | null, id: unknown, status: string | null, words: string, chainOnly: boolean, extra: { fulfillmentId?: unknown } = {}) => {
     const shown = typeof id === 'number' || (typeof id === 'string' && id !== '') ? Number(id) : null;
     steps.push({ type, id: shown, status, text: words, url: type === null || shown === null ? null : link(type, shown, extra), chainOnly });
   };
+  // Review round 3, C3-n13: a test sale's chain row has an empty currency beside "$5.00 USD", so the code comes from the text.
+  const currencyOf = (t: Row): string | null => (typeof t.currency === 'string' && t.currency !== '' ? t.currency : (/\b([A-Z]{3})$/.exec(text(t.amountFormatted))?.[1] ?? null));
+  const saleOf = (t: Row): NonNullable<Explanation['sale']> => {
+    if (t.isTest === true) testSale = true;
+    return { id: Number(t.id), name: typeof t.name === 'string' ? t.name : null, amount: typeof t.amount === 'number' ? t.amount : null, currency: currencyOf(t), status: typeof t.status === 'string' ? t.status : null };
+  };
   const saleWords = (t: Row) =>
     [
       typeof t.name === 'string' && t.name !== '' ? clean(t.name) : 'a sale',
-      t.amount == null ? 'no amount' : money(t.amount, t.currency, definitions),
+      t.amount == null ? 'no amount' : money(t.amount, currencyOf(t), definitions),
       text(t.status),
       ...(t.isTest === true ? ['a test sale'] : []),
       ...(typeof t.refunded === 'string' && t.refunded !== '' ? [`refunded ${clean(t.refunded)}`] : []),
@@ -192,7 +236,7 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
   if (empty !== undefined) {
     const t = object(empty.transaction);
     if (t !== undefined) {
-      sale = { id: Number(t.id), name: typeof t.name === 'string' ? t.name : null, amount: typeof t.amount === 'number' ? t.amount : null, currency: typeof t.currency === 'string' ? t.currency : null, status: typeof t.status === 'string' ? t.status : null };
+      sale = saleOf(t);
       step('transaction', t.id, typeof t.status === 'string' ? t.status : null, saleWords(t), false);
     }
   }
@@ -202,7 +246,8 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
     const opportunity = object(c.opportunity);
     if (opportunity !== undefined && opportunity.id != null) step('opportunity', opportunity.id, typeof opportunity.status === 'string' ? opportunity.status : null, `${text(opportunity.status)}${typeof opportunity.dateCreated === 'string' ? `, opened ${dated(opportunity.dateCreated)}` : ''}`, true);
     for (const t of rows(c.transactions)) {
-      sale ??= { id: Number(t.id), name: typeof t.name === 'string' ? t.name : null, amount: typeof t.amount === 'number' ? t.amount : null, currency: typeof t.currency === 'string' ? t.currency : null, status: typeof t.status === 'string' ? t.status : null };
+      sale ??= saleOf(t);
+      if (t.isTest === true) testSale = true;
       step('transaction', t.id, typeof t.status === 'string' ? t.status : null, saleWords(t), true);
     }
     for (const p of rows(c.paths)) {
@@ -215,16 +260,36 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
       if (won) winners.push(who);
       const reason = object(p.reason);
       const ending = typeof p.ending === 'string' ? ENDINGS[p.ending] ?? p.ending.replace(/_/g, ' ') : undefined;
-      const outcome = won ? 'won the sale' : state === 'open' ? 'still open, the sale may not have happened yet' : state === 'reversed' ? `won, then ${ending ?? 'reversed'}` : state === 'lost' ? 'lost' : state;
+      // Review round 3, C3-1: a sale an app decides is no lost sale. Siren's notCredited says what the app did.
+      const decided = isAppDecided(p.notCredited) ? p.notCredited : undefined;
+      const programId = program === undefined ? null : idOf(program.id);
+      if (decided !== undefined) appDecided.push({ code: decided, programId });
+      // Review round 3, C3-n12: a test sale's engagement earned nothing because the sale is a test, which "lost" reads past.
+      const reasonText = reason !== undefined && typeof reason.text === 'string' ? reason.text : '';
+      const asksNoApp = testSale && TEST_SALE_ASKS_NO_APP.test(reasonText);
+      const outcome = won
+        ? 'won the sale'
+        : decided !== undefined
+          ? appDecidedOutcome(decided, appFor(programId))
+          : asksNoApp
+            ? 'earned nothing, as this is a test sale'
+            : state === 'open'
+              ? 'still open, the sale may not have happened yet'
+              : state === 'reversed'
+                ? `won, then ${ending ?? 'reversed'}`
+                : state === 'lost'
+                  ? 'lost'
+                  : state;
       step(
         'engagement',
         e.id,
         typeof e.status === 'string' ? e.status : null,
         [
           `${who}${program === undefined ? '' : ` on ${named(program, 'program')}`}${typeof e.couponCode === 'string' && e.couponCode !== '' ? ` with coupon ${clean(e.couponCode)}` : ''}, ${outcome}`,
-          ...(reason !== undefined && typeof reason.text === 'string' && reason.text !== '' ? [clean(reason.text)] : []),
+          // Review round 3, C3-12: the test sale's sentence prints once, in the summary.
+          ...(reasonText !== '' && !asksNoApp ? [clean(reasonText)] : []),
         ].join('. '),
-        !won,
+        !won && decided === undefined,
       );
       for (const v of rows(p.conversions)) {
         const decided = object(v.decidedBy);
@@ -278,6 +343,10 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
   if (empty !== undefined) {
     reason = text(empty.reason);
     summary = `This sale earned no reward, because ${EMPTY_SALE[reason] ?? reason.replace(/_/g, ' ')}.`;
+  } else if (earned.size === 0 && appDecided.length > 0) {
+    const first = appDecided.find((one) => one.code === 'app_deciding') ?? appDecided[0]!;
+    reason = first.code;
+    summary = appDecidedSummary(first.code, appFor(first.programId));
   } else if (earned.size === 0) {
     const rejected = by.rejected.size > 0;
     summary = rejected
@@ -311,6 +380,7 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
     obligations,
     steps,
     capped: answer.capped === true,
+    appDecided,
   };
 }
 
@@ -334,11 +404,23 @@ export interface ExplainRule {
 /** A request Siren sent an app about one of the sale's records. */
 export interface ExplainRequest {
   id: string;
+  /** The app's key, or null for an app since deleted. */
   app: string | null;
+  /** The app's name, as the Apps screen titles it. */
+  appName: string | null;
   feature: string;
+  /** The feature's key in the app, such as `pays`, or null when the app is gone. */
+  featureKey: string | null;
   kind: string;
+  /** Siren's status code, such as `needs_attention`. */
   status: string;
+  /** The state in the word apps requests prints, such as `waiting` (review round 3, C3-n10). */
+  state: string;
   about: { type: string; id: string };
+  /** The sale an ask about a reward is for, from its `award` subject, review round 3, C3-1. */
+  saleId: number | null;
+  /** The program an ask about a reward is for. */
+  programId: number | null;
 }
 
 /** What explain reads beside the chain: the rules behind the amounts, Siren's notes on the sale, and the app requests the sale caused. */
@@ -348,6 +430,8 @@ export interface ExplainExtras {
   noted: Array<{ id: number; ids?: number[]; text: string }>;
   /** Null when the requests could not be read, so no line claims none were sent. */
   requests: ExplainRequest[] | null;
+  /** The app that decides a program's rewards, by name, review round 3, C3-1. */
+  appFor: AppFor;
 }
 
 type Http = { request(request: { method: 'GET'; path: string; query?: Record<string, string>; retriable: boolean }): Promise<Response> };
@@ -370,10 +454,16 @@ const numberOf = (value: unknown): number | undefined => (typeof value === 'numb
  * why the reward is what it is. A fixed amount names the amount. Any other
  * incentive names its type and settings, in Siren's words.
  */
-export function ruleText(program: Row, sale: Explanation['sale'], definitions: CurrencyDefinitions): string {
+export function ruleText(program: Row, sale: Explanation['sale'], definitions: CurrencyDefinitions, feature?: (ref: string) => { app: string; key: string } | undefined, asked?: string): string {
   const incentive = object(program.incentiveType) ?? {};
   const args = object(program.incentiveTypeArgs) ?? {};
   const name = `${text(program.name) || 'The program'} (program ${text(program.id)})`;
+  // Review round 3, C3-1: an app's incentive structure names the app and its feature, never "Your apps".
+  const ref = /^app:\d+$/.test(text(incentive.id)) ? text(incentive.id) : asked;
+  if (ref !== undefined && (/^app:\d+$/.test(text(incentive.id)) || text(incentive.name) === 'Your apps')) {
+    const found = feature?.(ref);
+    return found === undefined ? `${name} pays what an app decides, through ${ref}.` : `${name} pays what ${found.app} decides, through feature ${found.key} (${ref}).`;
+  }
   const units = typeof program.units === 'string' ? program.units : sale?.currency ?? null;
   const percent = numberOf(args.transactionPercent);
   if (percent !== undefined) {
@@ -409,7 +499,8 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     for (const t of rows(c.transactions)) about.add(`transaction ${text(t.id)}`);
     for (const p of rows(c.paths)) {
       const program = object(object(p.engagement)?.program);
-      if (text(p.state) === 'won' && program !== undefined && program.id != null) programs.set(String(program.id), program);
+      // The program an app decides is read too, for the rule that names the app (review round 3, C3-1).
+      if ((text(p.state) === 'won' || isAppDecided(p.notCredited)) && program !== undefined && program.id != null) programs.set(String(program.id), program);
       for (const v of rows(p.conversions)) about.add(`conversion ${text(v.id)}`);
       for (const o of rows(p.obligations)) about.add(`obligation ${text(o.id)}`);
     }
@@ -422,36 +513,74 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     readOrNothing(http, '/apps/requests', { limit: '100' }),
     readOrNothing(http, '/apps'),
   ]);
-  const rules = read
-    .map(object)
-    .filter((program): program is Row => program !== undefined)
-    .map((program) => ({
-      program: { id: Number(program.id), name: text(program.name) },
-      incentive: { id: text(object(program.incentiveType)?.id), name: text(object(program.incentiveType)?.name) },
-      args: object(program.incentiveTypeArgs) ?? {},
-      text: ruleText(program, explained.sale, definitions),
-    }));
-  const noteRows = Array.isArray(notes) ? rows(notes) : rows(object(notes)?.items);
-  // Siren's notes from the sale itself, such as a distributor that left it out. The conversion and reward notes repeat the steps.
-  const saleNotes = noteRows.filter((note) => note.creationSource === 'transaction' && typeof note.renderedContent === 'string' && note.renderedContent !== '').map((note) => ({ id: Number(note.id), text: clean(String(note.renderedContent)) }));
-  const noted = await withDistributorIds(http, saleNotes);
-  const appKeys = new Map(rows(Array.isArray(apps) ? apps : object(apps)?.items).map((app) => [String(app.id), text(app.key)]));
+  const appRows = rows(Array.isArray(apps) ? apps : object(apps)?.items);
+  const appsById = new Map(appRows.map((app) => [String(app.id), app]));
+  /** The app and feature key behind a feature's ref, such as app:47, from GET /apps. */
+  const feature = (ref: string): { app: string; key: string; appKey: string } | undefined => {
+    for (const app of appRows) {
+      const item = rows(app.features).find((one) => text(one.ref) === ref);
+      if (item !== undefined) return { app: text(app.name) || text(app.key), key: text(item.key), appKey: text(app.key) };
+    }
+    return undefined;
+  };
   // Siren answers GET /apps/requests as {"requests": [...]} (review round 2, C2-1). Any other shape, or a failed
   // read, is null, so explain says it couldn't read them rather than that none were sent.
   const listed = requestsIn(requests);
-  const found =
+  const found: ExplainRequest[] | null =
     listed === null
       ? null
       : listed
           .filter((request) => {
             const subject = object(request.subject);
-            return subject !== undefined && about.has(`${text(subject.type)} ${text(subject.id)}`);
+            if (subject === undefined) return false;
+            // Review round 3, C3-1: an ask about a sale's reward names it as award <opportunity>:<program>:t<sale>.
+            const award = awardSale({ type: text(subject.type), id: text(subject.id) });
+            if (award !== undefined) return saleId !== undefined && award.sale === saleId;
+            return about.has(`${text(subject.type)} ${text(subject.id)}`);
           })
           .map((request) => {
             const subject = object(request.subject) ?? {};
-            return { id: text(request.id), app: appKeys.get(String(request.appId)) ?? null, feature: text(request.feature), kind: text(request.kind), status: text(request.status), about: { type: text(subject.type), id: text(subject.id) } };
+            const app = appsById.get(String(request.appId));
+            const award = awardSale({ type: text(subject.type), id: text(subject.id) });
+            const item = app === undefined ? undefined : rows(app.features).find((one) => text(one.ref) === text(request.feature));
+            return {
+              id: text(request.id),
+              app: app === undefined ? null : text(app.key),
+              appName: app === undefined ? null : text(app.name) || null,
+              feature: text(request.feature),
+              featureKey: item === undefined ? null : text(item.key),
+              kind: text(request.kind),
+              status: text(request.status),
+              state: requestStateWord({ status: text(request.status) as never, mode: text(request.mode) as never }),
+              about: { type: text(subject.type), id: text(subject.id) },
+              saleId: award?.sale ?? null,
+              programId: award?.program ?? null,
+            };
           });
-  return { rules, noted, requests: found };
+  const rules = read
+    .map(object)
+    .filter((program): program is Row => program !== undefined)
+    .map((program) => {
+      const asked = found?.find((request) => request.programId === Number(program.id) && request.kind === 'incentiveType')?.feature;
+      return {
+        program: { id: Number(program.id), name: text(program.name) },
+        incentive: { id: text(object(program.incentiveType)?.id), name: text(object(program.incentiveType)?.name) },
+        args: object(program.incentiveTypeArgs) ?? {},
+        text: ruleText(program, explained.sale, definitions, feature, asked),
+      };
+    });
+  const noteRows = Array.isArray(notes) ? rows(notes) : rows(object(notes)?.items);
+  // Siren's notes from the sale itself, such as a distributor that left it out. The conversion and reward notes repeat the steps.
+  const saleNotes = noteRows.filter((note) => note.creationSource === 'transaction' && typeof note.renderedContent === 'string' && note.renderedContent !== '').map((note) => ({ id: Number(note.id), text: clean(String(note.renderedContent)) }));
+  const noted = await withDistributorIds(http, saleNotes);
+  // The app that decides a program's rewards: the one its ask about this sale went to, else the one its incentive names.
+  const appFor: AppFor = (programId) => {
+    const ask = found?.find((request) => request.kind === 'incentiveType' && (programId === null || request.programId === programId));
+    if (ask?.appName != null) return ask.appName;
+    const rule = rules.find((one) => one.program.id === programId);
+    return rule !== undefined && /^app:\d+$/.test(rule.incentive.id) ? feature(rule.incentive.id)?.app : undefined;
+  };
+  return { rules, noted, requests: found, appFor };
 }
 
 /**
@@ -526,15 +655,20 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   // --json reads them too, so its money carries the text the terminal shows (review round 1, C4).
   const definitions = await currenciesFor(io.configDir, `${run.target.baseUrl} ${scope.orgId}`, io.now(), async () => parseJsonBody(await scope.http.request({ method: 'GET', path: '/registries/currencies', retriable: true }))).catch(() => undefined);
   const link = (recordType: string, recordId: unknown, extra: { fulfillmentId?: unknown } = {}) => recordLink(run.target.baseUrl, io.env, scope.orgSlug, recordType, String(recordId), extra);
-  const explained = explain(chain, definitions, link, io.env.TZ, values.json === true || !styleFor(io, 'stdout', values).rich);
+  const plain = values.json === true || !styleFor(io, 'stdout', values).rich;
+  const first = explain(chain, definitions, link, io.env.TZ, plain);
+  const extras = await extrasFor(scope.http as unknown as Http, chain, first, definitions);
+  // Again with the app names the reads found, so a sale an app decides names that app (review round 3, C3-1).
+  const explained = first.appDecided.length === 0 ? first : explain(chain, definitions, link, io.env.TZ, plain, extras.appFor);
   const wantsChain = values.chain === true;
   const steps = explained.steps.filter((one) => wantsChain || !one.chainOnly);
   const url = link(type, id);
-  const extras = await extrasFor(scope.http as unknown as Http, chain, explained, definitions);
   const testSale = testSaleSummary(explained, extras.noted);
   if (testSale !== undefined) {
     explained.summary = testSale;
     explained.reason = 'test_sale_asks_no_app';
+    // Review round 3, C3-12: the summary says it, so Siren's note on the sale isn't printed a second time.
+    extras.noted = extras.noted.filter((note) => !TEST_SALE_ASKS_NO_APP.test(note.text));
   }
 
   if (values.json === true) {
@@ -598,7 +732,9 @@ export async function explainRecord(input: CommandInput): Promise<number> {
       lines.push(...para(`Siren sent no app a request about this sale.${pending ? ' A post-conversion action waits until the conversion is approved.' : ''}`));
     }
     for (const request of extras.requests) {
-      const words = [request.app ?? `app ${request.feature}`, kindName(request.kind), request.status.replace(/_/g, ' '), `about ${said(request.about.type)} ${request.about.id}`].join(' · ');
+      // Review round 3, C3-n11: the app and the feature's key, the state word apps requests uses, and an ask about a reward as the sale it is for.
+      const feature = request.featureKey === null ? request.feature : `${request.featureKey} (${request.feature})`;
+      const words = [request.app ?? 'a deleted app', feature, request.kind === 'incentiveType' ? 'asks the reward' : kindName(request.kind), request.state, `about ${subjectWords(request.about) === `${request.about.type} ${request.about.id}` ? `${said(request.about.type)} ${request.about.id}` : subjectWords(request.about)}`].join(' · ');
       lines.push(...para(`${out.dim(shortId(request.id))}  ${clean(words)}`));
     }
     // One request is "it". With several, the line names the first and says it shows one of them.

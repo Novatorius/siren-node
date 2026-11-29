@@ -70,7 +70,7 @@ describe('siren explain', () => {
         '',
         // Review round 1: the app requests about the sale's records, with the id siren apps requests takes.
         'Apps',
-        '  1a2b3c4d  acme-payouts · Post-conversion action · delivered · about conversion 5640',
+        '  1a2b3c4d  acme-payouts · app:11 · Post-conversion action · delivered · about conversion 5640',
         '  siren apps requests 1a2b3c4d shows it.',
         '',
         `${APP}/conversions/5640?org=uat-org`,
@@ -166,7 +166,9 @@ describe('siren explain', () => {
     const h = signedIn(replies());
     expect(await h.run(['explain', 'sale', '7514']), h.err()).toBe(0);
     expect(h.out()).toContain(`  ${summary}\n`);
-    expect(h.out()).toContain('Siren noted on the sale');
+    // Review round 3, C3-12: the summary says it, so the note under "Siren noted on the sale" is not printed again.
+    expect(h.out()).not.toContain('Siren noted on the sale');
+    expect(h.out().match(/a test sale asks no app/g)).toHaveLength(1);
     expect(h.out()).not.toContain('opportunity has no engagement');
     const json = signedIn(replies());
     expect(await json.run(['explain', 'sale', '7514', '--json']), json.err()).toBe(0);
@@ -249,11 +251,12 @@ describe('siren explain', () => {
     expect(await h.run(['explain', 'conversion', '29']), h.err()).toBe(0);
     expect(h.paths()).toEqual(['GET /notes/chain', 'GET /registries/currencies', 'GET /programs/5', 'GET /notes', 'GET /apps/requests', 'GET /apps']);
     expect(h.out()).not.toContain('sent no app');
-    expect(h.out()).toContain('ec16a240  acme-crm · Post-conversion action · needs attention · about conversion 29');
+    // Review round 3, C3-n11: the feature by its key in the app, beside its ref.
+    expect(h.out()).toContain('ec16a240  acme-crm · tell-the-crm (app:1) · Post-conversion action · needs attention · about conversion 29');
     const json = signedIn(replies());
     expect(await json.run(['explain', 'conversion', '29', '--json']), json.err()).toBe(0);
     expect(JSON.parse(json.out()).requests).toEqual([
-      { id: 'apr_ec16a240198d5bc956c9a55c01103dd4', app: 'acme-crm', feature: 'app:1', kind: 'postConversionAction', status: 'needs_attention', about: { type: 'conversion', id: '29' } },
+      { id: 'apr_ec16a240198d5bc956c9a55c01103dd4', app: 'acme-crm', appName: 'Acme CRM', feature: 'app:1', featureKey: 'tell-the-crm', kind: 'postConversionAction', status: 'needs_attention', state: 'needs attention', about: { type: 'conversion', id: '29' }, saleId: null, programId: null },
     ]);
   });
 
