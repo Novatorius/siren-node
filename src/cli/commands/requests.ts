@@ -299,11 +299,12 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     if (out.rich) run.print('');
     // A terminal shows the newest TERMINAL_ROWS. Piped and --json, the list is whole.
     const listed = out.rich ? newestFirst.slice(0, TERMINAL_ROWS) : newestFirst;
-    // Review round 6, C6-2: the list's lastError says an open request's latest try failed. An ask may have reached
-    // its app on an earlier send, so its sends are read before the row says "send failed" rather than "waiting".
+    // Review round 6, C6-2, and round 7: an open request's word comes from its sends, which only the request read
+    // whole lists. An ask Siren sent reads "waiting" only once a send reached the app, so its sends are read. A tell
+    // whose latest try failed is read too, so it says "send failed" in the list, the view and explain alike.
     await Promise.all(
       listed
-        .filter((row) => row.mode !== 'tell' && sendFailed(row))
+        .filter(needsSends)
         .slice(0, TERMINAL_ROWS)
         .map(async (row) => {
           const reach = sendReach((await siren.apps.requests.retrieve(row.id).catch(() => undefined))?.attempts);
@@ -418,9 +419,11 @@ export function awardSale(subject: { type: string; id: string | number } | null 
  * What a request's sends came to, from the `attempts` Siren lists on one
  * request, newest first (review round 6, C6-2). `delivered` once any send
  * reached the app, `failed` when no send did and at least one try failed,
- * and `untried` before any try ended. `error` is the newest try's error,
- * and `nextTryAt` when Siren tries the newest failed send again. Undefined
- * when Siren gave no list, as an older Siren does.
+ * and `untried` before any try ended. `error` is the newest failed try's
+ * error, and only while no later send reached the app, so a send the app
+ * took after it clears it (review round 7, C7-1). `nextTryAt` is when Siren
+ * tries the newest failed send again. Undefined when Siren gave no list, as
+ * an older Siren does.
  */
 export interface SendReach {
   reach: 'delivered' | 'failed' | 'untried';
@@ -430,13 +433,52 @@ export interface SendReach {
 
 export function sendReach(attempts: unknown): SendReach | undefined {
   if (!Array.isArray(attempts)) return undefined;
-  const tries = attempts.filter((one): one is Record<string, unknown> => typeof one === 'object' && one !== null);
   const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null);
+  // Newest first by send number, as Siren lists them, whatever order they came in.
+  const tries = attempts
+    .filter((one): one is Record<string, unknown> => typeof one === 'object' && one !== null)
+    .map((one, at) => ({ one, at, send: typeof one.send === 'number' ? one.send : Number.NaN }))
+    .sort((a, b) => (Number.isNaN(a.send) || Number.isNaN(b.send) ? a.at - b.at : b.send - a.send))
+    .map(({ one }) => one);
+  const reached = (one: Record<string, unknown>) => one.status === 'delivered' || text(one.deliveredAt) !== null;
   const failed = tries.filter((one) => one.status === 'failed');
-  const delivered = tries.some((one) => one.status === 'delivered' || text(one.deliveredAt) !== null);
-  const error = failed.map((one) => text(one.error)).find((one) => one !== null) ?? null;
+  const delivered = tries.some(reached);
+  // Review round 7, C7-1: a failed try's error says why the app lacks the request only until a later send reaches it.
+  const newestReached = tries.findIndex(reached);
+  const current = newestReached === -1 ? tries : tries.slice(0, newestReached);
+  const error = current.filter((one) => one.status === 'failed').map((one) => text(one.error)).find((one) => one !== null) ?? null;
   const reach = delivered ? 'delivered' : failed.length > 0 ? 'failed' : 'untried';
   return { reach, error, nextTryAt: reach === 'failed' ? text(failed[0]?.nextTryAt) : null };
+}
+
+/**
+ * Why a request is in its state now, in Siren's words, or null when its
+ * state needs no reason (review round 7, C7-1). A request that needs a
+ * person reads Siren's own reason, `lastError`, which Siren writes when it
+ * gives the request to a person: the app was off, its feature archived, no
+ * answer came, or its last send failed. A request whose sends failed reads
+ * the newest failed try's error, which a later send that reached the app
+ * clears, and Siren's `lastError` when its sends weren't read. Any other
+ * state gives no reason, so an old send's error never reads as the reason
+ * now.
+ */
+export function stateReason(row: Pick<AppRequestRecord, 'status' | 'lastError'>, reach?: SendReach): string | null {
+  const note = typeof row.lastError === 'string' && row.lastError !== '' ? row.lastError : null;
+  if (row.status === 'needs_attention') return note;
+  if (sendFailed(row, reach)) return reach?.error ?? note;
+  return null;
+}
+
+/**
+ * Whether a listed request's word depends on sends the list doesn't hold:
+ * an open ask Siren sent, which may be queued, delivered or failed, and an
+ * open tell whose latest try failed. Siren clears `lastError` when a send
+ * reaches the app, so a tell without one is still sending.
+ */
+export function needsSends(row: Pick<AppRequestRecord, 'status' | 'mode' | 'sendCount' | 'lastError'>): boolean {
+  if (row.status !== 'pending' && row.status !== 'sent') return false;
+  if (row.mode === 'tell') return sendFailed(row);
+  return row.sendCount > 0 || sendFailed(row);
 }
 
 /**
@@ -571,8 +613,8 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   const reach = sendReach(request.attempts);
   const failed = sendFailed(request, reach);
   const [mark, word, paint] = stateOf(out, request, reach);
-  const error = reach?.error ?? request.lastError;
-  const state = (request.status === 'needs_attention' || failed) && error ? `${word}: ${clean(error)}` : word;
+  const reason = stateReason(request, reach);
+  const state = reason === null ? word : `${word}: ${clean(reason)}`;
   const who =
     request.answeredByUser !== null && request.answeredByUser !== undefined
       ? clean(request.answeredByUser.email)
@@ -627,7 +669,9 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
         send.httpStatusCode === null ? '–' : String(send.httpStatusCode),
         clean(send.responseBody || send.errorMessage || ''),
       ]);
-      for (const line of out.table(['#', 'STATUS', 'HTTP', 'THE APP SAID'], table, width)) run.print(line);
+      // Review round 7, C7-n3: a failed try holds Siren's own error, such as a host that didn't resolve, which the app
+      // never said, so the column says what came back without naming who said it. HTTP shows when the app answered.
+      for (const line of out.table(['#', 'STATUS', 'HTTP', 'RESULT'], table, width)) run.print(line);
     }
   }
 
@@ -711,7 +755,8 @@ export async function appsAnswer(input: CommandInput): Promise<number> {
   try {
     receipt = await run.siren().apps.requests.answer(id, answer as AppAnswer);
   } catch (error) {
-    throw answerRefusal(run, error, id);
+    const tell = appErrorCode(error) === AppErrorCode.AnswerInvalid && (await run.siren().apps.requests.retrieve(id).catch(() => undefined))?.mode === 'tell';
+    throw answerRefusal(run, error, id, tell);
   }
   const out = styleFor(io, 'stdout', values);
   const short = (await idLabelFor(run, id, start))(id);
@@ -741,7 +786,8 @@ export async function appsResend(input: CommandInput): Promise<number> {
   const out = styleFor(input.io, 'stdout', input.values);
   const short = (await idLabelFor(run, id, start))(id);
   run.report(out, {
-    headline: `Sent ${out.bold(short)} again`,
+    // Review round 7, C7-n2: a request Siren never sent before is sent now, not again.
+    headline: `Sent ${out.bold(short)}${row.sendCount > 1 ? ' again' : ''}`,
     rows: [
       // Review round 6 fix walk: the new send is queued, and Siren keeps the last try's error until it ends, so the
       // state reads as the new send stands, never "send failed" from the try before.
@@ -940,7 +986,7 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<string>([...Object.values(AppEr
  * one a newer Siren sends, prints Siren's message and the code, and exits 1
  * like any other refusal. Anything else passes as it is.
  */
-function answerRefusal(run: ReturnType<typeof contextOf>, error: unknown, id: string): unknown {
+function answerRefusal(run: ReturnType<typeof contextOf>, error: unknown, id: string, tell = false): unknown {
   if (!(error instanceof SirenError) || error.statusCode === undefined) return error;
   const code = appErrorCode(error);
   if (code === AppErrorCode.NotNeedingAttention) {
@@ -955,6 +1001,11 @@ function answerRefusal(run: ReturnType<typeof contextOf>, error: unknown, id: st
   };
   if (code !== undefined && settled[code] !== undefined) {
     return new CliRefusal(settled[code]!, { why: '', fix: run.command(`apps requests ${id}`), fixWords: 'to see where it stands' });
+  }
+  // Review round 7, C7-n4: Siren answers 422 app_answer_invalid to a tell, as to an answer it can't read, and a tell takes
+  // no answer at all, so nothing can be fixed and run again.
+  if (code === AppErrorCode.AnswerInvalid && tell) {
+    return new CliRefusal('This request only told the app something, so it takes no answer.', { why: '', fix: run.command(`apps requests ${id}`), fixWords: 'to see where it stands' });
   }
   if (code !== undefined && !KNOWN_CODES.has(code)) {
     return new CliRefusal('Siren refused the answer.', { why: `${clean(error.message)} Siren's code: ${code}.`, fix: run.command(`apps requests ${id}`), fixWords: 'to see where it stands' });

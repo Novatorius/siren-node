@@ -2,7 +2,7 @@ import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SirenError } from '../../errors';
 import { APP_FILE_NAME } from '../app-file';
-import { contextOf, jwtClaim, notSignedIn, planRefusal, tokenFrom, tokenRefusal } from '../context';
+import { contextOf, jwtClaim, notSignedIn, planRefusal, tokenCheckRefusal, tokenFrom } from '../context';
 import type { CommandContext, CommandInput } from '../context';
 import type { CliIo } from '../io';
 import { findOrg, orgList } from '../org';
@@ -382,7 +382,7 @@ async function whoamiToken(run: CommandContext, token: string, json: boolean): P
   try {
     about = await run.auth.personalToken(token);
   } catch (error) {
-    throw tokenRefusal(error, run.command('login')) ?? error;
+    throw tokenCheckRefusal(error, run.command('login')) ?? error;
   }
   const expires = about.expiresAt === null ? null : about.expiresAt.slice(0, 10);
   if (json) {
