@@ -764,9 +764,15 @@ async function readOrNothing(http: Http, path: string, query?: Record<string, st
  * which it does for a purged program (review round 10, C10-2), or undefined
  * when the read fails any other way.
  */
+/**
+ * Every field `GET /programs/{id}` answers by default, and `programGroupId`, which it names only when asked. A program
+ * in a group may not be the one that pays its sale, so its standing is read as unknown (PR 1188, bc8adf3bd3).
+ */
+const PROGRAM_FIELDS = 'id,name,description,status,incentiveType,incentiveTypeArgs,incentiveResolverType,units,createdDate,modifiedDate,programGroupId';
+
 async function readProgram(http: Http, id: string): Promise<unknown> {
   try {
-    return await parseJsonBody(await http.request({ method: 'GET', path: `/programs/${id}`, retriable: true }));
+    return await parseJsonBody(await http.request({ method: 'GET', path: `/programs/${id}`, query: { fields: PROGRAM_FIELDS }, retriable: true }));
   } catch (error) {
     return error instanceof NotFoundError ? null : undefined;
   }

@@ -450,7 +450,7 @@ describe("the request state matrix: explain's rule line for an answered reward",
     expect(NEXT_CELLS.map((one) => one.next)).toEqual(Object.keys(NEXT_REFUSALS));
     expect(GUARD_CELLS.map((one) => one.name)).toEqual(Object.keys(GUARD_REFUSALS));
     expect(GROUP_CELLS.map((one) => one.next)).toEqual(Object.keys(GROUP_REFUSALS));
-    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length).toBe(106);
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1).toBe(107);
   });
 
   for (const rule of RULE_CASES) {
@@ -734,6 +734,18 @@ describe("the request state matrix: a group's fallback that is off, named in Sir
       expect(said).toBe(GROUP_REFUSALS[cell.next]);
     });
   }
+});
+
+describe("the request state matrix: a grouped program's own ask, which no view guesses for", () => {
+  // The views read no refusal, so for program 48 in program group 3, in the trash, they name no restore of it.
+  const grouped = { ...state('held while its program is in the trash'), program: { ...DELETED, programGroupId: 3 } } as StateCase;
+  it('the view and explain name no restore of program 48', async () => {
+    const view = await run(grouped, ['apps', 'requests', ID]);
+    const explain = await run(grouped, ['explain', 'sale', '7658']);
+    expect(view.split('\n').find((line) => line.startsWith('  State'))).toBe('  State     needs attention: The app was turned off while Siren waited on this. Turn it on, then send this again.');
+    expect(explain.split('\n')[2]).toBe("  CLI review r6 decides this sale's reward, but it is off. Siren holds its request for you, so it hasn't asked it. The sale's wait is paused while it's off.");
+    expect(`${view}${explain}`).not.toMatch(/[Rr]estore|in the trash/);
+  });
 });
 
 const WAITING_ROWS = [
