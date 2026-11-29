@@ -74,6 +74,9 @@ const flat = (text: string) => text.replace(/\n {2,}/g, ' ');
  */
 const TURN_ON = 'Turn program 77 on in the dashboard.';
 const RESTORE = 'Restore program 77 in the dashboard and turn it on, since a restored program comes back off.';
+/** The same steps as the strand guard's lines print them, one to a line under the request's sentence (review round 12). */
+const GUARD_TURN_ON = `  ${TURN_ON}`;
+const GUARD_RESTORE = `  ${RESTORE}`;
 
 /** A strand guard refusal as PR 1188's 76a3212fa0 sends it. */
 function waiting(message: string, reason: string, requests: Array<{ id: string; mode: string; feature: string; saleId: number | null }>, code = 'app_requests_waiting', more: Record<string, unknown> = {}) {
@@ -122,7 +125,7 @@ describe('review round 12, R12-2: an ask on an off or trashed program gets its s
     h.write('siren.app.json', NO_PAYS);
     expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
     expect(h.err()).toContain(
-      `Ask 15872cf0 about sale 7794 waits on program 77, which is off, so Siren takes no answer for it yet. Turn the program on, then answer it:\n  ${TURN_ON}\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\nOr close it, which can't be undone and sets the sale aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`,
+      `Ask 15872cf0 about sale 7794 waits on program 77, which is off, so Siren takes no answer for it yet. Turn the program on, then answer it:\n${GUARD_TURN_ON}\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\nOr close it, which can't be undone and sets the sale aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`,
     );
   });
 
@@ -132,7 +135,8 @@ describe('review round 12, R12-2: an ask on an off or trashed program gets its s
     expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
     const err = h.err();
     expect(err).toContain('waits on program 77, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it:');
-    expect(err.indexOf(RESTORE)).toBeLessThan(err.indexOf('siren apps close 15872cf0'));
+    expect(err).toContain(`${GUARD_RESTORE}\n  siren apps answer 15872cf0`);
+    expect(err.indexOf(GUARD_RESTORE)).toBeLessThan(err.indexOf('siren apps close 15872cf0'));
   });
 
   it('a sent ask on an off program: the turn-on, then Siren waits for the app, with no answer offered', async () => {
