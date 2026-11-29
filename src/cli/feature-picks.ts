@@ -293,14 +293,15 @@ export interface Step {
 
 /**
  * The steps that bring a trashed program back so its held ask can be
- * answered (review round 10, C10-2). Siren restores a program as
- * `inactive`, and an answer to an inactive program's ask pays nothing, so
- * the steps turn it on too. feat/apps has no record commands, so the
- * dashboard does it. pkt/cli-lean, which adds `siren programs`, gives the
- * commands. `command` turns words into a command line with the flags that
- * reach the same Siren.
+ * answered (review round 10, C10-2): a restore with `siren programs bulk
+ * restore`, then `status=active`, since Siren restores a program as
+ * `inactive` and an answer to an inactive program's ask pays nothing.
+ * `command` turns words into a command line with the flags that reach the
+ * same Siren.
  */
 export function restoreSteps(programId: number, command: (words: string) => string): Step[] {
-  void command;
-  return [{ words: `Restore program ${programId} in the dashboard and turn it on, since a restored program comes back off.` }];
+  return [
+    { command: unbroken(command(`programs bulk restore ${programId} --yes`)), words: `restores program ${programId}.` },
+    { command: unbroken(command(`programs update ${programId} -d status=active`)), words: 'then turns it on, since a restored program comes back off.' },
+  ];
 }

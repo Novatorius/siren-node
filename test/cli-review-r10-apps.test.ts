@@ -120,7 +120,9 @@ describe("review round 10, C10-2: Siren holds a trashed program's ask until a re
     expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT, '--live']), h.err()).toBe(0);
     const all = flat(`${h.out()}${h.err()}`);
     expect(all).toContain('State needs attention: Program 77 is in the trash, so Siren holds this ask and takes no answer for it. Restore the program and turn it on, then answer it.');
-    expect(all).toContain('Restore program 77 in the dashboard and turn it on, since a restored program comes back off.');
+    // pkt/cli-lean has the record commands, so the steps are commands where feat/apps names the dashboard.
+    expect(all).toContain(`siren programs bulk restore 77 --yes${LIVE} restores program 77.`);
+    expect(all).toContain(`siren programs update 77 -d status=active${LIVE} then turns it on, since a restored program comes back off.`);
     expect(all).not.toMatch(/dropping|earns nothing/);
   });
 
@@ -137,7 +139,7 @@ describe("review round 10, C10-2: Siren holds a trashed program's ask until a re
     expect(all).toContain(`1 request for ${KEY} needs you in Acme (uat-org), live`);
     expect(all).not.toContain('Siren drops');
     expect(all).toContain('Program 77 is in the trash, so Siren holds this ask');
-    expect(all).toContain('Restore program 77 in the dashboard and turn it on');
+    expect(all).toContain(`siren programs bulk restore 77 --yes${LIVE} restores program 77.`);
   });
 
   it("apps answer words app_request_program_trashed: the ask stays open, with the restore and the turn-on, and never says deleted", async () => {

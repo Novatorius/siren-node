@@ -52,9 +52,11 @@ describe('review round 9, C9-n5: the delete refusal for a deleted program that s
 
 describe('review round 9, C9-n6: a program delete names the ask Siren drops about its sales', () => {
   const held = { ...r9.held068b2570, id: r9.request2f353273.id, subject: r9.request2f353273.subject, sendCount: 1 };
-  const route = (asks: Array<Record<string, unknown>>) =>
+  // Review round 10, C10-2: from PR 1188's 4ceacdc60d only the purge, the second delete, which Siren answers 204 with
+  // no body, drops the asks, so round 9's words stand for it. The first delete holds them, as the round 10 test pins.
+  const route = (asks: Array<Record<string, unknown>>, purged = true) =>
     live((request, path, query) => {
-      if (request.method === 'DELETE' && path === '/programs/65') return reply(200, r9.program65);
+      if (request.method === 'DELETE' && path === '/programs/65') return purged ? reply(204) : reply(200, r9.program65);
       if (path === '/apps/requests') return reply(200, { requests: asks.filter((ask) => ask.status === query.status) });
       return undefined;
     });
@@ -63,7 +65,7 @@ describe('review round 9, C9-n6: a program delete names the ask Siren drops abou
     const h = route([held]);
     expect(await h.run(['programs', 'delete', '65', '--yes', '--live']), h.err()).toBe(0);
     const all = flat(`${h.out()}${h.err()}`);
-    expect(all).toContain('Deleted program 65 · CLI review r9 f.');
+    expect(all).toContain('program 65 deleted in Acme (uat-org), live.');
     expect(all).toContain('Siren drops its ask 2f353273 about sale 7753 within five minutes, and the sale earns nothing from the app.');
     expect(all).toContain('siren apps requests 2f353273 shows it.');
     expect(all).not.toContain('apps close');
@@ -71,7 +73,7 @@ describe('review round 9, C9-n6: a program delete names the ask Siren drops abou
 
   it("another program's ask, and a delete with none, add nothing", async () => {
     const other = { ...held, subject: { type: 'award', id: '39857:64:t7753' } };
-    const h = route([other]);
+    const h = route([other], false);
     expect(await h.run(['programs', 'delete', '65', '--yes', '--live']), h.err()).toBe(0);
     expect(`${h.out()}${h.err()}`).not.toContain('Siren drops its');
   });
