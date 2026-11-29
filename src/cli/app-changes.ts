@@ -221,7 +221,9 @@ export function appChanges(have: App | undefined, want: DeclareAppParams): AppCh
     }
     const differences = featureDifferences(held, feature);
     if (held.status === 'archived') {
-      lines.push(`brings back the archived feature ${name}${differences.length > 0 ? `, with a new ${differences.join(', ')}` : ''}`);
+      // Siren makes a named archived feature active again every time, and one made in the dashboard becomes the file's.
+      const adopted = madeInDashboard(held) ? ', made in the dashboard, and adopts it' : '';
+      lines.push(`brings back the archived feature ${name}${adopted}${differences.length > 0 ? `, with a new ${differences.join(', ')}` : ''}`);
     } else if (madeInDashboard(held)) {
       // Siren hands the feature to the file once the file names it, so this is a change even when nothing else differs.
       lines.push(`adopts feature ${name}, made in the dashboard${differences.length > 0 ? `, with a new ${differences.join(', ')}` : ''}`);
@@ -232,11 +234,13 @@ export function appChanges(have: App | undefined, want: DeclareAppParams): AppCh
   const kept: string[] = [];
   for (const item of have.features) {
     if (named.has(`${item.kind} ${item.key}`)) continue;
+    // An archived feature the file leaves out stays as it is, so the plan names none.
+    if (item.status === 'archived') continue;
     if (madeInDashboard(item)) {
-      kept.push(`keeps feature ${featureName(item.kind, item.key)}: made in the dashboard. siren apps pull adds it to the file.`);
+      // Apps screen review, round 3, CLI list item 1: Siren keeps it, and says so in the PUT answer's `kept`.
+      kept.push(`keeps feature ${featureName(item.kind, item.key)}, made in the dashboard. siren apps pull adds it to the file.`);
       continue;
     }
-    if (item.status === 'archived') continue;
     dropped.push({ item });
   }
   return { isNew: false, lines, dropped, kept };

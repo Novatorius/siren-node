@@ -78,14 +78,14 @@ describe('Apps screen review, round 2: the plan and the file', () => {
       ],
     } as never);
     expect(changes.dropped.map(({ item }) => item.key)).not.toContain('from-dashboard');
-    expect(changes.kept).toEqual(['keeps feature from-dashboard, Post-conversion action (postConversionAction): made in the dashboard. siren apps pull adds it to the file.']);
+    expect(changes.kept).toEqual(['keeps feature from-dashboard, Post-conversion action (postConversionAction), made in the dashboard. siren apps pull adds it to the file.']);
 
     const h = harness([reply(200, have)], { env: URL_ENV });
     h.signedIn();
     h.write('siren.app.json', file);
     expect(await h.run(['apps', 'diff']), h.err()).toBe(0);
     expect(h.out()).toBe(
-      `${KEY} already matches siren.app.json. Nothing to send.\n  = keeps feature from-dashboard, Post-conversion action (postConversionAction): made in the dashboard. siren apps pull adds it to the file.\n`,
+      `${KEY} already matches siren.app.json. Nothing to send.\n  = keeps feature from-dashboard, Post-conversion action (postConversionAction), made in the dashboard. siren apps pull adds it to the file.\n`,
     );
   });
 
@@ -185,5 +185,104 @@ describe('Apps screen review, round 2: the plan and the file', () => {
     inFile.write('siren.app.json', fileWith({ 'notify-crm': { kind: 'postConversionAction', name: 'Tell the CRM' } }, 'http://acme.example/siren'));
     expect(await inFile.run(['apps', 'apply', '--yes'])).toBe(1);
     expect(inFile.err()).toContain('Fix it in siren.app.json, then run siren apps apply again');
+  });
+
+  it('item 5: a bad value from .env points at its line in .env, and one only in .env.live says apply reads .env', async () => {
+    const bad = harness([]);
+    bad.signedIn();
+    bad.write('.env', '# the app\nSIREN_APP_URL=http://acme.example/siren\n');
+    bad.write('siren.app.json', fileWith({ 'notify-crm': { kind: 'postConversionAction', name: 'Tell the CRM' } }));
+    expect(await bad.run(['apps', 'apply', '--yes'])).toBe(1);
+    expect(bad.err()).toContain('.env:2');
+    expect(bad.err()).not.toMatch(/siren\.app\.json:\d/);
+    expect(bad.printed()).not.toContain('http://acme.example');
+
+    const misplaced = harness([]);
+    misplaced.signedIn();
+    misplaced.write('.env.live', 'SIREN_API_KEY=x\nSIREN_APP_URL=https://acme.example/siren\n');
+    misplaced.write('siren.app.json', fileWith({ 'notify-crm': { kind: 'postConversionAction', name: 'Tell the CRM' } }));
+    expect(await misplaced.run(['apps', 'apply', '--yes'])).toBe(1);
+    expect(misplaced.err().replace(/\s+/g, ' ')).toContain(
+      "SIREN_APP_URL is in .env.live, which holds the key and secret, and apply reads the app file's variables only from your shell and .env. Set SIREN_APP_URL in .env, then run siren apps apply again.",
+    );
+    expect(misplaced.http.requests).toHaveLength(0);
+  });
+});
+
+/*
+ * Apps screen review, round 3 (Source 17028, response "what the CLI must
+ * change"): Siren's PR 1188 keeps a dashboard feature a file leaves out,
+ * adopts one the file names, and brings back every archived feature the file
+ * names. The dashboard prints `apps pull <key> --yes --url-env`, which used
+ * to write one machine's address over the file's ${SIREN_APP_URL}.
+ */
+describe('Apps screen review, round 3: keeps, adopts and the dashboard pull command', () => {
+  const ledger = { kind: 'payoutMethod', name: 'Acme ledger', currencies: ['USD'], answerWindowMinutes: 1 };
+  const fromFile = () => appRecord().features.map((item) => ({ ...item, origin: 'file' }));
+  const dashboard = { ...appRecord().features[0], id: 13, ref: 'app:13', key: 'from-dashboard', name: 'Made by an admin', origin: 'dashboard', uses: 0, openRequests: 0, usedBy: [] };
+
+  it('names no keeps line for an archived dashboard feature, which stays archived', () => {
+    const changes = appChanges(appRecord({ features: [...fromFile(), { ...dashboard, status: 'archived' }] }) as never, {
+      name: 'Acme',
+      description: "Siren's example app.",
+      url: URL_ENV.SIREN_APP_URL,
+      features: [
+        { kind: 'postConversionAction', key: 'notify-crm', name: 'Tell the CRM' },
+        { kind: 'payoutMethod', key: 'acme-ledger', name: 'Acme ledger', currencies: ['USD'], answerWindowMinutes: 1 },
+      ],
+    } as never);
+    expect(changes.kept).toEqual([]);
+    expect(changes.dropped).toEqual([]);
+    expect(changes.lines).toEqual([]);
+  });
+
+  it('brings back every archived feature the file names, and says it adopts one made in the dashboard', async () => {
+    const archived = fromFile().map((item) => (item.key === 'notify-crm' ? { ...item, status: 'archived' } : item));
+    for (const [have, line] of [
+      [appRecord({ features: archived }), '  + brings back the archived feature notify-crm, Post-conversion action (postConversionAction)\n'],
+      [
+        appRecord({ features: archived.map((item) => (item.key === 'notify-crm' ? { ...item, origin: 'dashboard' } : item)) }),
+        '  + brings back the archived feature notify-crm, Post-conversion action (postConversionAction), made in the dashboard, and adopts it\n',
+      ],
+    ] as const) {
+      const h = harness([reply(200, have)], { env: URL_ENV });
+      h.signedIn();
+      h.write('siren.app.json', fileWith({ 'notify-crm': { kind: 'postConversionAction', name: 'Tell the CRM' }, 'acme-ledger': ledger }));
+      expect(await h.run(['apps', 'diff']), h.err()).toBe(3);
+      expect(h.out().replace(/[~+]/g, '+')).toContain(line);
+    }
+  });
+
+  it('runs the pull command the dashboard prints, and keeps the file\'s ${SIREN_APP_URL}', async () => {
+    const have = appRecord({ features: [...fromFile(), dashboard] });
+    const h = harness([reply(200, have), reply(200, have)], { env: URL_ENV });
+    h.signedIn();
+    h.write('siren.app.json', fileWith({ 'notify-crm': { kind: 'postConversionAction', name: 'Tell the CRM' }, 'acme-ledger': ledger }));
+    // The command on the app page, `npx @novatorius/siren@0.5.0 apps pull {key} --yes --url-env`, after its package words.
+    expect(await h.run(['apps', 'pull', KEY, '--yes', '--url-env']), h.err()).toBe(0);
+    const written = JSON.parse(h.file('siren.app.json')) as { apps: Record<string, { url: string; features: Record<string, unknown> }> };
+    expect(written.apps[KEY]!.url).toBe('${SIREN_APP_URL}');
+    expect(Object.keys(written.apps[KEY]!.features)).toContain('from-dashboard');
+    // The pulled file names the dashboard feature, so apply adopts it.
+    expect(await h.run(['apps', 'diff']), h.err()).toBe(3);
+    expect(h.out()).toContain('adopts feature from-dashboard');
+  });
+
+  it('keeps any ${...} url the file holds when pulling without --url-env, and says when the variable no longer fills Siren\'s url', async () => {
+    for (const url of ['${SIREN_APP_URL}', '${SIREN_APP_HOST}/siren']) {
+      const h = harness([reply(200, appRecord())], { env: { SIREN_APP_URL: 'https://acme.example/siren', SIREN_APP_HOST: 'https://acme.example' } });
+      h.signedIn();
+      h.write('siren.app.json', fileWith({ 'notify-crm': { kind: 'postConversionAction', name: 'Tell the CRM' } }, url));
+      expect(await h.run(['apps', 'pull', KEY, '--yes']), h.err()).toBe(0);
+      expect((JSON.parse(h.file('siren.app.json')) as { apps: Record<string, { url: string }> }).apps[KEY]!.url).toBe(url);
+      expect(h.out()).toContain('kept from the file');
+      expect(h.printed()).not.toContain("doesn't fill in the url");
+    }
+    const moved = harness([reply(200, appRecord())], { env: { SIREN_APP_URL: 'https://elsewhere.example/siren' } });
+    moved.signedIn();
+    moved.write('siren.app.json', fileWith({ 'notify-crm': { kind: 'postConversionAction', name: 'Tell the CRM' } }));
+    expect(await moved.run(['apps', 'pull', KEY, '--yes']), moved.err()).toBe(0);
+    expect(moved.printed().replace(/\s+/g, ' ')).toContain("${SIREN_APP_URL} here doesn't fill in the url Siren holds, so siren apps diff shows the address change.");
+    expect(moved.printed()).not.toContain('elsewhere.example');
   });
 });

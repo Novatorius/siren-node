@@ -137,7 +137,10 @@ async function keepEnvFilesOutOfGit(folder: string): Promise<string[]> {
  * description, the url, the key's scopes as Siren stores them, the
  * events, the problem contacts and each active feature with the settings
  * its kind takes. An archived feature is left out, since naming it brings
- * it back. `--url-env` writes `${SIREN_APP_URL}` in place of the url. The
+ * it back. `--url-env` writes `${SIREN_APP_URL}` in place of the url, and
+ * a file it replaces whose url holds a `${...}` placeholder keeps that
+ * placeholder, `--url-env` or not, so the dashboard's pull command never
+ * writes one machine's address into a shared file. The
  * file names the organization for a person in several, so later commands
  * act in the same one. It asks before replacing a file, `--yes` skips the
  * question, and with no terminal and no `--yes` it writes nothing. Like
@@ -154,10 +157,13 @@ export async function appsPull(input: CommandInput): Promise<number> {
   const app = await run.siren().apps.retrieve(key);
   const urlEnv = values['url-env'] === true;
   const org = membershipsOf(session).length > 1 ? (run.orgChoice?.org.orgSlug || String(run.orgChoice?.org.orgId ?? session.orgId)) : undefined;
-  const file = pulledFile(app, org, urlEnv);
+  const before = await readText(path);
+  // Apps screen review, round 3, CLI list item 3: a url the file fills from a variable stays a placeholder.
+  const placeholder = urlPlaceholderIn(before, key);
+  const file = pulledFile(app, org, placeholder ?? (urlEnv ? '${SIREN_APP_URL}' : undefined));
   const json = values.json === true;
 
-  if ((await readText(path)) !== undefined && values.yes !== true) {
+  if (before !== undefined && values.yes !== true) {
     const again = run.command(`apps pull ${key}${input.args[1] === undefined ? '' : ` ${shown}`} --yes`);
     if (!io.interactive || json) {
       throw new CliRefusal(`Nothing written: ${shortPath(io.cwd, path)} is already there.`, { why: 'Pulling replaces it with the app on Siren.', fix: again });
@@ -185,13 +191,18 @@ export async function appsPull(input: CommandInput): Promise<number> {
   const rows: Array<readonly [string, string]> = [
     ...(org === undefined ? [] : [['Org', clean(org)] as const]),
     ['Features', active.length === 0 ? out.dim('none') : clean(active.map((item) => item.key).join(', '))],
-    ...(host === undefined ? [] : [['URL', urlEnv ? 'from SIREN_APP_URL' : `${clean(host)}, written in the file`] as const]),
+    ...(host === undefined
+      ? []
+      : [['URL', placeholder !== undefined ? `${clean(placeholder)}, kept from the file` : urlEnv ? 'from SIREN_APP_URL' : `${clean(host)}, written in the file`] as const]),
     ...(archived.length > 0 ? [['Left out', `${clean(archived.map((item) => item.key).join(', '))}, archived`] as const] : []),
     ...(ignored.length > 0 ? [['Ignored', `${ignored.join(', ')} (added to .gitignore)`] as const] : []),
   ];
+  const filled = host === undefined || placeholder === undefined ? undefined : await filledUrl(placeholder, dirname(path), io.env);
   const tips = [
-    ...(host !== undefined && urlEnv ? ["Set SIREN_APP_URL to the app's url in .env or your shell before you run apply."] : []),
-    ...(host !== undefined && !urlEnv ? [`${unbroken('--url-env')} writes \${SIREN_APP_URL} in place of the url, for a url that differs per machine.`] : []),
+    ...(host !== undefined && placeholder === undefined && urlEnv ? ["Set SIREN_APP_URL to the app's url in .env or your shell before you run apply."] : []),
+    ...(host !== undefined && placeholder === undefined && !urlEnv ? [`${unbroken('--url-env')} writes \${SIREN_APP_URL} in place of the url, for a url that differs per machine.`] : []),
+    // The values never print, since the url may come from the environment.
+    ...(filled !== undefined && filled !== app.url ? [`${clean(placeholder!)} here doesn't fill in the url Siren holds, so ${run.command(input.args[1] === undefined ? 'apps diff' : `apps diff ${shown}`)} shows the address change.`] : []),
   ];
   // Review round 2, C2-12: a pulled file has no key beside it unless this folder already held one.
   const envPath = join(dirname(path), run.envFileName());
@@ -206,8 +217,36 @@ export async function appsPull(input: CommandInput): Promise<number> {
   return 0;
 }
 
-/** The app file for `app` as Siren holds it, in the shape `parseAppFile` reads. */
-function pulledFile(app: App, org: string | undefined, urlEnv: boolean): Record<string, unknown> {
+/**
+ * The url of app `key` in the app file `text` when it holds a `${...}`
+ * placeholder, such as `${SIREN_APP_URL}`, else undefined. Pull writes it
+ * back as it was, so a pulled file never turns a placeholder into the
+ * address one machine filled it with.
+ */
+function urlPlaceholderIn(text: string | undefined, key: string): string | undefined {
+  if (text === undefined) return undefined;
+  try {
+    const url = (JSON.parse(text) as { apps?: Record<string, { url?: unknown }> }).apps?.[key]?.url;
+    return typeof url === 'string' && url.includes('${') ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `url` with each `${NAME}` filled from the shell, else from .env in `folder`, as apply fills it, or undefined when one is unset. */
+async function filledUrl(url: string, folder: string, env: Readonly<Record<string, string | undefined>>): Promise<string | undefined> {
+  const lines = await appVariableLines(folder, '.env');
+  let complete = true;
+  const filled = url.replace(/\$\{([^}]*)\}/g, (_whole, name: string) => {
+    const value = env[name] !== undefined && env[name] !== '' ? env[name] : lines[name]?.value;
+    if (value === undefined || value === '') complete = false;
+    return value ?? '';
+  });
+  return complete ? filled : undefined;
+}
+
+/** The app file for `app` as Siren holds it, in the shape `parseAppFile` reads, with `url` in place of the address when given. */
+function pulledFile(app: App, org: string | undefined, url: string | undefined): Record<string, unknown> {
   const hasAddress = typeof app.url === 'string' && app.url !== '';
   const scopes = app.apiKey === null || app.apiKey === undefined ? [] : storedScopes(app.apiKey.scopes ?? app.scopes ?? []);
   const features: Record<string, Record<string, unknown>> = {};
@@ -218,7 +257,7 @@ function pulledFile(app: App, org: string | undefined, urlEnv: boolean): Record<
   const body: Record<string, unknown> = {
     name: app.name,
     ...(app.description ? { description: app.description } : {}),
-    ...(hasAddress ? { url: urlEnv ? '${SIREN_APP_URL}' : app.url } : {}),
+    ...(hasAddress ? { url: url ?? app.url } : {}),
     ...(scopes.length > 0 ? { scopes } : {}),
     ...(hasAddress && Array.isArray(app.events) && app.events.length > 0 ? { events: [...app.events] } : {}),
     ...(Array.isArray(app.contacts) && app.contacts.length > 0 ? { contacts: [...app.contacts] } : {}),
@@ -281,19 +320,20 @@ async function orgForInit(input: CommandInput): Promise<string | undefined> {
 }
 
 /**
- * The `SIREN_APP_` lines of the `.env` file in `folder`, as `NAME=value`,
- * `export NAME=value`, or with the value in quotes. Every other line is let
- * go. Empty when there is no such file.
+ * The `SIREN_APP_` lines of the env file `name` in `folder`, as
+ * `NAME=value`, `export NAME=value`, or with the value in quotes, each with
+ * its value and the line it is on. The last line wins, as dotenv reads it.
+ * Every other line is let go. Empty when there is no such file.
  */
-async function appVariablesIn(folder: string): Promise<Record<string, string>> {
-  const text = await readText(join(folder, '.env'));
-  const found: Record<string, string> = {};
-  for (const line of (text ?? '').split(/\r?\n/)) {
+async function appVariableLines(folder: string, name: string): Promise<Record<string, { value: string; line: number }>> {
+  const text = await readText(join(folder, name));
+  const found: Record<string, { value: string; line: number }> = {};
+  for (const [index, line] of (text ?? '').split(/\r?\n/).entries()) {
     const match = /^\s*(?:export\s+)?(SIREN_APP_[A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
     if (!match) continue;
     let value = match[2]!;
     if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1);
-    found[match[1]!] = value;
+    found[match[1]!] = { value, line: index + 1 };
   }
   return found;
 }
@@ -485,22 +525,34 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   }
 
   // The shell wins over .env beside the file, as Node's --env-file and dotenv do.
-  const fromFile = await appVariablesIn(dirname(path));
+  // The shell wins over .env beside the file, as Node's --env-file and dotenv do.
+  const folder = dirname(path);
+  const lines = await appVariableLines(folder, '.env');
+  const fromFile = Object.fromEntries(Object.entries(lines).map(([name, { value }]) => [name, value]));
   const shell = (name: string) => io.env[name] !== undefined && io.env[name] !== '';
   const parsed = parseAppFile(text, { ...fromFile, ...Object.fromEntries(Object.entries(io.env).filter(([name]) => shell(name))) });
   if (parsed.file === null) {
+    // Apps screen review, round 2, item 5: a value that came from .env is fixed there, so the problem names .env and its line.
+    const envFile = shortPath(io.cwd, join(folder, '.env'));
     // CLI pass 3, must-fix 3: the problems print under the ✗ headline, each at its place.
     const problems = parsed.problems.map((problem) => {
       // CLI pass 2, finding 11: a message that already starts with its path, or a shorter part of it, names its place once.
       const segments = problem.path.split('.');
       const named = segments.some((_, at) => problem.message.startsWith(segments.slice(0, at + 1).join('.')));
-      return { at: `${shown}:${problem.line}:${problem.column}`, message: `${problem.path === '' || named ? '' : `${problem.path}: `}${problem.message}`, variables: problem.variables };
+      const message = `${problem.path === '' || named ? '' : `${problem.path}: `}${problem.message}`;
+      const vars = problem.variables ?? [];
+      const inEnvFile = vars.length > 0 && vars.every((name) => !shell(name) && lines[name] !== undefined);
+      const at = inEnvFile ? `${envFile}:${lines[vars[0]!]!.line}` : vars.length > 0 && vars.every(shell) ? 'your shell' : `${shown}:${problem.line}:${problem.column}`;
+      return { at, message, variables: problem.variables };
     });
+    // A variable set only in the env file apply writes keys to is one apply never reads for the app file.
+    const keyFiles = await Promise.all(['.env.live', '.env.sandbox'].map(async (name) => ({ name: shortPath(io.cwd, join(folder, name)), held: await appVariableLines(folder, name) })));
+    const misplaced = (variable: string) => keyFiles.find(({ held }) => held[variable] !== undefined)?.name;
     throw new CliRefusal(`${shown} has ${problems.length === 1 ? 'a problem' : `${problems.length} problems`}.`, {
       why: 'The tool checks the file before it sends anything, so nothing was sent.',
       problems,
       // Pass 3 re-check, should-fix 9: a variable that isn't set is fixed in .env, and the file is fine.
-      fixLead: unsetVariables(problems) ?? badVariables(problems, shell) ?? `Fix ${problems.length === 1 ? 'it' : 'them'} in ${shown}, then run`,
+      fixLead: unsetVariables(problems, envFile, misplaced) ?? badVariables(problems, shell, envFile) ?? `Fix ${problems.length === 1 ? 'it' : 'them'} in ${shown}, then run`,
       fix: run.command(mode === 'apply' ? 'apps apply' : 'apps diff'),
       fixWords: 'again',
     });
@@ -877,12 +929,24 @@ export async function appsList(input: CommandInput): Promise<number> {
  * undefined: no file, one the tool can't read, or several apps. The file
  * is checked properly by apply, so this only reads the key.
  */
-/** "Set NAME in .env, then run" when every problem is a variable that isn't set, else undefined. */
-function unsetVariables(problems: ReadonlyArray<{ message: string }>): string | undefined {
+/**
+ * "Set NAME in .env, then run" when every problem is a variable that isn't
+ * set, naming the .env beside the app file, else undefined. A variable that
+ * sits only in .env.live or .env.sandbox, the files apply writes the key to,
+ * is named there, since apply reads the app file's variables from the shell
+ * and .env alone (Apps screen review, round 2, item 5).
+ */
+function unsetVariables(problems: ReadonlyArray<{ message: string }>, envFile = '.env', misplaced: (name: string) => string | undefined = () => undefined): string | undefined {
   const names = problems.map((problem) => /needs the environment variable (SIREN_APP_[A-Z0-9_]+), which is not set/.exec(problem.message)?.[1]);
   if (names.some((name) => name === undefined)) return undefined;
   const unique = [...new Set(names as string[])];
-  return `Set ${unique.length === 1 ? unique[0] : `${unique.slice(0, -1).join(', ')} and ${unique.at(-1)}`} in .env, then run`;
+  const listed = (list: string[]) => (list.length === 1 ? list[0]! : `${list.slice(0, -1).join(', ')} and ${list.at(-1)!}`);
+  const elsewhere = unique.map((name) => ({ name, file: misplaced(name) })).filter((entry): entry is { name: string; file: string } => entry.file !== undefined);
+  if (elsewhere.length > 0) {
+    const where = [...new Set(elsewhere.map(({ file }) => file))];
+    return `${listed(elsewhere.map(({ name }) => name))} ${elsewhere.length === 1 ? 'is' : 'are'} in ${listed(where)}, which holds the key and secret, and apply reads the app file's variables only from your shell and ${envFile}. Set ${listed(unique)} in ${envFile}, then run`;
+  }
+  return `Set ${listed(unique)} in ${envFile}, then run`;
 }
 
 /**
@@ -891,13 +955,13 @@ function unsetVariables(problems: ReadonlyArray<{ message: string }>): string | 
  * or the .env file beside the app file (Apps screen review, round 2, item 5).
  * Undefined when any problem sits in the file itself.
  */
-function badVariables(problems: ReadonlyArray<{ variables?: string[] }>, shell: (name: string) => boolean): string | undefined {
+function badVariables(problems: ReadonlyArray<{ variables?: string[] }>, shell: (name: string) => boolean, envFile = '.env'): string | undefined {
   if (problems.some((problem) => problem.variables === undefined || problem.variables.length === 0)) return undefined;
   const names = [...new Set(problems.flatMap((problem) => problem.variables!))];
   const listed = (list: string[]) => (list.length === 1 ? list[0]! : `${list.slice(0, -1).join(', ')} and ${list.at(-1)!}`);
   const inShell = names.filter(shell);
   const inFile = names.filter((name) => !shell(name));
-  const places = [...(inFile.length > 0 ? [`${listed(inFile)} in .env`] : []), ...(inShell.length > 0 ? [`${listed(inShell)} in your shell`] : [])];
+  const places = [...(inFile.length > 0 ? [`${listed(inFile)} in ${envFile}`] : []), ...(inShell.length > 0 ? [`${listed(inShell)} in your shell`] : [])];
   return `Fix ${places.join(' and ')}, then run`;
 }
 
