@@ -269,6 +269,7 @@ export function askStanding(program: { status?: unknown; incentiveType?: unknown
 /** What becomes of one ask whose program no longer pays through its app, or undefined for one that still does. */
 export function askStandingWords(programId: number, standing: AskStanding | undefined): string | undefined {
   if (standing === 'moved') return `Program ${programId} pays another way now, so Siren drops this ask, and its sale earns nothing from the app.`;
-  if (standing === 'deleted') return `Program ${programId} is deleted, so its sale earns nothing from the app, whatever the answer.`;
+  // Siren's fix on PR 1188 (aefb664406) drops a deleted program's open ask too, within five minutes, and refuses its answer.
+  if (standing === 'deleted') return `Program ${programId} is deleted, so Siren drops this ask, and its sale earns nothing from the app.`;
   return undefined;
 }

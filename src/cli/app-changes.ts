@@ -405,7 +405,7 @@ function droppingWords(dropping: AskSplit['dropping']): string[] {
   if (gone.length > 0) {
     const n = count(gone);
     const one = gone.length === 1;
-    words.push(`${programsNamed(gone.map((g) => g.program))} ${one ? 'is' : 'are'} deleted, so ${n === 1 ? `the sale ${one ? 'its' : 'their'} open ask is about earns` : `the ${n} sales ${one ? 'its' : 'their'} open asks are about earn`} nothing from the app, whatever the answer.`);
+    words.push(`${programsNamed(gone.map((g) => g.program))} ${one ? 'is' : 'are'} deleted, so Siren drops ${one ? 'its' : 'their'} ${n === 1 ? 'open ask' : `${n} open asks`}, and ${n === 1 ? 'that sale earns' : 'those sales earn'} nothing from the app.`);
   }
   return words;
 }

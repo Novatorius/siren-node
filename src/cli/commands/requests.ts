@@ -321,7 +321,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     const listed = out.rich ? newestFirst.slice(0, TERMINAL_ROWS) : newestFirst;
     standings = await askStandingsOf(run, listed.slice(0, TERMINAL_ROWS));
     // Review round 9, C9-1: an ask Siren drops needs no one, so the attention count leaves it out and says so.
-    const dropping = attention ? listed.filter((row) => standings.get(row.id)?.standing === 'moved').length : 0;
+    const dropping = attention ? listed.filter((row) => ['moved', 'deleted'].includes(standings.get(row.id)?.standing ?? '')).length : 0;
     const needing = rows.length - dropping;
     const counted = (n: number) => `${n} ${n === 1 ? 'request' : 'requests'}${appKey === undefined ? '' : ` for ${appKey}`}`;
     if (!attention) run.aside(out, `${out.bold(counted(rows.length))} in ${org}`);
@@ -358,8 +358,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     // Review round 9, C9-1 and C9-2: an ask whose program no longer pays through the app earns nothing, so no resend is offered.
     const newestStanding = ((standing) => (standing === 'pays' ? undefined : standing))(standings.get(rows.at(-1)!.id)?.standing);
     const offered = attention && newestStanding === undefined;
-    if (attention && newestStanding === 'deleted') run.aside(out, out.next(`${out.command(unbroken(run.command(`apps close ${newest} --yes`)))} closes it.`));
-    else if (offered && newestApp?.status === 'active' && archived !== undefined) {
+    if (offered && newestApp?.status === 'active' && archived !== undefined) {
       run.aside(out, out.next(`${out.command(unbroken(run.command('apps apply')))} brings back ${clean(archived.key)} once ${APP_FILE_NAME} names it again.`));
       run.aside(out, out.next(`Then ${resend}.`));
     } else if (offered && newestApp?.status === 'active') run.aside(out, out.next(`${resend}.`));
@@ -613,8 +612,9 @@ export async function askStandingsOf(run: Pick<CommandContext, 'siren'>, rows: R
  * failed" (review round 6, C6-2).
  */
 function stateOf(out: Style, row: AppRequestRecord, reach?: SendReach, standing?: AskStanding): [string, string, (text: string) => string] {
-  // Review round 9, C9-1: Siren drops an open ask whose program pays another way now within five minutes, so it needs no one.
-  if (standing === 'moved' && STANDING_STATUSES.includes(row.status)) return ['○', 'dropping', (text) => out.amber(text)];
+  // Review round 9, C9-1 and C9-2: Siren drops an open ask whose program pays another way now, or is deleted, within five
+  // minutes, so it needs no one.
+  if ((standing === 'moved' || standing === 'deleted') && STANDING_STATUSES.includes(row.status)) return ['○', 'dropping', (text) => out.amber(text)];
   if (sendFailed(row, reach)) return ['●', 'send failed', (text) => out.red(text)];
   if (row.mode !== 'tell' && (row.status === 'pending' || row.status === 'sent') && (reach?.reach === 'untried' || (reach === undefined && row.status === 'pending' && row.sendCount === 0))) {
     return ['●', 'sending', (text) => out.cyan(text)];
@@ -803,13 +803,9 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   // Review round 5, C5-3: the tip names resend only for a request Siren will send again (AppRequestService::resend
   // on Siren PR 1188), and only while its app and feature are there to take it. Every command sits on its own line.
   // An answered request is being applied, so it prints no tip, as before.
-  if (request.status === 'answered' || !resendable(request) || app === undefined || standing?.standing === 'moved' || (queued && app.status === 'active' && feature?.status !== 'archived')) return 0;
+  if (request.status === 'answered' || !resendable(request) || app === undefined || standing?.standing === 'moved' || standing?.standing === 'deleted' || (queued && app.status === 'active' && feature?.status !== 'archived')) return 0;
   const short = (await idLabelFor(run, id, start))(id);
   run.print('');
-  if (standing?.standing === 'deleted') {
-    run.print(out.next(`${out.command(unbroken(run.command(`apps close ${short} --yes`)))} closes it.`));
-    return 0;
-  }
   // Review round 9, C9-n1: Siren sends nothing while the feature is archived, so it comes back first, then the app goes
   // on if it is off, then the send. An archived feature takes no answer, so none is offered.
   if (feature?.status === 'archived') {
