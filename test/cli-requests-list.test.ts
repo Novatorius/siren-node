@@ -310,7 +310,8 @@ describe('siren apps answer and resend: the success output', () => {
     h.signedIn();
     expect(await h.run(['apps', 'resend', APP_REQUEST_ID]), h.err()).toBe(0);
     // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
-    expect(h.out()).toBe(['Sent b79943ff again', '', '  State   waiting', '  Sends   2', ''].join('\n'));
+    // Review round 6 fix walk: the new send hasn't reached the app yet, so the ask reads "sending", not "waiting".
+    expect(h.out()).toBe(['Sent b79943ff again', '', '  State   sending', '  Sends   2', ''].join('\n'));
     expect(h.err()).toContain('siren apps requests b79943ff shows each send.\n');
   });
 });
