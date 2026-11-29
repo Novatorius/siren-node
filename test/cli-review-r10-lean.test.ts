@@ -44,7 +44,10 @@ describe("review round 10, C10-2: a program delete with a held ask", () => {
     const h = route(reply(200, r10.program77Trashed));
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live']), h.err()).toBe(0);
     const all = flat(`${h.out()}${h.err()}`);
-    expect(all).toContain('Deleted program 77 · CLI review r10 d.');
+    // Review round 13, R13-1: the first delete moves the program to the trash, and the line says so. Its ask waits, so no
+    // second delete is offered.
+    expect(all).toContain("Moved program 77 · CLI review r10 d to the trash. It isn't deleted for good yet.");
+    expect(all).not.toContain('deletes it for good.');
     // Review round 11: the line ends in what Siren's next code names for a held ask, restore_turn_on_answer, so the
     // answer is its last step.
     expect(all).toContain('Program 77 is in the trash, so Siren holds its ask 15872cf0 about sale 7794 and takes no answer for it. Restore the program and turn it on, then answer it.');
