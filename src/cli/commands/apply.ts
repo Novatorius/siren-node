@@ -115,8 +115,9 @@ export async function appsInit(input: CommandInput): Promise<number> {
       next: [{ text: style.command(input.command('apps apply')), aside: 'once SIREN_APP_URL in .env names your https handler' }],
       tips: [
         ...(live ? [] : [`On a sandbox with ${DEV_TOOLS_WORDS.name}, the listen command can forward requests to your machine instead, and apply says whether this one has them.`]),
-        // Review round 5, C5-5 and C5-n14: the file's $schema answers 404 until this version is published, so no editor completes the features yet.
-        `Add features in ${APP_FILE_NAME}.`,
+        // Review round 5, C5-5 and C5-n14: the file's $schema answers 404 until this version is published, so no editor completes
+        // the features yet, and the tip names the command that lists the kinds a feature takes.
+        `Add features in ${APP_FILE_NAME}. ${input.command('apps kinds')} lists the kinds.`,
       ],
     });
   return 0;
