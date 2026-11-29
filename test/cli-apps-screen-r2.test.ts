@@ -51,13 +51,13 @@ describe('Apps screen review, round 1: what Siren refuses, refused before the up
     const parsed = parseAppFile(text, URL_ENV);
     expect(parsed.file).toBeNull();
     expect(parsed.problems.map((problem) => problem.message)).toEqual([
-      `apps.${KEY}.features.notify-crm-2.name: the feature notify-crm is already named "tell the crm". Give this feature a name of its own, so the pickers can tell them apart.`,
+      `apps.${KEY}.features.notify-crm-2.name: the feature notify-crm is already named "Tell the CRM", and Siren compares names without case or surrounding spaces. Give this feature a name of its own, so the pickers can tell them apart.`,
     ]);
     const h = harness([], { env: URL_ENV });
     h.signedIn();
     h.write('siren.app.json', text);
     expect(await h.run(['apps', 'apply', '--yes'])).toBe(1);
-    expect(h.err()).toContain('the feature notify-crm is already named "tell the crm"');
+    expect(h.err()).toContain('the feature notify-crm is already named "Tell the CRM"');
     expect(h.http.requests).toHaveLength(0);
   });
 });
