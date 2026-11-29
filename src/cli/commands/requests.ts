@@ -4,6 +4,7 @@ import { AppErrorCode, BadRequestError, ConflictError, ErrorCode, NotFoundError,
 import type { App, AppAnswer, AppRequestDetail, AppRequestListParams, AppRequestRecord } from '../../record-types';
 import { MAX_APP_ANSWER_BYTES } from '../../resources/apps';
 import { appKeyArgument, appKeyInFolder, orgNamed } from './apply';
+import { APP_FILE_NAME } from '../app-file';
 import { kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
 import { fieldProblems } from '../validation';
@@ -524,8 +525,10 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
       ? clean(JSON.stringify(request.answer))
       : request.mode === 'tell'
         ? 'a tell takes none'
-        : `none yet${request.answerBy ? `, due ${when(request.answerBy, zone, out)}` : ''}`;
-  const appCell = app === undefined ? `gone (app ${request.appId})` : clean(app.key);
+        : // Review round 4, C4-n19: at answerBy Siren sends the ask again, or after its last send gives it to a person.
+          `none yet${request.answerBy && ['pending', 'sent'].includes(request.status) ? `. Siren sends it again if none comes by ${when(request.answerBy, zone, out)}` : ''}`;
+  // Review round 4, C4-n13: the words explain uses for an app that is gone.
+  const appCell = app === undefined ? 'a deleted app' : clean(app.key);
   const featureCell = feature === undefined ? clean(request.feature) : `${clean(feature.key)} (${clean(request.feature)})`;
   const rows: Array<readonly [string, string]> = [
     ['State', out.rich ? paint(`${mark} ${state}`) : state],
@@ -624,7 +627,7 @@ export async function appsAnswer(input: CommandInput): Promise<number> {
   try {
     receipt = await run.siren().apps.requests.answer(id, answer as AppAnswer);
   } catch (error) {
-    throw answerRefusal(run, error);
+    throw answerRefusal(run, error, id);
   }
   const out = styleFor(io, 'stdout', values);
   const short = (await idLabelFor(run, id, start))(id);
@@ -661,6 +664,32 @@ export async function appsResend(input: CommandInput): Promise<number> {
     ],
     tips: [`${out.command(run.command(`apps requests ${short}`))} shows each send.`],
   });
+  return 0;
+}
+
+/**
+ * `siren apps close <id>`: closes an open request by hand, earning nothing
+ * from the app, as the dashboard's Close request does (review round 4,
+ * C4-n6). A request Siren can't close says why, in Siren's words.
+ */
+export async function appsClose(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  const start = requestIdArgument(input.args[0] ?? '');
+  const session = await run.signedIn();
+  const id = await requestIdFor(run, start, clean(session.orgName));
+  let row: AppRequestRecord;
+  try {
+    row = await run.siren().apps.requests.close(id);
+  } catch (error) {
+    if (error instanceof ConflictError && appErrorCode(error) === AppErrorCode.NotClosable) {
+      throw new CliRefusal(`Siren can't close ${shortId(id)}.`, { why: clean(error.message), fix: run.command(`apps requests ${id}`), fixWords: 'to see where it stands' });
+    }
+    throw error;
+  }
+  const out = styleFor(input.io, 'stdout', input.values);
+  const short = (await idLabelFor(run, id, start))(id);
+  const earns = row.mode === 'ask' ? ' Its sale earns nothing from the app.' : '';
+  run.print(out.success(`Closed ${out.bold(short)}.${earns}`));
   return 0;
 }
 
@@ -756,14 +785,27 @@ async function notResendableRefusal(run: ReturnType<typeof contextOf>, id: strin
     });
   }
   const siren = run.siren();
-  const app = await siren.apps.requests
+  const found = await siren.apps.requests
     .retrieve(id)
-    .then(async (request) => (await siren.apps.list()).find((candidate) => candidate.id === request.appId))
+    .then(async (request) => ({ request, app: (await siren.apps.list()).find((candidate) => candidate.id === request.appId) }))
     .catch(() => undefined);
-  const key = app?.key ?? '<app key>';
-  return new CliRefusal(`${app?.key ?? 'Its app'} is off, so Siren sent nothing.`, {
-    why: 'Siren sends nothing to an app that is off.',
-    fixLead: `Run ${run.command(`apps on ${key}`)}, then`,
+  // Review round 4, C4-6: every hint runs as printed, so a request whose app is gone names no app to turn on.
+  if (found !== undefined && found.app === undefined) {
+    return new CliRefusal("Its app was deleted, so this request can't be sent again.", { why: '', fix: run.command(`apps requests ${id}`), fixWords: 'to see what it holds' });
+  }
+  const app = found?.app;
+  const feature = app?.features.find((item) => item.ref === found?.request.feature);
+  if (app !== undefined && app.status === 'active' && feature?.status === 'archived') {
+    return new CliRefusal(`Its feature ${clean(feature.key)} is archived, so Siren sent nothing.`, {
+      why: `Name ${clean(feature.key)} in ${APP_FILE_NAME} again and apply it to bring it back.`,
+      fixLead: `Run ${run.command('apps apply')}, then`,
+      fix: run.command(`apps resend ${id}`),
+    });
+  }
+  if (app === undefined) return new CliRefusal(`Siren sent nothing.`, { why: clean(error.message), fix: run.command(`apps requests ${id}`), fixWords: 'to see where it stands' });
+  return new CliRefusal(`${clean(app.key)} is off, so Siren sent nothing.`, {
+    why: '',
+    fixLead: `Run ${run.command(`apps on ${clean(app.key)}`)}, then`,
     fix: run.command(`apps resend ${id}`),
   });
 }
@@ -778,7 +820,7 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<string>([...Object.values(AppEr
  * one a newer Siren sends, prints Siren's message and the code, and exits 1
  * like any other refusal. Anything else passes as it is.
  */
-function answerRefusal(run: ReturnType<typeof contextOf>, error: unknown): unknown {
+function answerRefusal(run: ReturnType<typeof contextOf>, error: unknown, id: string): unknown {
   if (!(error instanceof SirenError) || error.statusCode === undefined) return error;
   // A validation failure prints one row a field, as every command prints it (run.ts asRefusal).
   if (fieldProblems(error).length > 0) return error;
@@ -786,8 +828,18 @@ function answerRefusal(run: ReturnType<typeof contextOf>, error: unknown): unkno
   if (code === AppErrorCode.NotNeedingAttention) {
     return new CliRefusal("This request doesn't need an answer.", { why: error.message, fix: run.command('apps requests --attention'), fixWords: 'to list the ones that do' });
   }
+  // Review round 4, C4-n7: a request Siren stopped waiting for, or one a person closed, takes no answer, so nothing
+  // can be fixed and run again. The line says so and shows where the request stands.
+  const settled: Partial<Record<string, string>> = {
+    [AppErrorCode.Dropped]: 'Siren stopped waiting for this request, so it takes no answer.',
+    [AppErrorCode.RequestClosed]: 'A person closed this request, so it takes no answer.',
+    [AppErrorCode.FeatureArchived]: "This request's feature is archived, so Siren uses no answer to it.",
+  };
+  if (code !== undefined && settled[code] !== undefined) {
+    return new CliRefusal(settled[code]!, { why: '', fix: run.command(`apps requests ${id}`), fixWords: 'to see where it stands' });
+  }
   if (code !== undefined && !KNOWN_CODES.has(code)) {
-    return new CliRefusal('Siren refused the answer.', { why: `${error.message} Siren's code: ${code}.`, fixText: 'Fix what it names, then answer again.' });
+    return new CliRefusal('Siren refused the answer.', { why: `${clean(error.message)} Siren's code: ${code}.`, fix: run.command(`apps requests ${id}`), fixWords: 'to see where it stands' });
   }
   return error;
 }

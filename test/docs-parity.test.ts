@@ -349,6 +349,7 @@ const NODE_ONLY = [
   'siren.apps.requests.list()',
   'siren.apps.requests.resend()',
   'siren.apps.requests.answer()',
+  'siren.apps.requests.close()',
   'siren.apps.features.create()',
   'siren.apps.features.retrieve()',
   'siren.apps.features.update()',

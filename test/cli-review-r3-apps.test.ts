@@ -74,7 +74,7 @@ describe("review round 3, C3-4: the app commands take siren.app.json's app", () 
     h.signedIn();
     h.write('siren.app.json', appFile());
     expect(await h.run(['apps', 'diff']), h.err()).toBe(0);
-    expect(h.out()).toContain(`made in the dashboard. siren apps pull ${APP_KEY} --yes adds it to the file.`);
+    expect(h.out()).toContain(`from the dashboard. siren apps pull ${APP_KEY} --yes adds it to the file.`);
   });
 });
 
@@ -146,7 +146,7 @@ describe('review round 3, C3-n8: diff --json names the feature each line is abou
     expect(plan.changes.map((change) => change.feature)).toEqual([
       { key: 'notify-crm', kind: 'postConversionAction', ref: 'app:11', origin: null },
     ]);
-    expect(plan.kept).toEqual([{ text: expect.stringContaining('keeps feature from-dashboard'), feature: { key: 'from-dashboard', kind: 'postConversionAction', ref: 'app:13', origin: 'dashboard' } }]);
+    expect(plan.kept).toEqual([{ text: expect.stringContaining('keeps from-dashboard from the dashboard'), feature: { key: 'from-dashboard', kind: 'postConversionAction', ref: 'app:13', origin: 'dashboard' } }]);
   });
 });
 

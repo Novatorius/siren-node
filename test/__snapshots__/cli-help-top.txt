@@ -27,6 +27,7 @@ REQUESTS
   apps requests       List what Siren sent, or show one request
   apps answer         Answer an ask by hand
   apps resend         Send a request again
+  apps close          Close a request without an answer
 
 DEVELOPER TOOLS
   listen              Send the app's requests to this machine

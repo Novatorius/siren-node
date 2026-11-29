@@ -183,6 +183,10 @@ export const AppErrorCode = {
    * began to wait, and Siren then takes no answer to it.
    */
   Dropped: 'app_request_dropped',
+  /** 409 from the answer route: a person closed the request without a reward, so Siren went on without an answer (Siren PR 1188, A4-4). */
+  RequestClosed: 'app_request_closed',
+  /** 409 from the answer route: the request's feature is archived, so Siren holds the request for a person and uses no answer (Siren PR 1188, A4-1). */
+  FeatureArchived: 'app_feature_archived',
   /** 422 from the answer route: not a JSON object, over 16 KB, a tell, or an answer the feature's kind refuses. */
   AnswerInvalid: 'app_answer_invalid',
   /**
@@ -196,6 +200,10 @@ export const AppErrorCode = {
   AnswerForbidden: 'app_answer_forbidden',
   /** 409 from the resend route: the request is applied, or it would be sent and its app is off. */
   NotResendable: 'app_request_not_resendable',
+  /** 409 from the close route: the request is not open, holds the app's answer, or is a kind Siren can't close. */
+  NotClosable: 'app_request_not_closable',
+  /** 409 from the close route: the request's records are busy. Send again. */
+  RequestBusy: 'app_request_busy',
   /** 409 `data.reason` from `DELETE /apps/{key}`: a record still selects one of the app's features, or an ask is open. */
   AppInUse: 'app_in_use',
   /** 403 `data.reason` from declaring or turning on an app: the plan has no room for another active app. */

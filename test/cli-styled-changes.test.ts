@@ -36,12 +36,13 @@ describe('siren apps on and off', () => {
     const h = harness([reply(200, appRecord()), reply(200, appRecord({ status: 'inactive' })), reply(200, appRecord())]);
     h.signedIn();
     expect(await h.run(['apps', 'off', APP_KEY]), h.err()).toBe(0);
-    // Through a pipe the result alone goes to standard output, and what waits on the app and the tip to standard error.
-    expect(h.out()).toBe('acme-payouts is off. Siren sends it nothing.\n');
-    expect(h.err()).toBe('Each call Siren skips waits as Needs attention, to send again once Acme is on.\nsiren apps on acme-payouts turns it back on.\n');
+    // Review round 4, C4-7: through a pipe what waits on the app is part of the answer, on standard output with it,
+    // and the tip goes to standard error.
+    expect(h.out()).toBe('acme-payouts is off. Siren sends it nothing.\nEach call Siren skips waits as Needs attention, to send again once Acme is on.\n');
+    expect(h.err()).toBe('siren apps on acme-payouts turns it back on.\n');
     const before = h.out().length;
     expect(await h.run(['apps', 'on', APP_KEY]), h.err()).toBe(0);
-    expect(h.out().slice(before)).toBe('acme-payouts is on. Siren sends it requests again.\n');
+    expect(h.out().slice(before)).toBe('acme-payouts is on. Siren sends it new requests.\n');
   });
 
   it('in a terminal: a green ✓, the app in bold, and the command in bold', async () => {

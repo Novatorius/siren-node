@@ -80,6 +80,27 @@ export interface PickingRecord {
   id: number | string;
   name?: string;
   status?: string;
+  /**
+   * True for a program that pays through an app's incentive structure and
+   * names no conversion type to pay, so Siren never asks the app (review
+   * round 4, C4-1).
+   */
+  paysNothing?: boolean;
+}
+
+/**
+ * True when `program`, as `GET /programs/{id}` answers it, pays through an
+ * app's incentive structure (`app:{id}`) and its
+ * `incentiveTypeArgs.activeConversionTypes` is empty or unset. Siren's
+ * conversion check then passes no sale, lead or renewal, so it never asks
+ * the app (review round 4, C4-1). Siren's dashboard fills the list when a
+ * program is set up, and `POST /programs` does not.
+ */
+export function paysNoConversionType(program: { incentiveType?: unknown; incentiveTypeArgs?: unknown } | null | undefined): boolean {
+  if (program === null || program === undefined || typeof program.incentiveType !== 'string' || !/^app:\d+$/.test(program.incentiveType)) return false;
+  const args = program.incentiveTypeArgs;
+  const types = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>).activeConversionTypes : undefined;
+  return !Array.isArray(types) || types.length === 0;
 }
 
 /**
@@ -90,7 +111,7 @@ export interface PickingRecord {
  */
 export function pickingWords(use: PickingRecord): string {
   const named = use.name === undefined || use.name === '' ? '' : ` · ${use.name}`;
-  const status = use.status === 'deleted' ? ', deleted' : '';
+  const status = use.status === 'deleted' ? ', deleted' : use.paysNothing === true ? ', pays no conversion type' : '';
   const record = use.record.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`).replace(/_/g, ' ');
   return `${record} ${String(use.id)}${named}${status}`;
 }

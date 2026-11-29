@@ -131,6 +131,7 @@ export const LIVE_WRITES = [
   'apps apply',
   'apps answer',
   'apps resend',
+  'apps close',
   'apps rotate-key',
   'apps rotate-secret',
   'apps add-key',
@@ -368,7 +369,7 @@ export class CliRefusal extends Error {
   readonly parts: RefusalParts;
 
   constructor(headline: string, parts: RefusalParts) {
-    super([headline, parts.why, fixSentence(parts)].join(' '));
+    super([headline, parts.why, fixSentence(parts)].filter((part) => part !== '').join(' '));
     this.name = 'CliRefusal';
     this.headline = headline;
     this.parts = parts;

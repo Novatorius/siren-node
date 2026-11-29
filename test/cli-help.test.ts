@@ -74,7 +74,9 @@ describe('help: siren --help', () => {
   it('is the same text for siren help, and siren apps lists the app commands in the same shape', async () => {
     expect(await helpOf(['help'])).toBe(await helpOf(['--help']));
     const apps = await helpOf(['apps']);
-    expect(sections(apps)).toEqual(['USAGE', 'APPS', 'REQUESTS', 'LEARN MORE']);
+    // Review round 4, C4-n16: one line names siren apps <command> --help, with no LEARN MORE.
+    expect(sections(apps)).toEqual(['USAGE', 'APPS', 'REQUESTS']);
+    expect(apps).toContain("siren apps <command> --help shows a command's flags and examples.");
     expect(apps).not.toContain('  login');
     const recipes = await helpOf(['recipes']);
     expect(sections(recipes)).toEqual(['USAGE', 'RECIPES', 'LEARN MORE']);
