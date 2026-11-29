@@ -234,6 +234,32 @@ describe('sandbox: siren sandbox create', () => {
     expect(answer.notCopied.map((item) => item.what)).toContain('app choice at programs.1.sorter');
   });
 
+  // Review round 5 (Source 17088), C5-1's ruling: an app choice is told by Siren's code or by the app ref the recipe holds at
+  // the problem's path, never by Siren's sentence, so a reworded refusal is still left out, and a field with no app ref is not.
+  it("tells an app choice by the recipe's value at its path, so a reworded refusal is still left out", async () => {
+    const refused = reply(422, {
+      error: {
+        message: 'Recipe validation failed.',
+        context: { type: 'RECIPE_VALIDATION_FAILED', errors: [{ path: 'programs.1.sorter', message: 'Pick this sorter again once the recipe is in.' }] },
+      },
+    });
+    const replies = copyReplies(refused);
+    replies.splice(7, 0, reply(202, { success: true, jobId: 'job1', status: 'queued' }));
+    const h = harness(replies, { edition: sandboxFirst });
+    signedInBoth(h);
+    expect(await h.run(['sandbox', 'create', '--from', 'acme', '--json']), h.err()).toBe(0);
+    const answer = JSON.parse(h.out()) as { notCopied: Array<{ what: string }> };
+    expect(answer.notCopied.map((item) => item.what)).toContain('app choice at programs.1.sorter');
+  });
+
+  it("keeps a refused field that holds no app ref the person's to fix, even when Siren's words name an app's feature", async () => {
+    const preview = recipeRefused([{ ...BAD_SORTER, message: "This sorter is no app's feature, and Siren has no such sorter." }]);
+    const h = harness(copyReplies(undefined, preview), { edition: sandboxFirst });
+    signedInBoth(h);
+    expect(await h.run(['sandbox', 'create', '--from', 'acme'])).toBe(1);
+    expect(h.err()).toContain('programGroups.group_1.sorter');
+  });
+
   it("checks the setup on the sandbox first, and when Siren would refuse a field makes nothing and names the field", async () => {
     const preview = recipeRefused([...APP_CHOICES, BAD_SORTER]);
     const h = harness(copyReplies(undefined, preview), { edition: sandboxFirst });
