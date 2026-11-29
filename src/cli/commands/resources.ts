@@ -1552,7 +1552,7 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
   if (trashed) {
     const asked = one ? `its ask ${short} about sale ${String(sale)}` : `its ${asks.length} asks about its sales`;
     run.aside(style, `Program ${id} is in the trash, so Siren holds ${asked} and takes no answer for ${one ? 'it' : 'them'}. Restore the program and turn it on, then answer.`);
-    for (const step of restoreSteps(Number(id), (words) => run.command(words))) run.aside(style, style.next(step.command === undefined ? step.words : `${style.command(step.command)} ${step.words}`));
+    for (const step of restoreSteps(Number(id), (words) => run.command(words))) run.aside(style, style.next(step.command === undefined ? step.words : `${style.command(unbroken(step.command))} ${step.words}`));
     run.aside(style, shows);
     return;
   }
