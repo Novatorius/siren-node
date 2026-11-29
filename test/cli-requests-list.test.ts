@@ -242,7 +242,7 @@ describe('siren apps requests <id>: one request', () => {
         '  App       acme-payouts · acme-ledger (app:12)',
         '  About     payout 88',
         '  Created   2026-11-17T09:14:03+00:00',
-        '  Answer    none yet, due 2026-11-18T09:14:03+00:00',
+        '  Answer    none yet. Siren sends it again if none comes by 2026-11-18T09:14:03+00:00',
         '',
         'SENDS',
         '#\tSTATUS\tHTTP\tTHE APP SAID',

@@ -83,11 +83,11 @@ describe('siren apps show', () => {
     const h = harness([reply(200, { ...app, features })]);
     h.signedIn();
     expect(await runCli(['apps', 'show', APP_KEY], tty(h)), h.err()).toBe(0);
-    // The kind's code name goes before NAME is cut, and the block above names the code names instead.
+    // The kind's code name goes before NAME is cut. Review round 4, C4-7: no Kinds row names the code names again.
     const text = strip(h.out());
     expect(text).toMatch(/app:11 +notify-crm +Post-conversion action +Tell my service about each/);
     expect(text).not.toContain('(postConversionAction)');
-    expect(text).toContain('  Kinds     postConversionAction, payoutMethod\n');
+    expect(text).not.toContain('Kinds');
     fits(h.out());
   });
 

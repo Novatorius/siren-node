@@ -63,7 +63,8 @@ describe('review round 1, C3: apply names only the features nothing picks', () =
     h.write('siren.app.json', file);
     expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
     const said = flat(h.printed());
-    expect(said).toContain('Nothing picks acme-ledger yet');
+    // Review round 4, C4-7: the line names only features this apply made, so an apply that renames one says nothing.
+    expect(said).not.toContain('Nothing picks acme-ledger yet');
     expect(said).not.toContain('picks notify-crm');
   });
 });

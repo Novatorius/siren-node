@@ -15,7 +15,7 @@ import { recordLink } from '../links';
 import { kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
 import { askOrg, findOrg, membershipsOf, orgList } from '../org';
-import { pickingRecords, pickingWords, recordsPicking, unpickLine, unpickedSummary } from '../feature-picks';
+import { paysNoConversionType, pickingRecords, pickingWords, recordsPicking, unpickLine, unpickedSummary } from '../feature-picks';
 import type { PickingRecord } from '../feature-picks';
 import { clean, printReport, styleFor, unbroken, visibleLength, wrapWords } from '../style';
 import { isoTime, withIsoTimes } from '../times';
@@ -439,7 +439,8 @@ export async function appsApply(input: CommandInput): Promise<number> {
       return 1;
     }
     // Review round 3, C3-n6: apply keeps dashboard features, so the warning names what it does replace.
-    if (!changes.isNew) run.print(out.dim("This replaces any dashboard change to the names and settings of the file's features."));
+    // Review round 4, C4-n3: wrapped, so it fits the terminal.
+    if (!changes.isNew) run.print(out.dim(out.wrap('', "This replaces any dashboard change to the names and settings of the file's features.", '')));
     const typed = (await io.prompt(question)).trim().toLowerCase();
     if (typed !== 'yes' && typed !== 'y') {
       io.stderr(err.rich ? `${err.dim('Nothing sent.')}\n` : 'siren: Nothing was sent.\n');
@@ -473,9 +474,18 @@ export async function appsApply(input: CommandInput): Promise<number> {
     return 0;
   }
   if (saved !== '') rows.push([app.created ? 'Key' : 'Secret', saved]);
-  for (const item of app.features) rows.push([clean(item.key), featureRow(item)]);
-  if (Array.isArray(app.events) && app.events.length > 0) rows.push(['Events', `${clean(app.events.join(', '))}${planMark(app.eventsAccess, ', so Siren does not send them')}`]);
-  for (const name of parsed.filled) rows.push(['URL from', `${name}${shell(name) ? '' : ' in .env'}`]);
+  // Review round 4, C4-7: the plan already named every change, so the answer lists only the features this apply
+  // made, adopted, changed or archived, each with the ref a record picks it by. An unchanged feature stays out.
+  const touched = new Set(plan.lineFeatures.filter((feature): feature is ChangeFeature => feature !== null).map((feature) => `${feature.kind} ${feature.key}`));
+  // A feature whose state Siren changed shows too, and one the plan can't use keeps its row, since that mark is a warning.
+  const held = new Map((plan.current?.features ?? []).map((item) => [item.key, item]));
+  const moved = (item: AppFeature) => held.get(item.key)?.status !== item.status;
+  for (const item of app.features) if (app.created || touched.has(`${item.kind} ${item.key}`) || moved(item) || planMark(item) !== '') rows.push([clean(item.key), featureRow(item)]);
+  const eventsChanged = app.created || plan.lineFeatures.some((feature, at) => feature === null && /\bevents?\b/.test(plan.lines[at] ?? ''));
+  if ((eventsChanged || planMark(app.eventsAccess) !== '') && Array.isArray(app.events) && app.events.length > 0) rows.push(['Events', `${clean(app.events.join(', '))}${planMark(app.eventsAccess, ', so Siren does not send them')}`]);
+  // The address's source matters when the address is new or moved, not on every apply.
+  const addressChanged = app.created || plan.lineFeatures.some((feature, at) => feature === null && /\baddress\b|sends its requests/.test(plan.lines[at] ?? ''));
+  if (addressChanged) for (const name of parsed.filled) rows.push(['URL from', `${name}${shell(name) ? '' : ' in .env'}`]);
   if (app.features.some((item) => item.status === 'archived')) {
     const again = unbroken(run.command(input.args[0] === undefined ? 'apps apply' : `apps apply ${shown}`));
     tips.push(`Siren keeps an archived feature while a record selects it, and never calls it. Name it in ${shown} again and run ${again} to bring it back.`);
@@ -485,8 +495,11 @@ export async function appsApply(input: CommandInput): Promise<number> {
     if (tip !== undefined) tips.push(tip);
   }
   // Review round 1, C3: a feature no record picks never fires, so say which, and how to pick each.
+  // Review round 4, C4-7: only for the features this apply made or adopted, so the line prints once and not on
+  // every apply. apps show still names every unpicked feature.
   const before = new Map((plan.current?.features ?? []).map((item) => [item.key, item]));
-  const unpicked = unpickedSummary(app.features.filter((item) => item.status === 'active' && recordsPicking(before.get(item.key)) === 0));
+  const fresh = (item: AppFeature) => app.created || !before.has(item.key) || (touched.has(`${item.kind} ${item.key}`) && before.get(item.key)?.origin === 'dashboard');
+  const unpicked = unpickedSummary(app.features.filter((item) => item.status === 'active' && fresh(item) && recordsPicking(before.get(item.key)) === 0));
   if (unpicked !== undefined) tips.push(clean(unpicked));
   // Review round 1, C24: name the env file the handler loads, and no server file init never wrote.
   if (app.created) tips.push(`Your handler reads its key and secret from ${envName}. With Node, start it with --env-file=${envName}.`);
@@ -495,6 +508,16 @@ export async function appsApply(input: CommandInput): Promise<number> {
   // Review round 2, C2-17: through a pipe the Next steps and tips go to standard error.
   run.report(out, { headline: `${app.created ? 'Made' : 'Updated'} ${out.bold(key)} in ${clean(session.orgName)}`, rows, next, tips });
   return 0;
+}
+
+/**
+ * The app file as typed after apply or diff, quoted for a shell, or nothing
+ * for the default, so a hint runs on the same file (review round 4, C4-6).
+ */
+function fileWord(input: CommandInput): string {
+  const typed = input.args[0];
+  if (typed === undefined) return '';
+  return ` ${/^[\w@%+=:,./-]+$/.test(typed) ? typed : `'${typed.replace(/'/g, `'\\''`)}'`}`;
 }
 
 /** What apply would do: the file it read, the app it names, and the changes Siren would take. */
@@ -569,7 +592,7 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
       problems,
       // Pass 3 re-check, should-fix 9: a variable that isn't set is fixed in .env, and the file is fine.
       fixLead: unsetVariables(problems, envFile, misplaced) ?? badVariables(problems, shell, envFile) ?? `Fix ${problems.length === 1 ? 'it' : 'them'} in ${shown}, then run`,
-      fix: run.command(mode === 'apply' ? 'apps apply' : 'apps diff'),
+      fix: run.command(`${mode === 'apply' ? 'apps apply' : 'apps diff'}${fileWord(input)}`),
       fixWords: 'again',
     });
   }
@@ -590,7 +613,7 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
       throw new CliRefusal(`The tool can't write the key to ${shortPath(io.cwd, envPath)}.`, {
         why: `${problem.line} Nothing was sent.`,
         fixLead: 'Fix the file, then run',
-        fix: run.command('apps apply'),
+        fix: run.command(`apps apply${fileWord(input)}`),
         fixWords: 'again',
       });
     }
@@ -600,7 +623,7 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
       throw new CliRefusal(`${file} holds a key for another Siren, ${hostName(held)}.`, {
         why: `Writing this app's key there would lose it, so nothing was sent.`,
         fixLead: `Move ${file} aside to keep its key, then run`,
-        fix: run.command('apps apply'),
+        fix: run.command(`apps apply${fileWord(input)}`),
         fixWords: 'again',
       });
     }
@@ -618,7 +641,7 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   if (current !== undefined && (current.apiKey === null || current.apiKey === undefined) && (params.scopes ?? []).length > 0) {
     run.warn(
       `siren: ${shown} names scopes, and ${key} holds no key, so they reach nothing. ` +
-        `Make one with ${run.command(`apps add-key ${key}`)}, then run ${run.command('apps apply')} again to give it these scopes.`,
+        `Make one with ${run.command(`apps add-key ${key}`)}, then run ${run.command(`apps apply${fileWord(input)}`)} again to give it these scopes.`,
     );
   }
   // `GET /apps/{key}` gives each feature its `uses` for a person who may change the app (GetApp.php),
@@ -736,7 +759,7 @@ function refuseKeptNames(run: CommandContext, mode: 'apply' | 'diff', shown: str
     why: 'Two features of one app need different names, so the pickers can tell them apart. Nothing was sent.',
     problems,
     fixLead: `Fix ${problems.length === 1 ? 'it' : 'them'} in ${shown}, then run`,
-    fix: run.command(mode === 'apply' ? 'apps apply' : 'apps diff'),
+    fix: run.command(`${mode === 'apply' ? 'apps apply' : 'apps diff'}${shown === APP_FILE_NAME ? '' : ` ${shown}`}`),
     fixWords: 'again',
   });
 }
@@ -772,7 +795,10 @@ function printPlan(run: CommandContext, out: Style, plan: Plan): void {
  * change, so they print as a note, and through a pipe each is one line.
  */
 function keptLines(run: CommandContext, out: Style, plan: Plan): void {
-  for (const line of plan.changes.kept) {
+  // Several kept features share one line, since each line's hint is the same pull.
+  const keys = plan.changes.keptFeatures.map((feature) => feature.key);
+  const shown = keys.length > 1 ? [`keeps ${listedWords(keys)} from the dashboard. siren apps pull ${plan.key} --yes adds them to the file.`] : plan.changes.kept;
+  for (const line of shown) {
     const [first = '', ...rest] = out.rich ? wrapWords(line, out.width - 4) : [line];
     run.print(`  ${out.dim('=')} ${first}`);
     for (const more of rest) run.print(`    ${more}`);
@@ -1044,7 +1070,9 @@ export async function appKeyFor(run: CommandContext, input: CommandInput, words:
   if (given === undefined) {
     throw new CliUsageError(`Name the app, such as ${commandLine(run.target, `${words} acme-payouts`, false)}. In an app's folder, the app ${APP_FILE_NAME} names is the default.`);
   }
-  return appKeyArgument(given);
+  const key = appKeyArgument(given);
+  run.appKey = key;
+  return key;
 }
 
 export async function appsShow(input: CommandInput): Promise<number> {
@@ -1068,7 +1096,7 @@ export async function appsShow(input: CommandInput): Promise<number> {
     ...(events.length > 0 ? [['Events', `${clean(events.join(', '))}${planMark(app.eventsAccess, ', so Siren does not send them')}`] as const] : []),
   ];
   // Each feature's kind reads "Post-conversion action (postConversionAction)" when the line fits.
-  // When it does not, the code name goes before NAME is cut, and a Kinds row above names the code names.
+  // When it does not, the code name goes before NAME is cut.
   const width = widthOf(input, out);
   // Review round 1, C3: how many records pick each feature, when Siren says, since one no record picks never fires.
   const counted = app.features.some((item) => Array.isArray(item.usedBy) || typeof item.uses === 'number');
@@ -1077,7 +1105,10 @@ export async function appsShow(input: CommandInput): Promise<number> {
   const pickedCell = (item: AppFeature) => {
     const count = recordsPicking(item);
     if (count === 0) return out.rich ? out.dim('none') : 'none';
-    const records = pickingRecords(item).map((use) => names.get(`${use.record} ${String(use.id)}`) ?? use);
+    // Only the incentive structure's pick says the program pays nothing, since that is the feature Siren never asks.
+    const records = pickingRecords(item)
+      .map((use) => names.get(`${use.record} ${String(use.id)}`) ?? use)
+      .map((use) => (item.kind === 'incentiveType' ? use : { ...use, paysNothing: false }));
     if (records.length === 0) return String(count);
     const shown = records.slice(0, 3).map((use) => clean(pickingWords(use)));
     return `${shown.join(', ')}${records.length > 3 ? ` and ${records.length - 3} more` : ''}`;
@@ -1095,8 +1126,8 @@ export async function appsShow(input: CommandInput): Promise<number> {
   const HEADERS = ['ID', 'KEY', 'KIND', ...(counted ? ['PICKED BY'] : []), ...(out.rich ? [] : ['STATE']), 'NAME'];
   const full = featureRows(kindLabel);
   const fitsFull = out.table(HEADERS, full, Number.POSITIVE_INFINITY).every((line) => visibleLength(line) <= width);
+  // Review round 4, C4-7: a narrow terminal gets the short kind names, with no Kinds row that names them again.
   const features = fitsFull ? full : featureRows(kindName);
-  if (!fitsFull) rows.push(['Kinds', clean([...new Set(app.features.map((item) => item.kind))].join(', '))]);
 
   // The demo printed "cli-demo  cli-demo" for an app named after its key, so the name shows only when it differs.
   const named = clean(app.name) === clean(app.key) || clean(app.name) === '' ? '' : `  ${clean(app.name)}`;
@@ -1165,7 +1196,14 @@ async function namedPicks(run: CommandContext, uses: readonly PickingRecord[]): 
       if (at >= NAMED_PICKS || read === undefined || !Number.isInteger(id)) return use;
       try {
         const record = await read(id);
-        return { ...use, ...(typeof record.name === 'string' ? { name: clean(record.name) } : {}), ...(typeof record.status === 'string' ? { status: record.status } : {}) };
+        // Review round 4, C4-1: a program paid by an app that names no conversion type never asks it, so its pick says so.
+        const nothing = use.record === 'program' && paysNoConversionType(record as { incentiveType?: unknown; incentiveTypeArgs?: unknown });
+        return {
+          ...use,
+          ...(typeof record.name === 'string' ? { name: clean(record.name) } : {}),
+          ...(typeof record.status === 'string' ? { status: record.status } : {}),
+          ...(nothing ? { paysNothing: true } : {}),
+        };
       } catch {
         return use;
       }
@@ -1536,7 +1574,8 @@ async function setStatus(input: CommandInput, status: 'active' | 'inactive'): Pr
       if (!io.interactive) {
         throw new CliRefusal('Nothing was turned off.', { why: `Turning off ${key} in ${orgNamed(session)} needs a yes, and there is no terminal to ask in. ${words}`, fix: again });
       }
-      run.print(out.rich ? out.wrap('', words) : words);
+      // Review round 4, C4-n15: the line before the question hangs no indent under an unmarked first line.
+      run.print(out.rich ? out.wrap('', words, '') : words);
       const typed = (await io.prompt(`Turn off ${key} in ${orgNamed(session)}? [y/N] `)).trim().toLowerCase();
       if (typed !== 'y' && typed !== 'yes') {
         const err = styleFor(io, 'stderr', values);
@@ -1548,9 +1587,21 @@ async function setStatus(input: CommandInput, status: 'active' | 'inactive'): Pr
   }
   const app = await run.siren().apps.setStatus(key, status);
   const shown = out.bold(clean(app.key));
-  run.print(out.success(app.status === 'active' ? `${shown} is on. Siren sends it requests again.` : `${shown} is off. Siren sends it nothing.`));
-  if (app.status === 'active') return 0;
-  if (words !== undefined) run.aside(out, out.rich ? out.wrap('  ', words) : words);
+  if (app.status === 'active') {
+    // Review round 4, C4-3: Siren holds the requests it skipped while the app was off for a person, and turning
+    // the app on sends none of them, so the answer says how many wait, from Siren's needsAttention.
+    const held = attentionCount(app);
+    run.print(out.success(`${shown} is on. Siren sends it new requests.`));
+    if (held > 0) {
+      const list = run.command(`apps requests --app ${clean(app.key)} --attention`);
+      const line = `${held === 1 ? '1 request waits' : `${held} requests wait`} for you, and turning it on doesn't send ${held === 1 ? 'it' : 'them'}. ${list} lists ${held === 1 ? 'it' : 'them'}.`;
+      run.print(out.rich ? out.wrap('  ', line) : line);
+    }
+    return 0;
+  }
+  run.print(out.success(`${shown} is off. Siren sends it nothing.`));
+  // Review round 4, C4-7: the waiting line is part of the answer, so through a pipe it goes to standard output with it.
+  if (words !== undefined) run.print(out.rich ? out.wrap('  ', words) : words);
   // Pass 3 re-check, should-fix 12: the command that undoes it goes on a tip, as other commands' do.
   run.aside(out, out.next(`${out.command(run.command(`apps on ${clean(app.key)}`))} turns it back on.`));
   return 0;

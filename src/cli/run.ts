@@ -12,7 +12,7 @@ import { CredentialStore } from './credentials';
 import { firstRun, welcome } from './hook';
 import type { HookCard } from './hook';
 import type { CliIo } from './io';
-import { CliRefusal, CliUsageError, LIVE_BASE_URL, commandLine, hostName, httpDetail, resolveTarget } from './targets';
+import { CliRefusal, CliUsageError, LIVE_BASE_URL, commandLine, fixSentence, hostName, httpDetail, resolveTarget } from './targets';
 import { nearest } from './suggest';
 import { Style, clean, hanging, styleFor, wrapWords } from './style';
 import { ConnectionError, NotFoundError, SirenError } from '../errors';
@@ -47,6 +47,7 @@ export const COMMANDS = [
   'apps requests',
   'apps answer',
   'apps resend',
+  'apps close',
   'apps rotate-key',
   'apps rotate-secret',
   'apps add-key',
@@ -320,13 +321,25 @@ const SPECS: Record<Command, CommandSpec> = {
     short: 'Answer an ask by hand',
     options: { body: { type: 'string' }, file: { type: 'string' } },
     flags: {
-      body: ['--body <json>', 'The answer, as JSON with a text outcome'],
+      // Review round 4, C4-n7: the body an incentive ask takes, in Siren's words (AppIncentiveTypeQuestion).
+      body: ['--body <json>', 'The answer as JSON. An incentive ask takes "outcome" "award" or "none", and with "award" its "units", its "pool" in cents and the "engagementIds" it pays'],
       file: ['--file <path>', 'A file that holds the answer as JSON'],
     },
-    examples: ['siren apps answer apr_0123456789abcdef0123456789abcdef --file answer.json'],
+    examples: [`siren apps answer 182d1e9d --body '{"outcome":"none"}'`, 'siren apps answer 182d1e9d --file answer.json'],
     positionals: [1, 1],
     sessionOnly: true,
     run: requests.appsAnswer,
+  },
+  'apps close': {
+    usage: 'apps close <request id>',
+    summary: 'Close an open request by hand. An ask closed this way earns its sale nothing from the app.',
+    group: 'Requests',
+    short: 'Close a request without an answer',
+    options: {},
+    flags: {},
+    examples: ['siren apps close 96536d22 --live'],
+    positionals: [1, 1],
+    run: requests.appsClose,
   },
   'apps resend': {
     usage: 'apps resend <request id>',
@@ -500,7 +513,9 @@ function appsHelpText(style: Style): string {
     ...section(style, 'Usage', ['  siren apps <command> [flags]']),
     ...section(style, 'Apps', commandRows(style, apps)),
     ...section(style, 'Requests', commandRows(style, requests)),
-    ...section(style, 'Learn more', learnMore(style, true)),
+    // Review round 4, C4-n16: one line, naming the command as it is typed under apps, as command help dropped LEARN MORE.
+    `${style.command('siren apps <command> --help')} shows a command's flags and examples.`,
+    '',
   ].join('\n');
 }
 
@@ -672,7 +687,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     const flags = targetFlags(values);
     const context = spec.offline
       ? null
-      : new CommandContext(io, resolveTarget(flags, io.env, await remembered(io)), spec.readsOnly === true, spec.sessionOnly === true ? name : undefined, [name, ...args].join(' '));
+      : new CommandContext(io, resolveTarget(flags, io.env, await remembered(io)), spec.readsOnly === true, spec.sessionOnly === true ? name : undefined, retryWords(name, args, values, spec, io.interactive));
     if (context !== null) context.orgFlag = typeof values.org === 'string' ? values.org : undefined;
     contextInUse = context;
     targetUrl = context?.target.baseUrl;
@@ -733,7 +748,15 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       return 2;
     }
     const verbose = argv.includes('--verbose') || io.env.SIREN_DEBUG === '1';
-    io.stderr(style.error(tokenRefusal(error, login) ?? asRefusal(error, targetUrl, { name, args: typedArgs, command: hintCommand, org: orgInUse() }), verbose));
+    // Review round 4, C4-n17: with --json, a file's problems print as a JSON error, in the shape record commands
+    // give one, so a script reads one shape whichever command it ran.
+    if (argv.includes('--json') && error instanceof CliRefusal && (error.parts.problems?.length ?? 0) > 0) {
+      const fix = fixSentence(error.parts).replace(/\u00a0/g, ' ');
+      const problems = error.parts.problems!.map((problem) => ({ at: problem.at, message: problem.message }));
+      io.stderr(`${JSON.stringify({ error: { message: error.headline, status: null, code: null, fix, context: { problems } } }, null, 2)}\n`);
+      return 1;
+    }
+    io.stderr(style.error(tokenRefusal(error, login) ?? asRefusal(error, targetUrl, { name, args: typedArgs, command: hintCommand, org: orgInUse(), appKey: contextInUse?.appKey }), verbose));
     return 1;
   } finally {
     await settle();
@@ -745,9 +768,10 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
  * an error from Siren with its message as the headline and its status and
  * code as detail, and anything else by its message.
  */
-function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: Command | undefined; args: readonly string[]; command: (words: string) => string; org?: string }): CliRefusal {
+function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: Command | undefined; args: readonly string[]; command: (words: string) => string; org?: string; appKey?: string }): CliRefusal {
   if (error instanceof CliRefusal) return error;
-  const message = (error instanceof Error ? error.message : String(error)).replace(/^Siren: /, '');
+  // Review round 4, C4-n8: Siren's words reach a terminal without its control characters, as record views print them.
+  const message = clean((error instanceof Error ? error.message : String(error)).replace(/^Siren: /, ''));
   const host = baseUrl === undefined ? 'Siren' : hostName(baseUrl);
   if (error instanceof ConnectionError) {
     // Review round 3, C3-n20: a timeout is no lost connection, and the why is one sentence, ending in a full stop.
@@ -763,20 +787,30 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: C
   }
   const detail = httpDetail(error, baseUrl);
   // Siren's 404s name no key or id, so the tool names the one typed (CLI pass 3, should-fix 10).
-  const [first] = typed.args;
+  // Review round 4, C4-n14: in an app's folder the key came from siren.app.json, so the refusal names that one.
+  const first = typed.args[0] ?? typed.appKey;
   if (error instanceof NotFoundError && first !== undefined && typed.name?.startsWith('apps ') === true) {
     if (/^apr_/.test(first) || error.code === 'app_request_not_found') {
       return new CliRefusal(`This organization has no request ${first}.`, { why: 'Siren found none with that id.', fix: typed.command('apps requests'), fixWords: 'to list the latest', detail });
     }
     // Review round 3, C3-n23: the organization and the host, which show a session used by mistake.
     const where = typed.org === undefined ? 'This organization' : `${typed.org} on ${host}`;
-    return new CliRefusal(`${where} has no app ${first}.`, { why: 'Siren found none with that key.', fix: typed.command('apps list'), fixWords: 'to list the apps', detail });
+    // Review round 4, C4-7: the headline says Siren found none, so the why says where else it may be, not that again.
+    return new CliRefusal(`${where} has no app ${first}.`, { why: 'Its key may be spelled another way, or the app may be in another organization.', fix: typed.command('apps list'), fixWords: 'to list the apps', detail });
   }
   if (error.statusCode !== undefined && error.statusCode >= 500) {
     // Review round 2, C2-28: the why is a whole sentence, and --verbose promises only what it shows, the status and the host.
     // It never shows the body, which may hold what the request sent.
     const why = /[.!?]$/.test(message.trim()) ? message.trim() : `${message.trim()}.`;
     return new CliRefusal(`${host} had a problem answering.`, { why, fixText: 'Try again in a minute. --verbose shows the status Siren answered with.', detail });
+  }
+  // Review round 4, C4-n7: a redirect is the address's fault, and a conflict is Siren's state, which the person can't fix by
+  // running the same command, so neither says to fix what it names.
+  if (error.statusCode !== undefined && error.statusCode >= 300 && error.statusCode < 400) {
+    return new CliRefusal(message, { why: `${host} sent the tool somewhere else, so nothing more was sent.`, fixText: 'Check the address. A Siren answers its routes where they are. --verbose shows the code.', detail });
+  }
+  if (error.statusCode === 409) {
+    return new CliRefusal(message, { why: `${host} refused it, so nothing more was sent.`, fixText: '--verbose shows the code.', detail });
   }
   // Review round 3, C3-n19: an answer that names nothing to fix, such as "Not found.", gets no line that says to fix what it names.
   const names = message.replace(/^siren: /i, '').trim().split(/\s+/).length > 3;
@@ -796,6 +830,36 @@ class CommandUnknown extends CliUsageError {
   ) {
     super(`${group} has no command "${word}".`, guesses);
   }
+}
+
+/** A word as a shell reads it back: bare when it is plain, else in single quotes. */
+function shellWord(word: string): string {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The flags `commandLine` adds itself, and the ones a hint never needs. */
+const NOT_REPEATED = new Set(['sandbox', 'live', 'base-url', 'help', 'quiet', 'verbose']);
+
+/**
+ * The command as the person typed it, for the refusal that a live
+ * organization needs --live: its words, its arguments and every flag they
+ * typed but the ones that choose a Siren, which `commandLine` adds. With no
+ * terminal, a command that asks before it changes anything is refused next
+ * for want of --yes, so the hint carries --yes too and runs as printed on
+ * the first try (review round 4, C4-6).
+ */
+function retryWords(name: string, args: readonly string[], values: Record<string, unknown>, spec: CommandSpec, interactive: boolean): string {
+  const words = [name, ...args.map(shellWord)];
+  for (const [option, value] of Object.entries(values)) {
+    if (NOT_REPEATED.has(option) || (option !== 'org' && spec.options[option] === undefined)) continue;
+    const flag = `--${option}`;
+    for (const one of Array.isArray(value) ? value : [value]) {
+      if (one === true) words.push(flag);
+      else if (typeof one === 'string') words.push(flag, shellWord(one));
+    }
+  }
+  if (!interactive && spec.options.yes !== undefined && values.yes !== true) words.push('--yes');
+  return words.join(' ');
 }
 
 /** The flags that choose a Siren, from a strict read. */

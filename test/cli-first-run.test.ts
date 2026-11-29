@@ -58,7 +58,7 @@ describe('cli pass 1, finding 2: the tool remembers the Siren you signed in to',
     expect(h.out()).toContain(APP_KEY);
 
     expect(await h.run(['apps', 'off', APP_KEY])).toBe(1);
-    expect(h.err()).toContain(`uat.example.com is a live Siren. A change to a live organization needs --live, so none happens by accident. Run siren apps off ${APP_KEY} --live.`);
+    expect(h.err()).toContain(`uat.example.com is a live Siren. A change to a live organization needs --live, so none happens by accident. Run siren apps off ${APP_KEY} --yes --live.`);
   });
 
   it('forgets the remembered Siren when you sign out of it', async () => {

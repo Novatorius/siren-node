@@ -32,8 +32,8 @@ describe('apps-sdk-followups-1: an archived item', () => {
     expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
     const lines = h.out().split('\n');
     expect(lines.some((line) => /^  notify-crm +app:1 · Post-conversion action · archived$/.test(line)), h.out()).toBe(true);
-    // The capture predates the payout kind's new word, so Siren answered the old one.
-    expect(lines.some((line) => /^  acme-ledger +app:2 · fulfillmentMethod$/.test(line)), h.out()).toBe(true);
+    // Review round 4, C4-7: the answer lists only what this apply changed, so the unchanged payout feature stays out.
+    expect(lines.some((line) => /^  acme-ledger /.test(line)), h.out()).toBe(false);
     expect(h.err().replace(/\n  /g, ' ')).toContain(
       'Siren keeps an archived feature while a record selects it, and never calls it. ' +
         'Name it in siren.app.json again and run siren apps apply to bring it back.',
@@ -192,7 +192,7 @@ describe('apps-sdk-followups-1: hints that send a person the right way', () => {
     expect(await h.run(['apps', 'resend', RESEND_ID, '--sandbox'])).toBe(1);
     expect(h.paths()).toEqual([`POST /apps/requests/${RESEND_ID}/resend`, `GET /apps/requests/${RESEND_ID}`, 'GET /apps']);
     expect(h.err()).toBe(
-      `siren: ${APP_KEY} is off, so Siren sent nothing. Siren sends nothing to an app that is off. ` +
+      `siren: ${APP_KEY} is off, so Siren sent nothing. ` +
         `Run siren apps on ${APP_KEY} --sandbox, then siren apps resend ${RESEND_ID} --sandbox.\n`,
     );
   });

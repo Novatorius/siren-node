@@ -265,7 +265,7 @@ export class Style {
     if (!this.rich) {
       return `siren: ${refusal.message}\n${[...problems.map((problem) => `${problem.at}: ${problem.message}`), ...steps.map((step) => step.replace(/\u00a0/g, ' ')), ...extra].map((line) => `${line}\n`).join('')}`;
     }
-    const lines = [this.failure(refusal.headline), this.wrap('  ', parts.why)];
+    const lines = [this.failure(refusal.headline), ...(parts.why === '' ? [] : [this.wrap('  ', parts.why)])];
     for (const problem of problems) lines.push(`  ${this.dim(problem.at)}`, this.wrap('    ', problem.message, '    '));
     // A step's command may be kept whole with unbroken(), and prints with plain spaces, so it pastes as typed.
     for (const step of steps) lines.push(this.wrap('  ', step, '    ').replace(/\u00a0/g, ' '));
@@ -274,7 +274,8 @@ export class Style {
         ? parts.fixText
         : `${parts.fixLead ?? 'Run'} ${this.command(keptWhole(parts.fix, this.width))}${parts.fixWords === undefined ? '' : ` ${parts.fixWords}`}.`;
     lines.push(this.wrap(`${this.green('›')} `, fix));
-    for (const line of extra) lines.push(this.dim(this.wrap('', line)));
+    // Review round 4, C4-n15: a note has no mark, so its next lines hang no indent under it.
+    for (const line of extra) lines.push(this.dim(this.wrap('', line, '')));
     return `${lines.join('\n')}\n`;
   }
 
