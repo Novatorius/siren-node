@@ -111,12 +111,12 @@ export async function appsInit(input: CommandInput): Promise<number> {
       ],
       // Review round 2, C2-2: siren listen runs on no Siren today, so init's Next never names it.
       // Review round 3, C3-12 and C3-n21: the address is said once, in a sentence, and Next holds only commands.
-      next: [{ text: style.command(input.command('apps apply')), aside: 'once SIREN_APP_URL is set' }],
+      // Review round 5, C5-n12: the step says what to set before it, since Next prints above the tips.
+      next: [{ text: style.command(input.command('apps apply')), aside: 'once SIREN_APP_URL in .env names your https handler' }],
       tips: [
-        live
-          ? 'Set SIREN_APP_URL in .env to the https address of your handler.'
-          : `Set SIREN_APP_URL in .env to the https address of your handler. On a sandbox with ${DEV_TOOLS_WORDS.name}, the listen command can forward requests to your machine instead, and apply says whether this one has them.`,
-        `Add features in ${APP_FILE_NAME}. Your editor completes them.`,
+        ...(live ? [] : [`On a sandbox with ${DEV_TOOLS_WORDS.name}, the listen command can forward requests to your machine instead, and apply says whether this one has them.`]),
+        // Review round 5, C5-5 and C5-n14: the file's $schema answers 404 until this version is published, so no editor completes the features yet.
+        `Add features in ${APP_FILE_NAME}.`,
       ],
     });
   return 0;

@@ -144,8 +144,7 @@ describe('review round 3, the small findings on feat/apps', () => {
   it('C3-n21: init says where SIREN_APP_URL goes in a sentence, and Next holds the command', async () => {
     const h = harness([]);
     expect(await h.run(['apps', 'init', '--key', APP_KEY]), h.err()).toBe(0);
-    expect(h.err()).toContain('Next\n  siren apps apply   once SIREN_APP_URL is set\n');
-    expect(h.err()).toContain('Set SIREN_APP_URL in .env to the https address of your handler.');
+    expect(h.err()).toContain(`Next\n  siren apps apply   once SIREN_APP_URL in .env names your https handler\n`);
     expect(h.err().match(/https/g)).toHaveLength(1);
   });
 
