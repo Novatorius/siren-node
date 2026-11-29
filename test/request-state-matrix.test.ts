@@ -5,7 +5,9 @@ import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
 
 /*
- * The request state matrix (review round 7, Source 17098). Every request
+ * The request state matrix (review round 7, Source 17098, and round 8,
+ * Source 17113, which added a hand answer after the program left the app,
+ * an answer Siren refuses then, and the rule line's cells below). Every request
  * state runs through the three views that name it, `siren apps requests`
  * (the list), `siren apps requests <id>` (the request view) and `siren
  * explain sale` (its Apps row), and each cell is the exact line that view
@@ -50,7 +52,13 @@ interface StateCase {
   app?: 'active' | 'inactive' | null;
   /** The feature's status. */
   feature?: 'active' | 'archived';
+  /** Program 48 as Siren answers it, when it pays another way than through the app (review round 8, C8-2). */
+  program?: Record<string, unknown>;
 }
+
+/** Program 48 after it left the app for 10% of each sale, as program 58 did in round 8. */
+const PERCENT = { ...r6.program48, incentiveType: { id: 'saleTransactionPercentage', name: 'Percentage of Transaction' }, incentiveTypeArgs: { activeConversionTypes: '["sale"]', transactionPercent: '10' } };
+const ARCHIVED_NOTE = 'CLI review r6 pays is archived, so Siren stopped asking. Put it back in siren.app.json and run apps apply, then send this again.';
 
 const base = { ...r6.request7658, answer: null, answeredByUser: null, answeredBy: null, answeredAt: null, lastError: null };
 const CASES: StateCase[] = [
@@ -67,8 +75,12 @@ const CASES: StateCase[] = [
   { name: 'answered by hand, with no reward', request: { status: 'applied', sendCount: 1, answer: { outcome: 'none' }, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', attempts: [failedOnce] } },
   { name: 'closed by a person', request: { status: 'dropped', sendCount: 1, lastError: r7.closedNote, attempts: [failedOnce] } },
   { name: 'set aside or timed out', request: { status: 'dropped', sendCount: 2, lastError: "Dropped: the app didn't answer within 24 hours.", attempts: [f2, d1] } },
-  { name: "the app's feature archived", feature: 'archived', request: { status: 'needs_attention', sendCount: 1, lastError: 'CLI review r6 pays is archived, so Siren stopped asking. Put it back in siren.app.json and run apps apply, then send this again.', attempts: [d1] } },
+  { name: "the app's feature archived", feature: 'archived', request: { status: 'needs_attention', sendCount: 1, lastError: ARCHIVED_NOTE, attempts: [d1] } },
   { name: 'the app deleted', app: null, request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'app:31', answeredAt: '2026-11-29T06:54:30+00:00', attempts: [d1] } },
+  // Review round 8, C8-2: ask 0444827d, answered by hand after its program left the app, which Siren applied by the program's rule.
+  { name: 'answered by hand, after the program left the app', program: PERCENT, request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', attempts: [failedOnce] } },
+  // Review round 8, C8-2: the same ask once Siren refuses that answer. A refused answer changes nothing, so the ask stays held.
+  { name: 'an answer refused after the program left the app', feature: 'archived', program: PERCENT, request: { status: 'needs_attention', sendCount: 1, lastError: ARCHIVED_NOTE, attempts: [failedOnce] } },
 ];
 
 /**
@@ -146,6 +158,16 @@ const MATRIX: Record<string, [list: string, view: string, explain: string]> = {
     '  State     applied',
     '  488bcfb6  a deleted app · app:74 · ask · applied · about sale 7658',
   ],
+  'answered by hand, after the program left the app': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tapplied',
+    '  State     applied',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about sale 7658',
+  ],
+  'an answer refused after the program left the app': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tneeds attention',
+    `  State     needs attention: ${ARCHIVED_NOTE}`,
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658',
+  ],
 };
 
 const json = (body: unknown): HttpResponse => reply(200, body);
@@ -180,7 +202,7 @@ function sirenFor(state: StateCase): (request: HttpRequest) => HttpResponse {
     if (path === `/apps/${String(r6.app31.key)}/deliveries`) return json(deliveries);
     if (path === '/notes/chain') return json(r6.chain7658Deciding);
     if (path === '/registries/currencies') return json(REGISTRY);
-    if (path === '/programs/48') return json(r6.program48);
+    if (path === '/programs/48') return json(state.program ?? r6.program48);
     if (path === '/notes') return json({ items: [], total: 0 });
     if (path === '/apps/award-waits') return json({ data: [] });
     return reply(404, { error: { message: `The matrix's Siren has no ${request.method} ${path}.` } });
@@ -213,7 +235,7 @@ const words = ([list, view, explain]: readonly string[]): string[] => [list!.spl
 describe('the request state matrix: every state, in the list, the request view and explain', () => {
   it('has a row for each state, and three cells in each', () => {
     expect(CASES.map((state) => state.name)).toEqual(Object.keys(MATRIX));
-    expect(Object.values(MATRIX).flat()).toHaveLength(42);
+    expect(Object.values(MATRIX).flat()).toHaveLength(48);
   });
 
   for (const state of CASES) {
@@ -222,6 +244,79 @@ describe('the request state matrix: every state, in the list, the request view a
       expect(printed).toEqual(MATRIX[state.name]);
       // The three views name the state in one word, whatever else a view adds.
       expect(new Set(words(printed)).size, words(printed).join(' | ')).toBe(1);
+    });
+  }
+});
+
+/*
+ * Review round 8, C8-2: explain's rule line for a reward an answer named,
+ * one cell for each way the answered amount and the reward can stand. The
+ * sale is 7661 from explain-r6.json, a $5.00 sale whose ask d30112d0 was
+ * answered with a pool of 250. Each cell is the exact line explain prints.
+ */
+interface RuleCase {
+  name: string;
+  /** The reward Siren made, in cents. */
+  reward: number;
+  /** Who answered: the app or admin@siren-uat.local. */
+  by: 'app' | 'hand';
+  program: Record<string, unknown>;
+  /** The answer's pool, or null for an answer that names none. */
+  pool: number | null;
+}
+
+const RULE_CASES: RuleCase[] = [
+  { name: 'answered by the app, applied as answered', reward: 250, by: 'app', program: r6.program48, pool: 250 },
+  { name: 'answered by hand, applied as answered', reward: 250, by: 'hand', program: r6.program48, pool: 250 },
+  { name: 'answered by hand, applied as answered, the program moved on after', reward: 250, by: 'hand', program: PERCENT, pool: 250 },
+  { name: "answered by hand, the program's rate applied", reward: 50, by: 'hand', program: PERCENT, pool: 250 },
+  { name: "answered by the app, the program's rate applied", reward: 50, by: 'app', program: PERCENT, pool: 250 },
+  { name: 'answered by hand, another amount applied, the program still the app', reward: 50, by: 'hand', program: r6.program48, pool: 250 },
+];
+
+const RULES: Record<string, string> = {
+  'answered by the app, applied as answered': 'CLI review r6 decided $2.50 USD for CLI review r6 (program 48) in request d30112d0.',
+  'answered by hand, applied as answered': 'admin@siren-uat.local set $2.50 USD by hand for CLI review r6 (program 48) in request d30112d0.',
+  'answered by hand, applied as answered, the program moved on after': 'admin@siren-uat.local set $2.50 USD by hand for CLI review r6 (program 48) in request d30112d0.',
+  "answered by hand, the program's rate applied":
+    'admin@siren-uat.local answered $2.50 USD by hand in request d30112d0. Siren gave $0.50 USD, since CLI review r6 (program 48) pays 10% of each sale now and no longer pays through the app.',
+  "answered by the app, the program's rate applied": 'CLI review r6 answered $2.50 USD in request d30112d0. Siren gave $0.50 USD, since CLI review r6 (program 48) pays 10% of each sale now and no longer pays through the app.',
+  'answered by hand, another amount applied, the program still the app': "admin@siren-uat.local answered $2.50 USD by hand in request d30112d0. Siren's reward for CLI review r6 (program 48) is $0.50 USD.",
+};
+
+async function ruleLine(rule: RuleCase): Promise<string> {
+  const chain = structuredClone(r6.chain7661);
+  chain.chains[0].paths[0].obligations[0] = { ...chain.chains[0].paths[0].obligations[0], value: rule.reward };
+  const hand = rule.by === 'hand';
+  const detail = { ...r6.request7661, answeredBy: hand ? 'user:1' : 'app:31', answeredByUser: hand ? ADMIN : null, answer: rule.pool === null ? null : { ...r6.request7661.answer, pool: rule.pool } };
+  const h = harness([], { edition: 'production', env: { TZ: 'UTC' } });
+  h.signedIn({ [UAT]: session({ baseUrl: UAT, edition: 'production', orgSlug: 'uat-org' }) });
+  h.http.send = async (request) => {
+    h.http.requests.push(request);
+    const path = new URL(request.url).pathname.replace(/^\/siren\/v1/, '');
+    if (path === `/apps/requests/${String(detail.id)}`) return json(detail);
+    if (path === '/apps/requests') return json({ requests: [{ ...r6.list7661, answeredBy: detail.answeredBy }] });
+    if (path === '/apps') return json([r6.app31]);
+    if (path === '/notes/chain') return json(chain);
+    if (path === '/registries/currencies') return json(REGISTRY);
+    if (path === '/programs/48') return json(rule.program);
+    if (path === '/notes') return json({ items: [], total: 0 });
+    if (path === '/apps/award-waits') return json({ data: [] });
+    return reply(404, { error: { message: `The matrix's Siren has no ${request.method} ${path}.` } });
+  };
+  expect(await h.run(['explain', 'sale', '7661', '--base-url', UAT, '--json']), h.err()).toBe(0);
+  return (JSON.parse(h.out()) as { rules: Array<{ text: string }> }).rules[0]!.text;
+}
+
+describe("the request state matrix: explain's rule line for an answered reward", () => {
+  it('has a cell for each case', () => {
+    expect(RULE_CASES.map((rule) => rule.name)).toEqual(Object.keys(RULES));
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length).toBe(54);
+  });
+
+  for (const rule of RULE_CASES) {
+    it(rule.name, async () => {
+      expect(await ruleLine(rule)).toBe(RULES[rule.name]);
     });
   }
 });

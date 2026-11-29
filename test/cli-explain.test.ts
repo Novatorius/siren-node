@@ -284,7 +284,7 @@ describe('siren explain', () => {
   it('says a pending conversion waits for approval before a post-conversion action fires', async () => {
     const h = signedIn([reply(200, recorded.chainPendingConversion5514), reply(200, REGISTRY), reply(200, PROGRAM_16), reply(200, { items: [] }), reply(200, { requests: [] }), reply(200, [])]);
     expect(await h.run(['explain', 'conversion', '5514']), h.err()).toBe(0);
-    expect(h.out().replace(/\s+/g, ' ')).toContain('Siren sent no app a request about this sale. A post-conversion action waits until the conversion is approved.');
+    expect(h.out().replace(/\s+/g, ' ')).toContain("Siren sent no app a request about this sale. If its program picks an app's post-conversion action, Siren tells that app once the conversion is approved.");
   });
 
   it('says when this Siren has no chain route, and when it has no such record', async () => {

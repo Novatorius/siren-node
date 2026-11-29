@@ -64,8 +64,9 @@ describe('review round 6, C6-1: explain says who decided a reward', () => {
     const h = await explainLive(7661, handReplies(list, whole));
     expect(flat(h.out())).toContain('CLI review r6 decided $2.50 USD for CLI review r6 (program 48) in request d30112d0.');
     expect(h.out()).not.toContain('by hand');
-    // An app's answer needs no read of the request for a person.
-    expect(h.paths()).not.toContain('GET /apps/requests/apr_d30112d00fba68d94e19331c042548b8');
+    // Review round 8, C8-2: an applied ask is read whole for the amount its answer named, and it names no person.
+    expect(h.paths()).toContain('GET /apps/requests/apr_d30112d00fba68d94e19331c042548b8');
+    expect(JSON.parse((await explainLive(7661, handReplies(list, whole), '--json')).out()).requests[0]).not.toHaveProperty('person');
   });
 
   it("a person's answer still reads as a person's when the request can't be read whole, as after the app is deleted", async () => {

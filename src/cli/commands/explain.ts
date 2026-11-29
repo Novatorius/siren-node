@@ -213,6 +213,8 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
       // The fix walk saw this right after a hand answer while the app was off, so it comes before the app's state.
       if (wait?.applied === true) return `${who} decides this sale's reward. Its request was answered, and Siren applied the answer a moment ago, so the reward shows when you run this again.`;
       // Review round 5, C5-2: an ask that needs a person is never sent again by itself, so explain never says Siren waits for its answer.
+      // Review round 8, C8-n3: an ask held because its feature is archived goes out only once the feature is back.
+      if (wait?.attention !== undefined && wait.held === 'archived') return `${who} decides this sale's reward, but its feature is archived, so Siren holds the request for you. Bring the feature back, then send the request again.`;
       if (wait?.attention !== undefined) {
         const off = wait.held === 'off';
         const held = wait.attention.sends === 0 ? "Siren holds its request for you, so it hasn't asked it." : "Siren holds its request for you, so it won't ask it again until you send it.";
@@ -639,6 +641,11 @@ export interface ExplainRequest {
   answeredBy: string | null;
   /** The person who answered by hand, from the request read whole, or null when Siren names none. Only for `user:` answers. */
   person?: string | null;
+  /**
+   * The reward the answer named, its `pool` in its `units`, from the request read whole, or null for an answer that
+   * names none (review round 8, C8-2). Siren may apply another amount, so explain never takes this for the reward.
+   */
+  answered?: { amount: number; currency: string } | null;
   /** Siren's note on the request, such as the error of the latest failed try. */
   lastError: string | null;
   /** What the sends of the sale's own open ask came to, from the request read whole (review round 6, C6-2). */
@@ -682,7 +689,15 @@ export interface RuleReward {
   amount: number;
   currency: string;
   /** The applied ask about this sale that set the amount, with its app's name when the app still exists. */
-  decidedBy?: { id: string; app: string | null; byHand?: { person: string | null } };
+  decidedBy?: {
+    id: string;
+    app: string | null;
+    byHand?: { person: string | null };
+    /** The ask's feature, such as `app:85`, to tell whether the program still pays through it. */
+    feature?: string;
+    /** The amount the answer named, when the request was read whole, or null when it named none (review round 8, C8-2). */
+    answered?: { amount: number; currency: string } | null;
+  };
 }
 
 /**
@@ -703,9 +718,24 @@ export function ruleText(program: Row, sale: Explanation['sale'], definitions: C
   const args = object(program.incentiveTypeArgs) ?? {};
   const name = `${text(program.name) || 'The program'} (program ${text(program.id)})`;
   const earned = reward === undefined ? undefined : money(reward.amount, reward.currency, definitions);
-  // Review round 6, C6-1: a person's answer by hand names the person, as the request view does, never the app.
-  if (reward?.decidedBy?.byHand !== undefined) return `${reward.decidedBy.byHand.person === null ? 'A person' : clean(reward.decidedBy.byHand.person)} set ${earned} by hand for ${name} in request ${shortId(reward.decidedBy.id)}.`;
-  if (reward?.decidedBy !== undefined) return `${reward.decidedBy.app === null ? 'An app' : clean(reward.decidedBy.app)} decided ${earned} for ${name} in request ${shortId(reward.decidedBy.id)}.`;
+  const decided = reward?.decidedBy;
+  const who = decided === undefined ? '' : decided.byHand !== undefined ? (decided.byHand.person === null ? 'A person' : clean(decided.byHand.person)) : decided.app === null ? 'An app' : clean(decided.app);
+  const named = decided?.answered === undefined || decided.answered === null ? undefined : decided.answered;
+  // Review round 8, C8-2: the answer set the reward only when Siren applied the amount it named. A program that moved
+  // off the app before Siren applied it pays by its own rule, so the line then says what was answered and what Siren
+  // did. One that moved after keeps the answer's reward (review round 4, C4-4), and the amounts match.
+  const stillAsks = decided !== undefined && (decided.feature === undefined || text(incentive.id) === decided.feature);
+  const sameAmount = named === undefined || (reward !== undefined && named.amount === reward.amount && named.currency === reward.currency);
+  if (decided !== undefined && sameAmount) {
+    // Review round 6, C6-1: a person's answer by hand names the person, as the request view does, never the app.
+    if (decided.byHand !== undefined) return `${who} set ${earned} by hand for ${name} in request ${shortId(decided.id)}.`;
+    return `${who} decided ${earned} for ${name} in request ${shortId(decided.id)}.`;
+  }
+  const answeredWords =
+    decided === undefined
+      ? ''
+      : `${who} answered ${named === undefined ? '' : `${money(named.amount, named.currency, definitions)} `}${decided.byHand !== undefined ? 'by hand ' : ''}in request ${shortId(decided.id)}.`;
+  if (decided !== undefined && stillAsks) return `${answeredWords} Siren's reward for ${name} is ${earned}.`;
   // Review round 3, C3-1: an app's incentive structure names the app and its feature, never "Your apps".
   // Review round 5, C5-1: the incentive's app:N id says it is an app's, never its name in Siren's words.
   const through = (ref: string) => {
@@ -714,6 +744,8 @@ export function ruleText(program: Row, sale: Explanation['sale'], definitions: C
   };
   if (isAppIncentive(text(incentive.id))) {
     const { app, words } = through(text(incentive.id));
+    // Review round 8, C8-2: the program pays through another feature now, so the answer to the old one set no amount Siren names.
+    if (decided !== undefined) return `${answeredWords} Siren's reward for ${name} is ${earned}, and the program pays what ${app} decides, ${words}, now.`;
     return `${name} pays what ${app} decides, ${words}.`;
   }
   const units = typeof program.units === 'string' ? program.units : sale?.currency ?? null;
@@ -738,6 +770,8 @@ export function ruleText(program: Row, sale: Explanation['sale'], definitions: C
       .map(([key, value]) => `${clean(key)} ${clean(String(value))}`);
     pays = `pays by ${text(incentive.name) || text(incentive.id) || 'its incentive'}${settings.length === 0 ? '' : `, with ${settings.join(', ')}`}`;
   }
+  // Review round 8, C8-2: the program left the app before the answer was applied, so Siren paid by the program's own rule.
+  if (decided !== undefined) return `${answeredWords} Siren gave ${earned}, since ${name} ${pays} now and no longer pays through the app.`;
   // An app's ask about this sale for a program that pays another way now: the app decided this sale, not today's rule.
   if (asked !== undefined) {
     const { app, words } = through(asked);
@@ -857,7 +891,8 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     // so a tell whose try failed reads "send failed" here as well, never "sending".
     const opened = (request: ExplainRequest) => needsSends({ status: request.status, mode: request.mode, sendCount: request.sends ?? 0, lastError: request.lastError });
     const ownAsk = (request: ExplainRequest) => request.kind === 'incentiveType' && request.saleId === saleId;
-    const whole = [...found.filter((request) => ownAsk(request) && (request.status === 'pending' || request.status === 'sent' || request.answeredBy?.startsWith('user:') === true)), ...found.filter((request) => !ownAsk(request) && opened(request))];
+    // Review round 8, C8-2: an applied ask is read too, for the amount its answer named, which Siren may not have applied.
+    const whole = [...found.filter((request) => ownAsk(request) && (request.status === 'pending' || request.status === 'sent' || request.status === 'applied' || request.answeredBy?.startsWith('user:') === true)), ...found.filter((request) => !ownAsk(request) && opened(request))];
     await Promise.all(
       whole.slice(0, 5).map(async (request) => {
         const read = object(await readOrNothing(http, `/apps/requests/${encodeURIComponent(request.id)}`));
@@ -865,6 +900,12 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
         if (request.answeredBy?.startsWith('user:') === true) {
           const email = object(read.answeredByUser)?.email;
           request.person = typeof email === 'string' && email !== '' ? email : null;
+        }
+        const answer = object(read.answer);
+        if (answer !== undefined) {
+          const pool = numberOf(answer.pool);
+          const units = text(answer.units);
+          request.answered = pool !== undefined && units !== '' ? { amount: pool, currency: units } : null;
         }
         const reach = sendReach(read.attempts);
         if (reach === undefined || (request.status !== 'pending' && request.status !== 'sent')) return;
@@ -893,7 +934,15 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
               amount: standing.reduce((total, o) => total + o.amount!, 0),
               currency: standing[0]!.currency!,
               ...(ask !== undefined && (ask.status === 'applied' || ask.status === 'answered')
-                ? { decidedBy: { id: ask.id, app: ask.appName, ...(ask.answeredBy?.startsWith('user:') === true ? { byHand: { person: ask.person ?? null } } : {}) } }
+                ? {
+                    decidedBy: {
+                      id: ask.id,
+                      app: ask.appName,
+                      ...(ask.feature === '' ? {} : { feature: ask.feature }),
+                      ...(ask.answered === undefined ? {} : { answered: ask.answered }),
+                      ...(ask.answeredBy?.startsWith('user:') === true ? { byHand: { person: ask.person ?? null } } : {}),
+                    },
+                  }
                 : {}),
             };
       return {
@@ -1074,6 +1123,9 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   const held = deciding === undefined ? undefined : extras.requests?.find((request) => request.kind === 'incentiveType' && request.saleId === explained.sale?.id && request.status === 'needs_attention' && request.app !== null);
   if (key !== undefined && wait?.held === 'off') {
     next.push(held === undefined ? { lead: 'Turn it on:', commands: [run.command(`apps on ${key}`)] } : { lead: 'Turn it on, then send the request:', commands: [run.command(`apps on ${key}`), run.command(`apps resend ${shortId(held.id)}`)] });
+  } else if (held !== undefined && wait?.attention !== undefined && wait.held === 'archived') {
+    // Review round 8, C8-n3: Siren refuses to send it while the feature is archived, so the feature comes back first.
+    next.push({ lead: 'Name the feature in siren.app.json again and apply it, then send the request:', commands: [run.command('apps apply'), run.command(`apps resend ${shortId(held.id)}`)] });
   } else if (held !== undefined && wait?.attention !== undefined) {
     next.push({ lead: 'Send it:', commands: [run.command(`apps resend ${shortId(held.id)}`)] });
   } else if (wait?.failed !== undefined) {
@@ -1170,7 +1222,8 @@ export async function explainRecord(input: CommandInput): Promise<number> {
     lines.push('', out.bold('Apps'));
     if (extras.requests.length === 0) {
       const pending = explained.steps.some((one) => one.type === 'conversion' && one.status === 'pending');
-      lines.push(...para(`Siren sent no app a request about this sale.${pending ? ' A post-conversion action waits until the conversion is approved.' : ''}`));
+      // Review round 8, C8-n5: the tool doesn't read which programs pick a post-conversion action, so the line says when one would be told.
+      lines.push(...para(`Siren sent no app a request about this sale.${pending ? " If its program picks an app's post-conversion action, Siren tells that app once the conversion is approved." : ''}`));
     }
     for (const request of extras.requests) {
       // Review round 3, C3-n11: the app and the feature's key, the state word apps requests uses, and an ask about a reward as the sale it is for.
