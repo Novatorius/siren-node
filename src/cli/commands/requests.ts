@@ -5,7 +5,8 @@ import type { App, AppAnswer, AppRequestDetail, AppRequestListParams, AppRequest
 import { MAX_APP_ANSWER_BYTES } from '../../resources/apps';
 import { appKeyArgument, appKeyInFolder, orgNamed } from './apply';
 import { APP_FILE_NAME } from '../app-file';
-import { appIncentiveRef } from '../feature-picks';
+import { appIncentiveRef, askStanding, askStandingWords } from '../feature-picks';
+import type { AskStanding } from '../feature-picks';
 import { kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
 import { fieldProblems } from '../validation';
@@ -270,6 +271,13 @@ export async function appsRequests(input: CommandInput): Promise<number> {
   const zone = io.env.TZ;
   /** What the sends of an open ask whose latest try failed came to, read from the request itself (review round 6, C6-2). */
   const reaches = new Map<string, SendReach>();
+  /** Where each open incentive ask stands by its program (review round 9, C9-1 and C9-2). */
+  let standings = new Map<string, { program: number; standing: AskStanding }>();
+  /** The tool's own words for an ask whose program no longer pays through its app, in place of Siren's reason. */
+  const standingWhy = (row: AppRequestRecord) => {
+    const one = standings.get(row.id);
+    return one === undefined ? undefined : askStandingWords(one.program, one.standing);
+  };
   // Short ids until a lookup shows this Siren can't find one, then whole ones.
   let label: IdLabel = shortId;
   const columns: Column[] = [
@@ -282,8 +290,8 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     { header: 'ABOUT', cap: 16, cell: (row) => (row.subject ? clean(subjectWords(row.subject)) : '') },
     { header: 'SENDS', cap: 5, cell: (row) => String(row.sendCount) },
     attention
-      ? { header: 'WHY', cap: Number.POSITIVE_INFINITY, cell: (row) => (row.lastError ? out.red(clean(row.lastError)) : out.amber('No answer')) }
-      : { header: 'STATE', cap: 17, cell: (row) => stateCell(out, row, reaches.get(row.id)) },
+      ? { header: 'WHY', cap: Number.POSITIVE_INFINITY, cell: (row) => (standingWhy(row) !== undefined ? out.amber(standingWhy(row)!) : row.lastError ? out.red(clean(row.lastError)) : out.amber('No answer')) }
+      : { header: 'STATE', cap: 17, cell: (row) => stateCell(out, row, reaches.get(row.id), standings.get(row.id)?.standing) },
   ];
   const width = out.rich ? out.width : Number.POSITIVE_INFINITY;
 
@@ -326,6 +334,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
           if (reach !== undefined) reaches.set(row.id, reach);
         }),
     );
+    standings = await askStandingsOf(run, listed.slice(0, TERMINAL_ROWS));
     const shown = fitting(columns, listed, width, false);
     for (const line of out.table(shown.map((column) => column.header), listed.map((row) => shown.map((column) => column.cell(row))), width)) run.print(line);
     const newest = label(rows.at(-1)!.id);
@@ -339,10 +348,14 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     const resend = `${out.command(unbroken(run.command(`apps resend ${newest}`)))} ${rows.at(-1)!.sendCount === 0 ? 'sends it' : 'sends it again'}`;
     // Review round 8, C8-n3: Siren refuses to send an ask whose feature is archived, so the tip brings the feature back first.
     const archived = newestApp?.features.find((item) => item.ref === rows.at(-1)!.feature && item.status === 'archived');
-    if (attention && newestApp?.status === 'active' && archived !== undefined) {
+    // Review round 9, C9-1 and C9-2: an ask whose program no longer pays through the app earns nothing, so no resend is offered.
+    const newestStanding = ((standing) => (standing === 'pays' ? undefined : standing))(standings.get(rows.at(-1)!.id)?.standing);
+    const offered = attention && newestStanding === undefined;
+    if (attention && newestStanding === 'deleted') run.aside(out, out.next(`${out.command(unbroken(run.command(`apps close ${newest} --yes`)))} closes it.`));
+    else if (offered && newestApp?.status === 'active' && archived !== undefined) {
       run.aside(out, out.next(`${out.command(unbroken(run.command('apps apply')))} brings back ${clean(archived.key)} once ${APP_FILE_NAME} names it again.`));
       run.aside(out, out.next(`Then ${resend}.`));
-    } else if (attention && newestApp?.status === 'active') run.aside(out, out.next(`${resend}.`));
+    } else if (offered && newestApp?.status === 'active') run.aside(out, out.next(`${resend}.`));
     if (fromFile !== undefined) run.aside(out, out.next(`${out.command(run.command('apps requests --all'))} lists every app's.`));
     if (missing.length > 0) run.aside(out, ['', ...missing].join('\n'));
     return 0;
@@ -429,6 +442,46 @@ function padded(cells: readonly string[], columns: readonly Column[]): string {
 export function subjectWords(subject: { type: string; id: string | number }): string {
   const sale = subject.type === 'award' ? /^\d+:\d+:t(\d+)$/.exec(String(subject.id)) : null;
   return sale === null ? `${subject.type} ${String(subject.id)}` : `sale ${sale[1]}`;
+}
+
+/** A program as an ask's views read it, for where the ask stands (review round 9, C9-1 and C9-2). */
+export interface AskProgramRead {
+  id?: unknown;
+  name?: unknown;
+  status?: unknown;
+  incentiveType?: unknown;
+}
+
+/**
+ * Each program by id, read once with the fields that say where an ask
+ * about its sales stands, and null for one Siren answers 404 for. A read
+ * that fails for another reason leaves its id out, so no view guesses.
+ */
+export async function askProgramsOf(run: Pick<CommandContext, 'siren'>, ids: Iterable<number>): Promise<Map<number, AskProgramRead | null>> {
+  const siren = run.siren();
+  const found = new Map<number, AskProgramRead | null>();
+  await Promise.all(
+    [...new Set(ids)]
+      .filter((id) => Number.isInteger(id) && id > 0)
+      .slice(0, 20)
+      .map(async (id) => {
+        try {
+          found.set(id, (await siren.programs.retrieve(id, { fields: ['id', 'name', 'status', 'incentiveType'] })) as AskProgramRead);
+        } catch (error) {
+          if (error instanceof NotFoundError) found.set(id, null);
+        }
+      }),
+  );
+  return found;
+}
+
+/** The program an incentive ask is about, from its `award` subject, else from the data Siren sent with it. */
+export function askProgramId(request: Pick<AppRequestRecord, 'kind' | 'subject'> & { data?: unknown }): number | undefined {
+  if (request.kind !== 'incentiveType') return undefined;
+  const fromSubject = awardSale(request.subject)?.program;
+  if (fromSubject !== undefined) return fromSubject;
+  const id = Number((request.data as { program?: { id?: unknown } } | undefined)?.program?.id);
+  return Number.isInteger(id) && id > 0 ? id : undefined;
 }
 
 /** The sale an ask about a reward is for, from its `award` subject, or undefined for any other request. */
@@ -520,8 +573,30 @@ function sendFailed(row: Pick<AppRequestRecord, 'status' | 'lastError'>, reach?:
  * request says the same word (review round 3, C3-n10). `reach` is what its
  * sends came to, when they were read (review round 6, C6-2).
  */
-export function requestStateWord(row: Pick<AppRequestRecord, 'status' | 'mode'> & Partial<Pick<AppRequestRecord, 'lastError' | 'sendCount'>>, reach?: SendReach): string {
-  return stateOf({ cyan: (text: string) => text, amber: (text: string) => text, green: (text: string) => text, dim: (text: string) => text, red: (text: string) => text } as unknown as Style, row as AppRequestRecord, reach)[1];
+export function requestStateWord(row: Pick<AppRequestRecord, 'status' | 'mode'> & Partial<Pick<AppRequestRecord, 'lastError' | 'sendCount'>>, reach?: SendReach, standing?: AskStanding): string {
+  return stateOf({ cyan: (text: string) => text, amber: (text: string) => text, green: (text: string) => text, dim: (text: string) => text, red: (text: string) => text } as unknown as Style, row as AppRequestRecord, reach, standing)[1];
+}
+
+/** The statuses of an ask Siren may still answer or drop, for where its program stands. */
+const STANDING_STATUSES: readonly string[] = ['pending', 'sent', 'needs_attention'];
+
+/**
+ * Where each open incentive ask in `rows` stands by its program (review
+ * round 9, C9-1 and C9-2), by request id, read with one program read each.
+ * An ask whose program the tool couldn't read is left out.
+ */
+export async function askStandingsOf(run: Pick<CommandContext, 'siren'>, rows: ReadonlyArray<Pick<AppRequestRecord, 'id' | 'kind' | 'mode' | 'status' | 'subject' | 'feature'>>): Promise<Map<string, { program: number; standing: AskStanding }>> {
+  const open = rows.filter((row) => row.kind === 'incentiveType' && row.mode !== 'tell' && STANDING_STATUSES.includes(row.status));
+  const found = new Map<string, { program: number; standing: AskStanding }>();
+  if (open.length === 0) return found;
+  const programs = await askProgramsOf(run, open.map(askProgramId).filter((id): id is number => id !== undefined));
+  for (const row of open) {
+    const program = askProgramId(row);
+    if (program === undefined || !programs.has(program)) continue;
+    const standing = askStanding(programs.get(program), row.feature);
+    if (standing !== undefined) found.set(row.id, { program, standing });
+  }
+  return found;
 }
 
 /**
@@ -530,7 +605,9 @@ export function requestStateWord(row: Pick<AppRequestRecord, 'status' | 'mode'> 
  * Before that it is "sending", and when every try failed it is "send
  * failed" (review round 6, C6-2).
  */
-function stateOf(out: Style, row: AppRequestRecord, reach?: SendReach): [string, string, (text: string) => string] {
+function stateOf(out: Style, row: AppRequestRecord, reach?: SendReach, standing?: AskStanding): [string, string, (text: string) => string] {
+  // Review round 9, C9-1: Siren drops an open ask whose program pays another way now within five minutes, so it needs no one.
+  if (standing === 'moved' && STANDING_STATUSES.includes(row.status)) return ['○', 'dropping', (text) => out.amber(text)];
   if (sendFailed(row, reach)) return ['●', 'send failed', (text) => out.red(text)];
   if (row.mode !== 'tell' && (row.status === 'pending' || row.status === 'sent') && (reach?.reach === 'untried' || (reach === undefined && row.status === 'pending' && row.sendCount === 0))) {
     return ['●', 'sending', (text) => out.cyan(text)];
@@ -554,8 +631,8 @@ function stateOf(out: Style, row: AppRequestRecord, reach?: SendReach): [string,
 }
 
 /** A request's state in a word, with a mark and a color in a terminal. */
-function stateCell(out: Style, row: AppRequestRecord, reach?: SendReach): string {
-  const [mark, word, paint] = stateOf(out, row, reach);
+function stateCell(out: Style, row: AppRequestRecord, reach?: SendReach, standing?: AskStanding): string {
+  const [mark, word, paint] = stateOf(out, row, reach, standing);
   return out.rich ? paint(`${mark} ${word}`) : word;
 }
 
@@ -636,8 +713,12 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   const failed = sendFailed(request, reach);
   // Review round 8, C8-n4: a send Siren queued and hasn't tried goes out on its own, and a resend then would send it twice.
   const queued = (request.status === 'pending' || request.status === 'sent') && (request.sendCount === 0 || reach?.reach === 'untried');
-  const [mark, word, paint] = stateOf(out, request, reach);
-  const reason = stateReason(request, reach);
+  // Review round 9, C9-1 and C9-2: an open ask whose program pays another way now or is deleted earns nothing from the
+  // app, so the view says so in place of Siren's reason, which may still say to turn the app on and send it again.
+  const standing = (await askStandingsOf(run, [request])).get(request.id);
+  const lost = standing === undefined ? undefined : askStandingWords(standing.program, standing.standing);
+  const [mark, word, paint] = stateOf(out, request, reach, standing?.standing);
+  const reason = lost ?? stateReason(request, reach);
   const state = reason === null ? word : `${word}: ${clean(reason)}`;
   const who =
     request.answeredByUser !== null && request.answeredByUser !== undefined
@@ -715,9 +796,21 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   // Review round 5, C5-3: the tip names resend only for a request Siren will send again (AppRequestService::resend
   // on Siren PR 1188), and only while its app and feature are there to take it. Every command sits on its own line.
   // An answered request is being applied, so it prints no tip, as before.
-  if (request.status === 'answered' || !resendable(request) || app === undefined || feature?.status === 'archived' || (queued && app.status === 'active')) return 0;
+  if (request.status === 'answered' || !resendable(request) || app === undefined || standing?.standing === 'moved' || (queued && app.status === 'active' && feature?.status !== 'archived')) return 0;
   const short = (await idLabelFor(run, id, start))(id);
   run.print('');
+  if (standing?.standing === 'deleted') {
+    run.print(out.next(`${out.command(unbroken(run.command(`apps close ${short} --yes`)))} closes it.`));
+    return 0;
+  }
+  // Review round 9, C9-n1: Siren sends nothing while the feature is archived, so it comes back first, then the app goes
+  // on if it is off, then the send. An archived feature takes no answer, so none is offered.
+  if (feature?.status === 'archived') {
+    run.print(out.next(`${out.command(unbroken(run.command('apps apply')))} brings back ${clean(feature.key)} once ${APP_FILE_NAME} names it again.`));
+    if (app.status === 'inactive') run.print(out.next(`${out.command(unbroken(run.command(`apps on ${clean(app.key)}`)))} then turns ${clean(app.key)} on.`));
+    run.print(out.next(`${out.command(unbroken(run.command(`apps resend ${short}`)))} then sends it${request.sendCount === 0 ? '' : ' again'}.`));
+    return 0;
+  }
   // A tell takes no answer, and Siren answers 422 to one (CLI pass 3, should-fix 8), so only an ask offers answer.
   // Review round 5, C5-4: the body is one Siren takes as it is printed. Only an incentive ask has one that needs no values of its own.
   if (request.status === 'needs_attention' && request.mode === 'ask' && request.kind === 'incentiveType' && (request.answer === null || request.answer === undefined)) {
@@ -761,13 +854,14 @@ export async function appsAnswer(input: CommandInput): Promise<number> {
     answer = JSON.parse(text);
   } catch {
     // CLI pass 3, should-fix 13: never Node's parser text, which names a character position no one counts.
-    throw new CliUsageError('The answer isn\'t JSON. Keys and text need double quotes, as in {"outcome":"paid"}.');
+    // Review round 9, C9-n4: the example is one an incentive ask takes, the ask a person answers by hand most.
+    throw new CliUsageError('The answer isn\'t JSON. Keys and text need double quotes, as in {"outcome":"none"}.');
   }
   if (typeof answer !== 'object' || answer === null || Array.isArray(answer)) {
-    throw new CliUsageError('The answer must be a JSON object, such as {"outcome":"paid","reference":"acme-88"}.');
+    throw new CliUsageError('The answer must be a JSON object, such as {"outcome":"none"}.');
   }
   const outcome = (answer as Record<string, unknown>).outcome;
-  if (typeof outcome !== 'string' || outcome === '') throw new CliUsageError('The answer needs a text outcome, such as {"outcome":"paid"}.');
+  if (typeof outcome !== 'string' || outcome === '') throw new CliUsageError('The answer needs a text outcome, such as {"outcome":"none"}.');
   if (Buffer.byteLength(JSON.stringify(answer), 'utf8') > MAX_APP_ANSWER_BYTES) {
     throw new CliUsageError(`The answer is longer than ${MAX_APP_ANSWER_BYTES} bytes as JSON, which Siren refuses.`);
   }
@@ -1003,8 +1097,8 @@ const WORDED_ANSWER_CODES: ReadonlySet<string> = new Set<string>([AppErrorCode.N
 
 /**
  * The refusal for an answer Siren turned down because the ask's program no
- * longer pays through the ask's feature (review round 8, C8-2), or
- * undefined for any other refusal. Siren took such an answer before and
+ * longer pays through the ask's feature (review round 8, C8-2), or was
+ * deleted (review round 9, C9-2), or undefined for any other refusal. Siren took such an answer before and
  * used the program's own rule in its place. From PR 1188's 289fa1603d it
  * answers 409 `app_request_dropped`, drops the ask, and sets the sale
  * aside. That code also means the ask waited too long or its sale was set
@@ -1019,12 +1113,14 @@ async function movedProgramRefusal(run: ReturnType<typeof contextOf>, error: unk
   const siren = run.siren();
   const request = await siren.apps.requests.retrieve(id).catch(() => undefined);
   if (request === undefined || request.kind !== 'incentiveType') return undefined;
-  const programId = Number((request.data as { program?: { id?: unknown } } | undefined)?.program?.id);
-  if (!Number.isInteger(programId) || programId <= 0) return undefined;
-  const program = (await siren.programs.retrieve(programId, { fields: ['id', 'name', 'incentiveType'] }).catch(() => undefined)) as { incentiveType?: unknown } | undefined;
-  if (program === undefined || appIncentiveRef(program.incentiveType) === request.feature) return undefined;
+  const programId = askProgramId(request);
+  if (programId === undefined) return undefined;
+  // Review round 9, C9-2: from the Siren fix on PR 1188, an answer to an ask whose program was deleted gets the same 409.
+  const standing = askStanding((await askProgramsOf(run, [programId])).get(programId), request.feature);
+  if (standing === undefined || standing === 'pays') return undefined;
   const said = sentence(clean(error.message.replace(/^Siren: /, '')));
-  return new CliRefusal(`Program ${programId} no longer pays through ${clean(request.feature)}, so Siren took no answer.`, {
+  const headline = standing === 'deleted' ? `Program ${programId} is deleted, so Siren took no answer.` : `Program ${programId} no longer pays through ${clean(request.feature)}, so Siren took no answer.`;
+  return new CliRefusal(headline, {
     why: `${said}${code === undefined || KNOWN_CODES.has(code) ? '' : ` Siren's code: ${code}.`}`,
     fix: run.command(`apps requests ${id}`),
     fixWords: 'to see where it stands',

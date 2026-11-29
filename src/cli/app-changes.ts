@@ -364,10 +364,67 @@ export interface DroppedLine {
   line: string;
   records: DroppedRecord[];
   more: number;
-  /** How many of the feature's open asks Siren holds for a person once it is archived, from `openRequests`. */
+  /** How many open asks the feature has, from `openRequests`. */
   openAsks: number;
-  /** The line that says so, with the command that lists them, printed after the records. */
+  /** How many of them Siren holds for a person once it is archived, when the tool read each ask's program. */
+  waitingAsks?: number;
+  /** How many of them Siren drops or pays nothing for, since their program no longer pays through the feature. */
+  droppedAsks?: number;
+  /** What becomes of its deleted records and its open asks, with the command that lists the asks, printed after the records. */
   after?: string;
+}
+
+/**
+ * The open asks of an incentive type the file leaves out, split by what
+ * their programs do now (review round 9, C9-1): how many belong to a
+ * program that still pays through the feature, which Siren holds for a
+ * person, and for each program that no longer does, its asks and why.
+ */
+export interface AskSplit {
+  waiting: number;
+  dropping: Array<{ program: number; standing: 'moved' | 'deleted'; asks: number }>;
+}
+
+/** `program 63`, `programs 63 and 64`. */
+function programsNamed(ids: readonly number[]): string {
+  const sorted = [...ids].sort((a, b) => a - b).map(String);
+  return sorted.length === 1 ? `Program ${sorted[0]!}` : `Programs ${sorted.slice(0, -1).join(', ')} and ${sorted.at(-1)!}`;
+}
+
+/** What becomes of the open asks whose programs no longer pay through the feature, a sentence for moved programs and one for deleted ones. */
+function droppingWords(dropping: AskSplit['dropping']): string[] {
+  const words: string[] = [];
+  const moved = dropping.filter((one) => one.standing === 'moved');
+  const gone = dropping.filter((one) => one.standing === 'deleted');
+  const count = (list: typeof dropping) => list.reduce((sum, one) => sum + one.asks, 0);
+  if (moved.length > 0) {
+    const n = count(moved);
+    const one = moved.length === 1;
+    words.push(`${programsNamed(moved.map((m) => m.program))} ${one ? 'pays' : 'pay'} another way now, so Siren drops ${one ? 'its' : 'their'} ${n === 1 ? 'open ask' : `${n} open asks`}, and ${n === 1 ? 'that sale earns' : 'those sales earn'} nothing from the app.`);
+  }
+  if (gone.length > 0) {
+    const n = count(gone);
+    const one = gone.length === 1;
+    words.push(`${programsNamed(gone.map((g) => g.program))} ${one ? 'is' : 'are'} deleted, so ${n === 1 ? `the sale ${one ? 'its' : 'their'} open ask is about earns` : `the ${n} sales ${one ? 'its' : 'their'} open asks are about earn`} nothing from the app, whatever the answer.`);
+  }
+  return words;
+}
+
+/**
+ * What a deleted record that still selects the feature costs (review round
+ * 9, C9-n5): nothing, since it pays no one, but it keeps the feature
+ * archived until it selects something else.
+ */
+function deletedRecordsWords(item: AppFeature, deleted: readonly DroppedRecord[]): string | undefined {
+  if (deleted.length === 0) return undefined;
+  const one = deleted.length === 1;
+  const kinds = new Set(deleted.map((use) => use.record));
+  const word = kinds.size === 1 ? (RECORD_WORDS[deleted[0]!.record] ?? deleted[0]!.record) : 'record';
+  const ids = deleted.map((use) => String(use.id));
+  const named = `${word.charAt(0).toUpperCase()}${word.slice(1)}${one ? '' : 's'} ${one ? ids[0]! : `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)!}`}`;
+  const incentive = item.kind === FeatureKind.IncentiveType;
+  const instead = incentive ? `give ${one ? 'it' : 'each'} another incentiveType` : `pick something else on ${one ? 'it' : 'each'}`;
+  return `${named} ${one ? 'is' : 'are'} in the trash, so ${one ? 'it' : 'they'} ${incentive ? `${one ? 'earns' : 'earn'} nothing either way, and ${one ? 'keeps' : 'keep'}` : `${one ? 'keeps' : 'keep'}`} ${item.key} archived until you ${instead}.`;
 }
 
 /**
@@ -378,28 +435,44 @@ export interface DroppedLine {
  * failed. When records select it, the line says what archiving costs them
  * and `records` names each one, with its page, so a person sees before the
  * question who stops being paid or told (Apps screen review, round 2, item
- * 2). Records past the ones `usedBy` lists are counted. Siren also keeps a
- * feature while an open ask waits on it, and holds each such ask for a
- * person once it is archived, so `open` asks get a line of their own,
- * which names `list`, the command that shows them.
+ * 2). Records past the ones `usedBy` lists are counted. A record in the
+ * trash still selects it and pays no one, so it is counted apart (review
+ * round 9, C9-1 and C9-n5). Siren also keeps a feature while an open ask
+ * waits on it. It holds each ask whose program still pays through the
+ * feature for a person once it is archived, and `list` names the command
+ * that shows them. `split` says which asks those are, from each ask's
+ * program. Without it, an incentive type no live record selects has asks
+ * only for programs that pay another way now.
  */
-export function droppedLine(item: AppFeature, uses: number | undefined, appName = 'the app', records: DroppedRecord[] = [], open = 0, list?: string): DroppedLine {
+export function droppedLine(item: AppFeature, uses: number | undefined, appName = 'the app', records: DroppedRecord[] = [], open = 0, list?: string, split?: AskSplit): DroppedLine {
   const name = featureName(item.kind, item.key);
   if (uses === undefined) return { line: `removes feature ${name}: Siren archives it if a record selects it, and deletes it otherwise`, records: [], more: 0, openAsks: 0 };
-  // An incentive type no record selects has asks only for programs that pay another way now, and Siren drops those
-  // (PR 1188's 289fa1603d), so none waits on a person. The review's walk of round 8's fixes saw all three dropped.
-  const dropping = uses === 0 && item.kind === FeatureKind.IncentiveType;
-  const after =
-    open === 0
-      ? {}
-      : dropping
-        ? { after: `No program pays through it now, so Siren drops its ${open === 1 ? 'open ask' : `${open} open asks`}, and ${open === 1 ? 'that sale earns' : 'those sales earn'} nothing from the app.` }
-        : { after: `Then ${open} ${openAskNoun(item.kind, open === 1)} on a person, since Siren holds an archived feature's open asks.${list === undefined ? '' : ` ${list} lists ${open === 1 ? 'it' : 'them'}.`}` };
+  const deleted = records.filter((use) => use.trashed === true);
+  const live = Math.max(0, uses - deleted.length);
+  const incentive = item.kind === FeatureKind.IncentiveType;
+  // Review round 9, C9-1: Siren drops the open asks of each program that pays another way now (PR 1188's 289fa1603d),
+  // whatever else selects the feature, so the asks were read with their programs. A read that failed falls back to
+  // round 8's rule: an incentive type no live record selects has asks only for programs that pay another way now.
+  const guessed = split === undefined && incentive && live === 0 && open > 0;
+  const waiting = split === undefined ? (guessed ? 0 : open) : Math.min(open, split.waiting);
+  const sentences: string[] = [];
+  const trashWords = deletedRecordsWords(item, deleted);
+  if (trashWords !== undefined) sentences.push(trashWords);
+  if (waiting > 0) sentences.push(`Then ${waiting} ${openAskNoun(item.kind, waiting === 1)} on a person, since Siren holds an archived feature's open asks.${list === undefined ? '' : ` ${list} lists ${waiting === 1 ? 'it' : 'them'}.`}`);
+  if (guessed) sentences.push(`No program pays through it now, so Siren drops its ${open === 1 ? 'open ask' : `${open} open asks`}, and ${open === 1 ? 'that sale earns' : 'those sales earn'} nothing from the app.`);
+  if (split !== undefined) sentences.push(...droppingWords(split.dropping));
+  const dropped = split === undefined ? (guessed ? open : 0) : split.dropping.reduce((sum, one) => sum + one.asks, 0);
+  const counts = { openAsks: open, ...(split === undefined ? {} : { waitingAsks: waiting, droppedAsks: dropped }) };
+  const after = sentences.length === 0 ? {} : { after: sentences.join(' ') };
   if (uses === 0 && open === 0) return { line: `removes feature ${name}: nothing selects it, so Siren deletes it`, records: [], more: 0, openAsks: 0 };
-  if (uses === 0) return { line: `archives feature ${name}: no record selects it, and Siren keeps it while its open asks wait`, records: [], more: 0, openAsks: open, ...after };
+  if (uses === 0) return { line: `archives feature ${name}: no record selects it, and Siren keeps it while its open asks wait`, records: [], more: 0, ...counts, ...after };
   const selects = uses === 1 ? '1 record selects' : `${uses} records select`;
   // With no records to list, as from a Siren that names none, the line says only what Siren does.
   // Review round 3, C3-n7: a feature records select is archived, not removed, and the verb says so.
-  if (records.length === 0) return { line: `archives feature ${name}: ${selects} it, so Siren keeps it and never calls it`, records, more: 0, openAsks: open, ...after };
-  return { line: `archives feature ${name}: ${selects} it. ${archiveWords(item.kind, appName, uses === 1)}`, records, more: Math.max(0, uses - records.length), openAsks: open, ...after };
+  if (records.length === 0) return { line: `archives feature ${name}: ${selects} it, so Siren keeps it and never calls it`, records, more: 0, ...counts, ...after };
+  const more = Math.max(0, uses - records.length);
+  if (live === 0) return { line: `archives feature ${name}: only ${deleted.length === 1 ? 'a record in the trash selects' : 'records in the trash select'} it, so Siren keeps it:`, records, more, ...counts, ...after };
+  const lead = deleted.length === 0 ? selects : `${live === 1 ? '1 record selects' : `${live} records select`} it, and ${deleted.length === 1 ? '1 in the trash does' : `${deleted.length} in the trash do`} too. ${archiveWords(item.kind, appName, false)}`;
+  if (deleted.length > 0) return { line: `archives feature ${name}: ${lead}`, records, more, ...counts, ...after };
+  return { line: `archives feature ${name}: ${selects} it. ${archiveWords(item.kind, appName, uses === 1)}`, records, more, ...counts, ...after };
 }

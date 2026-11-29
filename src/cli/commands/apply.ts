@@ -10,13 +10,13 @@ import type { App, AppFeature, AppFeatureDeclaration, AppRequestRecord } from '.
 import { FeatureKind } from '../../taxonomy';
 import { APP_FILE_NAME, APP_FILE_SCHEMA_PATH, RECIPE_NOTE, appFileTemplate, declarationFor, parseAppFile, placeIn } from '../app-file';
 import { appChanges, changeFeature, droppedLine, droppedRecordWords, droppedRecords, storedScopes } from '../app-changes';
-import type { ChangeFeature, DroppedRecord } from '../app-changes';
+import type { AskSplit, ChangeFeature, DroppedRecord } from '../app-changes';
 import { recordLink } from '../links';
 import { APP_KINDS, kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
-import { awardSale, shortId } from './requests';
+import { askProgramId, askProgramsOf, awardSale, shortId } from './requests';
 import { askOrg, findOrg, membershipsOf, orgList } from '../org';
-import { paysNoConversionType, pickingRecords, pickingWords, recordsPicking, unpickLines, unpickedSummary } from '../feature-picks';
+import { askStanding, paysNoConversionType, pickingRecords, pickingWords, recordsPicking, unpickLines, unpickedSummary } from '../feature-picks';
 import type { PickingRecord } from '../feature-picks';
 import { clean, printReport, styleFor, unbroken, visibleLength, wrapWords } from '../style';
 import { DEV_TOOLS_WORDS } from '../sandboxes';
@@ -558,7 +558,7 @@ interface Plan {
   /** Beside each of `lines`, the feature it is about, or null for a line about the app. */
   lineFeatures: Array<ChangeFeature | null>;
   /** Under each line, the records it names: for a dropped feature, each record that selects it, and how many more `usedBy` left out. */
-  details: Array<{ records: DroppedRecord[]; more: number; openAsks: number; after?: string }>;
+  details: Array<{ records: DroppedRecord[]; more: number; openAsks: number; waitingAsks?: number; droppedAsks?: number; after?: string }>;
   envPath: string;
   /** False when Siren holds the app and it is off, true when it is on, undefined for a new app. */
   on: boolean | undefined;
@@ -686,6 +686,7 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   const uses = changes.dropped.map(({ item }, at) => (typeof item.uses === 'number' ? item.uses - open[at]! : undefined));
   const waiting = unbroken(run.command(`apps requests --app ${key} --attention`));
   changes.dropped.forEach(({ item }, at) => refuseKindChange(item, uses[at], params.features ?? [], shown));
+  const splits = await askSplits(run, current, changes.dropped.map(({ item }) => item), open);
   // Apps screen review, round 2, item 2: each record that selects a dropped feature, named and linked, with what it loses.
   const org = session.orgSlug;
   const pages: Readonly<Record<string, string>> = { program: 'program', distributor: 'distributor', programGroup: 'program_group', collaboratorGroup: 'collaborator_group' };
@@ -701,6 +702,7 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
       }),
       open[at],
       waiting,
+      splits[at],
     ),
   );
   const on = current === undefined ? undefined : current.status === 'active';
@@ -715,11 +717,60 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
     changes,
     lines: [...changes.lines, ...removals.map(({ line }) => line)],
     lineFeatures: [...changes.lineFeatures, ...changes.dropped.map(({ item }) => changeFeature(item))],
-    details: [...changes.lines.map(() => ({ records: [], more: 0, openAsks: 0 })), ...removals.map(({ records, more, openAsks, after }) => ({ records, more, openAsks, ...(after === undefined ? {} : { after }) }))],
+    details: [
+      ...changes.lines.map(() => ({ records: [], more: 0, openAsks: 0 })),
+      ...removals.map(({ records, more, openAsks, waitingAsks, droppedAsks, after }) => ({
+        records,
+        more,
+        openAsks,
+        ...(waitingAsks === undefined ? {} : { waitingAsks }),
+        ...(droppedAsks === undefined ? {} : { droppedAsks }),
+        ...(after === undefined ? {} : { after }),
+      })),
+    ],
     envPath,
     on,
     current,
   };
+}
+
+/**
+ * For each dropped incentive type with open asks, which of them wait on a
+ * person once it is archived and which Siren drops or pays nothing for
+ * (review round 9, C9-1). Siren drops the ask of a program that pays
+ * another way now, within five minutes, whatever else selects the feature,
+ * and a deleted program's sale earns nothing from the app whatever the
+ * answer. So the plan reads the app's open asks, as the delete does, and
+ * each one's program, as `apps answer` does. Undefined for any other
+ * feature, and for one whose asks or programs the tool couldn't read, so
+ * the line falls back to the count.
+ */
+async function askSplits(run: CommandContext, app: App | undefined, dropped: readonly AppFeature[], open: readonly number[]): Promise<Array<AskSplit | undefined>> {
+  const asked = dropped.map((item, at) => app !== undefined && item.kind === FeatureKind.IncentiveType && (open[at] ?? 0) > 0);
+  if (!asked.some(Boolean)) return dropped.map(() => undefined);
+  const asks = await openAsksOf(run, app!.id);
+  if (asks === undefined) return dropped.map(() => undefined);
+  const programs = await askProgramsOf(run, asks.map(askProgramId).filter((id): id is number => id !== undefined));
+  return dropped.map((item, at) => {
+    if (!asked[at]) return undefined;
+    const mine = asks.filter((ask) => ask.feature === item.ref);
+    const split: AskSplit = { waiting: 0, dropping: [] };
+    for (const ask of mine) {
+      const program = askProgramId(ask);
+      const standing = program === undefined || !programs.has(program) ? undefined : askStanding(programs.get(program), item.ref);
+      if (standing === undefined) return undefined;
+      if (standing === 'pays') {
+        split.waiting += 1;
+        continue;
+      }
+      const entry = split.dropping.find((one) => one.program === program);
+      if (entry === undefined) split.dropping.push({ program: program!, standing, asks: 1 });
+      else entry.asks += 1;
+    }
+    // Asks Siren counts that the read didn't find, as one that opened between the reads, wait on a person as before.
+    split.waiting += Math.max(0, (open[at] ?? 0) - mine.length);
+    return split;
+  });
 }
 
 /**
@@ -870,7 +921,13 @@ function planData(plan: Plan): Record<string, unknown> {
       text,
       feature: plan.lineFeatures[at] ?? null,
       ...((plan.details[at]?.records.length ?? 0) > 0 ? { records: plan.details[at]!.records, moreRecords: plan.details[at]!.more } : {}),
-      ...((plan.details[at]?.openAsks ?? 0) > 0 ? { openAsks: plan.details[at]!.openAsks, waiting: plan.details[at]!.after?.replace(/\u00a0/g, ' ') } : {}),
+      ...((plan.details[at]?.openAsks ?? 0) > 0
+        ? {
+            openAsks: plan.details[at]!.openAsks,
+            ...(plan.details[at]!.waitingAsks === undefined ? {} : { waitingAsks: plan.details[at]!.waitingAsks, droppedAsks: plan.details[at]!.droppedAsks ?? 0 }),
+            waiting: plan.details[at]!.after?.replace(/\u00a0/g, ' '),
+          }
+        : {}),
     })),
     kept: plan.changes.kept.map((text, at) => ({ text, feature: plan.changes.keptFeatures[at] ?? null })),
     sendsTo: plan.changes.isNew ? origin : null,
@@ -1209,10 +1266,25 @@ export async function appsShow(input: CommandInput): Promise<number> {
   }
   // Review round 8, C8-n2: a feature no record picks still has its open asks sent, so it gets its own line, never "never calls it".
   const asking = (item: AppFeature) => (typeof item.openRequests === 'number' ? item.openRequests : 0);
-  const unpicked = counted ? unpickedSummary(app.features.filter((item) => item.status === 'active' && recordsPicking(item) === 0 && asking(item) === 0)) : undefined;
+  const quiet = counted ? app.features.filter((item) => item.status === 'active' && recordsPicking(item) === 0 && asking(item) === 0) : [];
+  // Review round 9, C9-n2: Siren's openRequests counts asks only, so an open tell for a feature nothing picks is read too.
+  const tells = quiet.length > 0 && attentionCount(app) > 0 ? await heldTellsOf(run, app.id) : [];
+  const told = quiet.filter((item) => tells.some((tell) => tell.feature === item.ref));
+  const unpicked = unpickedSummary(quiet.filter((item) => !told.includes(item)));
   const stillAsked = counted ? app.features.filter((item) => item.status === 'active' && recordsPicking(item) === 0 && asking(item) > 0) : [];
-  if ((unpicked !== undefined || stillAsked.length > 0) && out.rich) run.print('');
+  if ((unpicked !== undefined || stillAsked.length > 0 || told.length > 0) && out.rich) run.print('');
   if (unpicked !== undefined) run.aside(out, out.next(clean(unpicked)));
+  for (const item of told) {
+    const mine = tells.filter((tell) => tell.feature === item.ref);
+    const one = mine.length === 1;
+    const list = one ? run.command(`apps requests ${shortId(mine[0]!.id)}`) : run.command(`apps requests --app ${clean(app.key)}`);
+    run.aside(
+      out,
+      out.next(
+        `No record picks ${clean(item.key)} now, and Siren holds ${one ? `its tell ${shortId(mine[0]!.id)}` : `its ${mine.length} tells`} for you, which ${one ? 'goes' : 'go'} to the app if ${one ? "it's" : "they're"} sent again. ${out.command(unbroken(list))} ${one ? 'shows it' : 'lists them'}.`,
+      ),
+    );
+  }
   for (const item of stillAsked) {
     const count = asking(item);
     // An incentive type's asks for programs that pay another way now are dropped by Siren (PR 1188's 289fa1603d).
@@ -1724,6 +1796,19 @@ async function openAsksOf(run: CommandContext, appId: number): Promise<AppReques
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * The app's tells Siren holds for a person, or none when the read fails
+ * (review round 9, C9-n2). A resend still sends one, whatever picks its
+ * feature now.
+ */
+async function heldTellsOf(run: CommandContext, appId: number): Promise<AppRequestRecord[]> {
+  try {
+    return (await run.siren().apps.requests.list({ appId, status: 'needs_attention', limit: 100 })).filter((row) => row.mode === 'tell');
+  } catch {
+    return [];
   }
 }
 

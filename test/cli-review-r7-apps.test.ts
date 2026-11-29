@@ -42,9 +42,14 @@ const live = (replies: Parameters<typeof harness>[0]) => {
   return h;
 };
 
-/** `siren apps requests <whole id>` through a pipe: the request, the apps, its deliveries, then the idPrefix lookup for its tip. */
+/**
+ * `siren apps requests <whole id>` through a pipe: the request, the apps, the open ask's program, which still pays
+ * through pays (review round 9, C9-1, read since), its deliveries, then the idPrefix lookup for its tip.
+ */
 const view = async (request: Record<string, unknown>, deliveries: unknown[] = r7.sends1bb31eb7) => {
-  const h = live([reply(200, request), reply(200, [reviewApp()]), reply(200, deliveries), reply(200, { requests: [request], total: 1 })]);
+  const open = ['pending', 'sent', 'needs_attention'].includes(String(request.status));
+  const program = open ? [reply(200, { id: 1, name: 'CLI review r7', status: 'active', incentiveType: { id: 'app:79', name: 'Your apps' } })] : [];
+  const h = live([reply(200, request), reply(200, [reviewApp()]), ...program, reply(200, deliveries), reply(200, { requests: [request], total: 1 })]);
   expect(await h.run(['apps', 'requests', String(request.id), '--base-url', UAT]), h.err()).toBe(0);
   return h;
 };
