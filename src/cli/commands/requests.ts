@@ -5,8 +5,8 @@ import type { App, AppAnswer, AppRequestDetail, AppRequestListParams, AppRequest
 import { MAX_APP_ANSWER_BYTES } from '../../resources/apps';
 import { appKeyArgument, appKeyInFolder, orgNamed } from './apply';
 import { APP_FILE_NAME } from '../app-file';
-import { appIncentiveRef, askStanding, askStandingWords, cantPay, nextFor, nextOf, nextSays, nextSteps, programSteps } from '../feature-picks';
-import type { AskStanding, Step } from '../feature-picks';
+import { appIncentiveRef, askStanding, askStandingWords, cantPay, groupedWhere, nextFor, nextOf, nextSays, nextSteps, programSteps } from '../feature-picks';
+import type { AskStanding, GroupedWhere, Step } from '../feature-picks';
 import { kindLabel, kindName } from '../app-kinds';
 import { KNOWN_REFUSAL_CODES as KNOWN_CODES, unknownCodeWords } from '../refusal-fields';
 import { contextOf } from '../context';
@@ -299,11 +299,11 @@ export async function appsRequests(input: CommandInput): Promise<number> {
   /** What the sends of an open ask whose latest try failed came to, read from the request itself (review round 6, C6-2). */
   const reaches = new Map<string, SendReach>();
   /** Where each open incentive ask stands by its program (review round 9, C9-1 and C9-2). */
-  let standings = new Map<string, { program: number; standing: AskStanding }>();
+  let standings = new Map<string, { program: number; standing: AskStanding; where?: GroupedWhere }>();
   /** The tool's own words for an ask whose program no longer pays through its app, in place of Siren's reason. */
   const standingWhy = (row: AppRequestRecord) => {
     const one = standings.get(row.id);
-    return one === undefined ? undefined : askStandingWords(one.program, one.standing, row.status);
+    return one === undefined ? undefined : askStandingWords(one.program, one.standing, row.status, one.where);
   };
   // Short ids until a lookup shows this Siren can't find one, then whole ones.
   let label: IdLabel = shortId;
@@ -656,16 +656,17 @@ const STANDING_STATUSES: readonly string[] = ['pending', 'sent', 'needs_attentio
  * round 9, C9-1 and C9-2), by request id, read with one program read each.
  * An ask whose program the tool couldn't read is left out.
  */
-export async function askStandingsOf(run: Pick<CommandContext, 'siren'>, rows: ReadonlyArray<Pick<AppRequestRecord, 'id' | 'kind' | 'mode' | 'status' | 'subject' | 'feature'>>): Promise<Map<string, { program: number; standing: AskStanding }>> {
+export async function askStandingsOf(run: Pick<CommandContext, 'siren'>, rows: ReadonlyArray<Pick<AppRequestRecord, 'id' | 'kind' | 'mode' | 'status' | 'subject' | 'feature'>>): Promise<Map<string, { program: number; standing: AskStanding; where?: GroupedWhere }>> {
   const open = rows.filter((row) => row.kind === 'incentiveType' && row.mode !== 'tell' && STANDING_STATUSES.includes(row.status));
-  const found = new Map<string, { program: number; standing: AskStanding }>();
+  const found = new Map<string, { program: number; standing: AskStanding; where?: GroupedWhere }>();
   if (open.length === 0) return found;
   const programs = await askProgramsOf(run, open.map(askProgramId).filter((id): id is number => id !== undefined));
   for (const row of open) {
     const program = askProgramId(row);
     if (program === undefined || !programs.has(program)) continue;
     const standing = askStanding(programs.get(program), row.feature);
-    if (standing !== undefined) found.set(row.id, { program, standing });
+    const where = groupedWhere(programs.get(program), row.feature);
+    if (standing !== undefined) found.set(row.id, where === undefined ? { program, standing } : { program, standing, where });
   }
   return found;
 }
@@ -788,7 +789,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   // Review round 9, C9-1 and C9-2: an open ask whose program pays another way now or is deleted earns nothing from the
   // app, so the view says so in place of Siren's reason, which may still say to turn the app on and send it again.
   const standing = (await askStandingsOf(run, [request])).get(request.id);
-  const lost = standing === undefined ? undefined : askStandingWords(standing.program, standing.standing, request.status);
+  const lost = standing === undefined ? undefined : askStandingWords(standing.program, standing.standing, request.status, standing.where);
   const [mark, word, paint] = stateOf(out, request, reach, standing?.standing);
   // Review round 10, C10-1: a request whose feature Siren deleted can't be sent, whatever Siren's note says.
   const gone = resendable(request) && request.status !== 'answered' && featureGone(app, request);
@@ -886,6 +887,9 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
     for (const step of nextSteps(nextFor(standing!.standing as 'trashed' | 'inactive', request.status), standing!.program, short, (words) => run.command(words))) run.print(out.next(stepLine(out, step)));
     return 0;
   }
+  // Review round 12, R12-n1: Siren may pay a grouped program's sale at another program in the group, and refuses every
+  // answer and send while that one is off, so the state says so and no answer or send is offered.
+  if (standing?.standing === 'grouped' && STANDING_STATUSES.includes(request.status)) return 0;
   if (request.status === 'answered' || !resendable(request) || app === undefined || standing?.standing === 'moved' || standing?.standing === 'deleted' || (queued && app.status === 'active' && feature?.status !== 'archived')) return 0;
   const short = (await idLabelFor(run, id, start))(id);
   run.print('');
@@ -1269,7 +1273,7 @@ async function movedProgramRefusal(run: ReturnType<typeof contextOf>, error: unk
   if (programId === undefined) return undefined;
   // Review round 9, C9-2: from the Siren fix on PR 1188, an answer to an ask whose program was deleted gets the same 409.
   const standing = askStanding((await askProgramsOf(run, [programId])).get(programId), request.feature);
-  if (standing === undefined || standing === 'pays' || cantPay(standing)) return undefined;
+  if (standing === undefined || standing === 'pays' || standing === 'grouped' || cantPay(standing)) return undefined;
   const said = sentence(clean(error.message.replace(/^Siren: /, '')));
   const headline = standing === 'deleted' ? `Program ${programId} is deleted, so Siren took no answer.` : `Program ${programId} no longer pays through ${clean(request.feature)}, so Siren took no answer.`;
   return new CliRefusal(headline, {

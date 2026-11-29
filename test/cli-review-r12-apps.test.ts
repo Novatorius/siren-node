@@ -172,7 +172,7 @@ describe('review round 12, R12-n2 and R12-n4: the run again waits for every requ
     const h = live(siren(ON_APP, [r10.ask15872cf0], ACTIVE, (request, path) => (request.method === 'PUT' && path === `/apps/${KEY}` ? reply(409, waiting('Open.', 'archive_feature', many)) : undefined)));
     h.write('siren.app.json', NO_NOTIFY);
     expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
-    expect(h.err()).toContain(`Once the other 1 is cleared too, run siren apps apply${LIVE} again.`);
+    expect(h.err()).toContain(`Once that one is cleared too, run siren apps apply${LIVE} again.`);
     expect(h.err()).not.toContain('Then run siren apps apply');
   });
 
@@ -182,5 +182,47 @@ describe('review round 12, R12-n2 and R12-n4: the run again waits for every requ
     const h = live(siren(ON_APP, [r10.ask15872cf0], ACTIVE, (request, path) => (request.method === 'DELETE' && path === `/apps/${KEY}` ? reply(409, refused) : undefined)));
     expect(await h.run(['apps', 'delete', KEY, '--yes', '--base-url', UAT, '--live'])).toBe(1);
     expect(h.err()).toContain(`Once every open request is cleared, run siren apps delete ${KEY} --yes${LIVE}.`);
+  });
+});
+
+/*
+ * R12-n1 until Siren names the program a request waits on: a program in a group that is in the trash or off may have
+ * its sale paid at another program in the group, and Siren refuses every answer and send while that one is off. The
+ * views and the guard say so, and offer no answer, send or wait.
+ */
+describe('review round 12, R12-n1: an ask whose program is in a group and in the trash or off', () => {
+  const GROUPED_OFF = { '/programs/77': { ...r10.program77Restored, programGroupId: 10 } };
+  const GROUPED_TRASHED = { '/programs/77': { ...r10.program77Trashed, programGroupId: 10 } };
+  const SAYS = 'and it sits in program group 10, so Siren may pay this sale at another program in that group. If that program is off too, Siren takes no answer for this ask';
+
+  it('the view of a held ask offers no answer or send', async () => {
+    const h = live(siren(ON_APP, [r10.ask15872cf0], GROUPED_OFF));
+    expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT])).toBe(0);
+    const out = flat(`${h.out()}${h.err()}`);
+    expect(out).toContain(`Program 77 is off, ${SAYS}`);
+    expect(out).not.toContain('apps answer');
+    expect(out).not.toContain('apps resend');
+  });
+
+  it('the view of a sent ask says no wait for the app', async () => {
+    const h = live(siren(ON_APP, [SENT_ASK], GROUPED_TRASHED));
+    expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT])).toBe(0);
+    const out = flat(`${h.out()}${h.err()}`);
+    expect(out).toContain(`Program 77 is in the trash, ${SAYS}`);
+    expect(out).not.toMatch(/wait for the app|apps resend|apps answer/);
+  });
+
+  it('the guard gives the group and the close, and no answer or wait', async () => {
+    const guard = (request: HttpRequest, path: string) => (request.method === 'PUT' && path === `/apps/${KEY}` ? reply(409, waiting('Open app requests wait on this feature.', 'archive_feature', [ASK_ROW])) : undefined);
+    const NO_PAYS = JSON.stringify({ version: 1, apps: { [KEY]: { name: 'CLI review r10', description: '', url: 'https://cli-review-r10.example.com/siren', features: { notify: { kind: 'postConversionAction', name: 'Approved conversions' } } } } }, null, 2);
+    for (const [ask, programs] of [[r10.ask15872cf0, GROUPED_OFF], [SENT_ASK, GROUPED_TRASHED]] as const) {
+      const h = live(siren(ON_APP, [ask], programs, guard));
+      h.write('siren.app.json', NO_PAYS);
+      expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
+      const err = h.err();
+      expect(err).toContain(`Ask 15872cf0 about sale 7794: Program 77 is ${programs === GROUPED_OFF ? 'off' : 'in the trash'}, and it sits in program group 10, so Siren may pay the sale at another program in that group.`);
+      expect(err).toContain(`Close it to clear it now, which can't be undone and sets the sale aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`);
+      expect(err).not.toMatch(/apps answer|apps resend|wait for the app/);
+    }
   });
 });
