@@ -86,6 +86,37 @@ export function resolveTarget(flags: TargetFlags, env: Readonly<Record<string, s
   return { baseUrl, live: flags.live === true, addressFlag, ...(signedOut ? { signedOut: true } : {}) };
 }
 
+/** The origins of Siren Cloud's own deployments, live and sandbox. */
+const SIREN_ORIGINS: readonly string[] = [LIVE_BASE_URL, SANDBOX_BASE_URL].map((address) => new URL(address).origin);
+
+/**
+ * Refuses, before anything is sent, a run whose personal access token would
+ * go to a Siren nobody paired it with (Navigator problem 11684). A token
+ * goes to the Siren `SIREN_BASE_URL` names when that is set, since a script
+ * sets the two together. With `SIREN_BASE_URL` unset it goes only to Siren
+ * Cloud's own hosts, live and sandbox, or to the address the person typed in
+ * `--base-url`. So `--sandbox` or another `--base-url` never carries a token
+ * made for the Siren in `SIREN_BASE_URL`, which is how a coding agent that
+ * followed a hint sent a preview's token to the public sandbox.
+ */
+export function assertTokenTarget(target: Target, env: Readonly<Record<string, string | undefined>>): void {
+  const here = new URL(target.baseUrl).origin;
+  const fromEnv = env.SIREN_BASE_URL === '' ? undefined : env.SIREN_BASE_URL;
+  if (fromEnv !== undefined) {
+    const paired = checkedAddress(fromEnv, 'SIREN_BASE_URL');
+    if (new URL(paired).origin === here) return;
+    throw new CliRefusal(`SIREN_TOKEN is for ${hostName(paired)}, the Siren SIREN_BASE_URL names, and this command is for ${hostName(target.baseUrl)}.`, {
+      why: 'A personal access token goes only to the Siren it was paired with, so nothing was sent.',
+      fixText: `Unset SIREN_TOKEN to use your session for ${hostName(target.baseUrl)}, or set SIREN_BASE_URL to ${target.baseUrl} if the token was made there.`,
+    });
+  }
+  if (SIREN_ORIGINS.includes(here) || target.addressFlag.startsWith(' --base-url ')) return;
+  throw new CliRefusal(`SIREN_TOKEN goes only to a Siren you name, and nothing named ${hostName(target.baseUrl)}.`, {
+    why: 'A personal access token goes to Siren Cloud, or to the address in --base-url or SIREN_BASE_URL, so nothing was sent.',
+    fixText: `Set SIREN_BASE_URL to ${target.baseUrl} if the token was made there, or unset SIREN_TOKEN to use your session.`,
+  });
+}
+
 /**
  * The commands that change a live organization, so take `--live` there.
  * Every other command reads, works offline, or, like login and logout,

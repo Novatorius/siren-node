@@ -13,7 +13,7 @@ import type { LoginEnd } from '../login-view';
 import type { Style } from '../style';
 import { DeviceSignIn, PasswordSignIn, askLine, readPassword } from '../session-auth';
 import type { Edition, EmailConfirmationWindow, LoginResult, Membership, PersonalToken, SessionTokens } from '../session-auth';
-import { CliRefusal, CliUsageError, assertEditionAllowed, assertSessionMatches, hostName, httpDetail } from '../targets';
+import { CliRefusal, CliUsageError, assertEditionAllowed, assertSessionMatches, assertTokenTarget, hostName, httpDetail } from '../targets';
 
 /*
  * `siren signup`, `login`, `logout`, `orgs` and `use`: signing a person in
@@ -375,6 +375,8 @@ export async function whoami(input: CommandInput): Promise<number> {
 
 /** `whoami` with SIREN_TOKEN set: what Siren says about the token, which no command line flag hides. */
 async function whoamiToken(run: CommandContext, token: string, json: boolean): Promise<number> {
+  // Navigator problem 11684: the token goes only to the Siren it was paired with.
+  assertTokenTarget(run.target, run.io.env);
   const edition = (await run.targetEdition()) === 'production' ? 'live' : 'sandbox';
   let about: PersonalToken;
   try {
