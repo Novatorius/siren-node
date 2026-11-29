@@ -77,7 +77,9 @@ const ONE_ID = 'apr_e221f712e2dd08c2daa566d3ac5ce340';
 describe('apps-sdk-followups-1: siren apps requests <id> reads the one request', () => {
   it('reads it with GET /apps/requests/{id}, and shows its state and why, the data Siren sent, and that a tell takes no answer', async () => {
     // The last call is the idPrefix lookup that shows the tip's short id finds it (CLI pass 3, must-fix 1).
-    const h = harness([renamedReply(ONE), reply(200, [appRecord({ id: 1 })]), reply(200, []), reply(200, { requests: [{ id: ONE_ID }], total: 1 })]);
+    // Review round 10, C10-1: the app holds the tell's feature, app:1, since a tell whose feature is gone gets the close alone.
+    const app = appRecord({ id: 1 });
+    const h = harness([renamedReply(ONE), reply(200, [{ ...app, features: [...app.features, { ...app.features[0]!, id: 1, ref: 'app:1', appId: 1 }] }]), reply(200, []), reply(200, { requests: [{ id: ONE_ID }], total: 1 })]);
     h.signedIn();
     expect(await h.run(['apps', 'requests', ONE_ID]), h.err()).toBe(0);
     expect(h.paths()).toEqual([`GET /apps/requests/${ONE_ID}`, 'GET /apps', 'GET /apps/acme-payouts/deliveries', 'GET /apps/requests']);

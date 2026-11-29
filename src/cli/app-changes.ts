@@ -370,8 +370,24 @@ export interface DroppedLine {
   waitingAsks?: number;
   /** How many of them Siren drops or pays nothing for, since their program no longer pays through the feature. */
   droppedAsks?: number;
+  /** How many of them Siren holds while their program is in the trash (review round 10, C10-2). */
+  trashedAsks?: number;
+  /** The tells Siren holds for a person about a feature it deletes, which then can't be sent (review round 10, C10-1). */
+  heldTells?: string[];
   /** What becomes of its deleted records and its open asks, with the command that lists the asks, printed after the records. */
   after?: string;
+}
+
+/** The tells Siren holds for a person about one feature, and the commands that clear them, for {@link droppedLine}. */
+export interface HeldTells {
+  /** Each tell's id. */
+  ids: string[];
+  /** Each tell's short id, as the commands take it. */
+  shorts: string[];
+  /** The close command for one short id. */
+  close: (short: string) => string;
+  /** The command that lists them. */
+  list: string;
 }
 
 /**
@@ -383,12 +399,28 @@ export interface DroppedLine {
 export interface AskSplit {
   waiting: number;
   dropping: Array<{ program: number; standing: 'moved' | 'deleted'; asks: number }>;
+  /** The asks of each program in the trash, which Siren holds until a restore or a purge (review round 10, C10-2). */
+  trashed?: Array<{ program: number; asks: number }>;
 }
 
 /** `program 63`, `programs 63 and 64`. */
 function programsNamed(ids: readonly number[]): string {
   const sorted = [...ids].sort((a, b) => a - b).map(String);
   return sorted.length === 1 ? `Program ${sorted[0]!}` : `Programs ${sorted.slice(0, -1).join(', ')} and ${sorted.at(-1)!}`;
+}
+
+/**
+ * What becomes of the open asks of programs in the trash (review round 10,
+ * C10-2): from PR 1188's 4ceacdc60d Siren holds them until the program is
+ * restored or purged, and only a purge drops them.
+ */
+function trashedWords(trashed: NonNullable<AskSplit['trashed']>): string[] {
+  if (trashed.length === 0) return [];
+  const n = trashed.reduce((sum, one) => sum + one.asks, 0);
+  const one = trashed.length === 1;
+  return [
+    `${programsNamed(trashed.map((t) => t.program))} ${one ? 'is' : 'are'} in the trash, so Siren holds ${one ? 'its' : 'their'} ${n === 1 ? 'open ask' : `${n} open asks`} until ${one ? 'the program is' : 'each is'} restored or purged. A purge drops ${n === 1 ? 'it' : 'them'}, and ${n === 1 ? 'that sale earns' : 'those sales earn'} nothing from the app.`,
+  ];
 }
 
 /** What becomes of the open asks whose programs no longer pay through the feature, a sentence for moved programs and one for deleted ones. */
@@ -411,9 +443,11 @@ function droppingWords(dropping: AskSplit['dropping']): string[] {
 }
 
 /**
- * What a deleted record that still selects the feature costs (review round
- * 9, C9-n5): nothing, since it pays no one, but it keeps the feature
- * archived until it selects something else.
+ * What a record in the trash that still selects the feature costs (review
+ * round 9, C9-n5): it keeps the feature archived until it is purged or
+ * selects something else. From PR 1188's 4ceacdc60d a restore brings it
+ * back, so the line claims nothing about what it earns (review round 10,
+ * C10-2).
  */
 function deletedRecordsWords(item: AppFeature, deleted: readonly DroppedRecord[]): string | undefined {
   if (deleted.length === 0) return undefined;
@@ -424,7 +458,7 @@ function deletedRecordsWords(item: AppFeature, deleted: readonly DroppedRecord[]
   const named = `${word.charAt(0).toUpperCase()}${word.slice(1)}${one ? '' : 's'} ${one ? ids[0]! : `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)!}`}`;
   const incentive = item.kind === FeatureKind.IncentiveType;
   const instead = incentive ? `give ${one ? 'it' : 'each'} another incentiveType` : `pick something else on ${one ? 'it' : 'each'}`;
-  return `${named} ${one ? 'is' : 'are'} in the trash, so ${one ? 'it' : 'they'} ${incentive ? `${one ? 'earns' : 'earn'} nothing either way, and ${one ? 'keeps' : 'keep'}` : `${one ? 'keeps' : 'keep'}`} ${item.key} archived until you ${instead}.`;
+  return `${named} ${one ? 'is' : 'are'} in the trash, and ${one ? 'keeps' : 'keep'} ${item.key} archived until you purge ${one ? 'it' : 'them'} or ${instead}.`;
 }
 
 /**
@@ -444,7 +478,7 @@ function deletedRecordsWords(item: AppFeature, deleted: readonly DroppedRecord[]
  * program. Without it, an incentive type no live record selects has asks
  * only for programs that pay another way now.
  */
-export function droppedLine(item: AppFeature, uses: number | undefined, appName = 'the app', records: DroppedRecord[] = [], open = 0, list?: string, split?: AskSplit): DroppedLine {
+export function droppedLine(item: AppFeature, uses: number | undefined, appName = 'the app', records: DroppedRecord[] = [], open = 0, list?: string, split?: AskSplit, tells?: HeldTells): DroppedLine {
   const name = featureName(item.kind, item.key);
   if (uses === undefined) return { line: `removes feature ${name}: Siren archives it if a record selects it, and deletes it otherwise`, records: [], more: 0, openAsks: 0 };
   const deleted = records.filter((use) => use.trashed === true);
@@ -460,11 +494,22 @@ export function droppedLine(item: AppFeature, uses: number | undefined, appName 
   if (trashWords !== undefined) sentences.push(trashWords);
   if (waiting > 0) sentences.push(`Then ${waiting} ${openAskNoun(item.kind, waiting === 1)} on a person, since Siren holds an archived feature's open asks.${list === undefined ? '' : ` ${list} lists ${waiting === 1 ? 'it' : 'them'}.`}`);
   if (guessed) sentences.push(`No program pays through it now, so Siren drops its ${open === 1 ? 'open ask' : `${open} open asks`}, and ${open === 1 ? 'that sale earns' : 'those sales earn'} nothing from the app.`);
-  if (split !== undefined) sentences.push(...droppingWords(split.dropping));
+  if (split !== undefined) sentences.push(...droppingWords(split.dropping), ...trashedWords(split.trashed ?? []));
   const dropped = split === undefined ? (guessed ? open : 0) : split.dropping.reduce((sum, one) => sum + one.asks, 0);
-  const counts = { openAsks: open, ...(split === undefined ? {} : { waitingAsks: waiting, droppedAsks: dropped }) };
+  const held = split?.trashed?.reduce((sum, one) => sum + one.asks, 0) ?? 0;
+  const counts = { openAsks: open, ...(split === undefined ? {} : { waitingAsks: waiting, droppedAsks: dropped, ...(held > 0 ? { trashedAsks: held } : {}) }) };
   const after = sentences.length === 0 ? {} : { after: sentences.join(' ') };
-  if (uses === 0 && open === 0) return { line: `removes feature ${name}: nothing selects it, so Siren deletes it`, records: [], more: 0, openAsks: 0 };
+  if (uses === 0 && open === 0) {
+    const line = `removes feature ${name}: nothing selects it, so Siren deletes it`;
+    // Review round 10, C10-1: Siren's openRequests counts asks only, and it deletes the feature while it holds a tell
+    // for it, which can't be sent after that and stays open until a close.
+    if (tells === undefined || tells.ids.length === 0) return { line, records: [], more: 0, openAsks: 0 };
+    const one = tells.ids.length === 1;
+    const stranded = one
+      ? `Siren holds its tell ${tells.shorts[0]!} for you, and once the feature is gone the tell can't be sent and stays open. ${tells.close(tells.shorts[0]!)} clears it.`
+      : `Siren holds ${tells.ids.length} of its tells for you, and once the feature is gone they can't be sent and stay open. ${tells.list} lists them, and siren apps close clears each one.`;
+    return { line, records: [], more: 0, openAsks: 0, heldTells: tells.ids, after: stranded };
+  }
   if (uses === 0) return { line: `archives feature ${name}: no record selects it, and Siren keeps it while its open asks wait`, records: [], more: 0, ...counts, ...after };
   const selects = uses === 1 ? '1 record selects' : `${uses} records select`;
   // With no records to list, as from a Siren that names none, the line says only what Siren does.

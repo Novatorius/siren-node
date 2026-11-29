@@ -247,29 +247,60 @@ export function pickingRecords(item: AppFeature | undefined): PickingRecord[] {
 
 /**
  * Where an app's incentive ask stands by its program (review round 9, C9-1
- * and C9-2): `pays` while the program still pays through the ask's feature,
- * `moved` once it pays another way, and `deleted` once it is deleted or
- * gone. Siren drops a moved program's ask within five minutes and sets its
- * sale aside (PR 1188's 289fa1603d). A deleted program's sale earns nothing
- * from the app, whatever the answer. Read from the program's `status` and
- * `incentiveType` as `GET /programs/{id}` answers them. Siren keeps a
- * deleted program with the status `deleted`, so a program it answers 404
- * for, null here, or one the tool couldn't read stands undefined.
+ * and C9-2, and round 10, C10-2): `pays` while the program still pays
+ * through the ask's feature, `moved` once it pays another way, `trashed`
+ * while it sits in the trash, and `deleted` once it is purged. Siren drops a
+ * moved program's ask within five minutes and sets its sale aside (PR
+ * 1188's 289fa1603d). From PR 1188's 4ceacdc60d, Siren holds a trashed
+ * program's ask until a restore or a purge, and refuses an answer to it with
+ * 409 `app_request_program_trashed`. Only a purge drops it, with the
+ * `dropReason` `program_deleted`. Read from the program's `status` and
+ * `incentiveType` as `GET /programs/{id}` answers them: Siren serves a
+ * trashed program with the status `deleted`, and answers 404 for a purged
+ * one, which is null here. A program the tool couldn't read stands
+ * undefined.
  */
-export type AskStanding = 'pays' | 'moved' | 'deleted';
+export type AskStanding = 'pays' | 'moved' | 'trashed' | 'deleted';
 
 export function askStanding(program: { status?: unknown; incentiveType?: unknown } | null | undefined, feature: string): AskStanding | undefined {
   if (program === undefined) return undefined;
-  if (program === null) return undefined;
-  if (program.status === 'deleted') return 'deleted';
+  if (program === null) return 'deleted';
+  if (program.status === 'deleted') return 'trashed';
   if (program.incentiveType === undefined) return undefined;
   return appIncentiveRef(program.incentiveType) === feature ? 'pays' : 'moved';
+}
+
+/** True for a standing Siren drops the ask for: a program that pays another way now, or one purged. */
+export function dropsAsk(standing: AskStanding | undefined): standing is 'moved' | 'deleted' {
+  return standing === 'moved' || standing === 'deleted';
 }
 
 /** What becomes of one ask whose program no longer pays through its app, or undefined for one that still does. */
 export function askStandingWords(programId: number, standing: AskStanding | undefined): string | undefined {
   if (standing === 'moved') return `Program ${programId} pays another way now, so Siren drops this ask, and its sale earns nothing from the app.`;
-  // Siren's fix on PR 1188 (aefb664406) drops a deleted program's open ask too, within five minutes, and refuses its answer.
+  // Review round 10, C10-2: Siren holds a trashed program's ask, and a restored program comes back off, which pays nothing.
+  if (standing === 'trashed') return `Program ${programId} is in the trash, so Siren holds this ask and takes no answer for it. Restore the program and turn it on, then answer it.`;
+  // A purge drops the ask, as Siren's fix on PR 1188 (aefb664406) dropped a deleted program's, and refuses its answer.
   if (standing === 'deleted') return `Program ${programId} is deleted, so Siren drops this ask, and its sale earns nothing from the app.`;
   return undefined;
+}
+
+/** One step a view prints: a command with the words after it, or words alone where there is no command. */
+export interface Step {
+  command?: string;
+  words: string;
+}
+
+/**
+ * The steps that bring a trashed program back so its held ask can be
+ * answered (review round 10, C10-2). Siren restores a program as
+ * `inactive`, and an answer to an inactive program's ask pays nothing, so
+ * the steps turn it on too. feat/apps has no record commands, so the
+ * dashboard does it. pkt/cli-lean, which adds `siren programs`, gives the
+ * commands. `command` turns words into a command line with the flags that
+ * reach the same Siren.
+ */
+export function restoreSteps(programId: number, command: (words: string) => string): Step[] {
+  void command;
+  return [{ words: `Restore program ${programId} in the dashboard and turn it on, since a restored program comes back off.` }];
 }

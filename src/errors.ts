@@ -183,6 +183,12 @@ export const AppErrorCode = {
    * began to wait, and Siren then takes no answer to it.
    */
   Dropped: 'app_request_dropped',
+  /**
+   * 409 from the answer route: the program the ask's sale waits on is in the
+   * trash, so Siren used no answer and keeps the ask open until the program
+   * is restored or purged (Siren PR 1188, 4ceacdc60d). A purge drops it.
+   */
+  ProgramTrashed: 'app_request_program_trashed',
   /** 409 from the answer route: a person closed the request without a reward, so Siren went on without an answer (Siren PR 1188, A4-4). */
   RequestClosed: 'app_request_closed',
   /** 409 from the answer route: the request's feature is archived, so Siren holds the request for a person and uses no answer (Siren PR 1188, A4-1). */
