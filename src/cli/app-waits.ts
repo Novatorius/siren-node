@@ -2,7 +2,7 @@ import { AppErrorCode, AppRequestClearing, AppRequestNext, SirenError, appErrorC
 import type { App, AppRequestRecord } from '../record-types';
 import { askStandingsOf, shortId } from './commands/requests';
 import type { CommandContext } from './context';
-import { groupedHeldWords, groupedWords, nextFor, nextSays, nextSteps } from './feature-picks';
+import { groupedHeldWords, groupedWords, nextFor, nextSays, nextSteps, restoresFirst } from './feature-picks';
 import type { AskStanding, GroupedWhere } from './feature-picks';
 import { clean, unbroken } from './style';
 import { CliRefusal } from './targets';
@@ -165,6 +165,47 @@ function about(one: OpenRequest): string {
 }
 
 /**
+ * The lines for an ask from Siren's `next` code for it (PR 1188, b01ac33a3c):
+ * the program's steps for a program's code, named when the tool read the
+ * ask's own program and words alone when the program is another in its group,
+ * the answer for `answer`, the wait for `await_app` and `await_apply`, and the
+ * send that applies a held answer for `resend`. Each but `await_apply` gives
+ * the close as the other way. Undefined for a code this doesn't word.
+ */
+function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, short: string, sale: string, aside: string, close: string, run: (words: string, build?: boolean) => string, command: (words: string) => string): string[] | undefined {
+  const orClose = `Or close it, which can't be undone and ${aside.replace(/^which /, '')}:`;
+  if ((Object.values(AppRequestNext) as string[]).includes(code)) {
+    const next = code as AppRequestNext;
+    const standing = one.program?.standing;
+    if (one.program !== undefined && (standing === 'trashed' || standing === 'inactive')) {
+      const why = standing === 'trashed' ? 'is in the trash' : 'is off';
+      const lines = [`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren takes no answer for it yet. ${nextSays(next).replace(/\.$/, ':')}`];
+      for (const step of nextSteps(next, one.program.id, short, command, one.app?.key)) lines.push(step.command === undefined ? `\u00a0\u00a0${step.words}` : run(step.command, false));
+      return [...lines, orClose, close];
+    }
+    // The program that holds the sale up is another in the ask's group, or one the tool couldn't read, and the guard
+    // doesn't name it. The refusal of an answer does.
+    const said = one.program !== undefined && standing === 'grouped' ? groupedHeldWords(one.program.id, one.program.where, next) : `Siren says the program this sale waits on ${restoresFirst(next) ? 'is in the trash' : 'is off'}, so it takes no answer for it yet, and an answer it refuses names that program.`;
+    return [`Ask ${short}${sale}: ${said} Close it to clear it now, which can't be undone and ${aside.replace(/^which /, '')}:`, close];
+  }
+  switch (code) {
+    case AppRequestClearing.Answer:
+      // Only an incentive ask takes an answer that needs no values of its own (review round 5, C5-4).
+      return one.kind === 'incentiveType'
+        ? [`Ask ${short}${sale} needs you. Answer it, here with no reward, or close it, ${aside}:`, run(`apps answer ${short} --body '{"outcome":"none"}'`), close]
+        : [`Ask ${short}${sale} needs you. Answer it by hand, as this shows, or close it, ${aside}:`, run(`apps requests ${short}`), close];
+    case AppRequestClearing.AwaitApp:
+      return [`Ask ${short}${sale} waits for the app's answer. Close it, ${aside}, or wait for the app:`, close];
+    case AppRequestClearing.AwaitApply:
+      return [`Siren is applying the answer to ask ${short}${sale}, which ends it.`];
+    case AppRequestClearing.Resend:
+      return [`Ask ${short}${sale} holds an answer. Send it again to apply it:`, run(`apps resend ${short}`)];
+    default:
+      return undefined;
+  }
+}
+
+/**
  * The lines that clear each request, a sentence that says where it stands
  * and what clears it, then each command on a line of its own, indented with
  * no-break spaces so it prints whole (review round 5, C5-4). An ask that
@@ -197,14 +238,26 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
     const sale = about(one);
     const aside = one.saleId === null ? 'which sets aside what waits on it' : 'which sets the sale aside';
     const standing = one.program?.standing;
+    // A program that pays another way, or a row gone some other way than a purge, makes Siren drop the ask on its own.
+    if (one.program !== undefined && (standing === 'moved' || standing === 'deleted')) {
+      const why = standing === 'moved' ? 'pays another way now' : 'is deleted';
+      lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren drops it within five minutes. Close it now, ${aside}:`, close);
+      continue;
+    }
+    // Review round 12: from PR 1188's b01ac33a3c each listed request carries `next`, Siren's code for how a person clears
+    // it, so the lines follow that code and the guard, the request's refusal and Siren's message agree. Without a code,
+    // from an older Siren, the lines below read it from the request and its program.
+    const fromCode = one.next === undefined || (one.kind !== undefined && ANSWER_ONLY.includes(one.kind)) ? undefined : codeLines(one, one.next, short, sale, aside, close, run, command);
+    if (fromCode !== undefined) {
+      lines.push(...fromCode);
+      continue;
+    }
     if (one.program !== undefined && (standing === 'trashed' || standing === 'inactive')) {
       // Review round 12, R12-2: the program's steps come first, as every view gives them, and the close, which gives up
       // the sale, is the other way.
       const why = standing === 'trashed' ? 'is in the trash' : 'is off';
-      // Siren's code for the ask, from PR 1188's b01ac33a3c, or the one its refusal would give, from the ask's status. An
-      // ask that holds an answer is sent again to apply it.
-      const fallback = one.holdsAnswer === true ? (standing === 'trashed' ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend) : nextFor(standing, one.status ?? 'needs_attention');
-      const next = one.next !== undefined && (Object.values(AppRequestNext) as string[]).includes(one.next) ? (one.next as AppRequestNext) : fallback;
+      // The code its refusal would give, from the ask's status. An ask that holds an answer is sent again to apply it.
+      const next = one.holdsAnswer === true ? (standing === 'trashed' ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend) : nextFor(standing, one.status ?? 'needs_attention');
       lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren takes no answer for it yet. ${nextSays(next).replace(/\.$/, ':')}`);
       for (const step of nextSteps(next, one.program.id, short, command, one.app?.key)) lines.push(step.command === undefined ? `  ${step.words}` : run(step.command, false));
       lines.push(`Or close it, which can't be undone and ${aside.replace(/^which /, '')}:`, close);
@@ -223,19 +276,9 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
       continue;
     }
     // Review round 12, R12-n1: Siren may pay a grouped program's sale at another program in the group, and refuses every
-    // answer while that one is off. Siren's code, from PR 1188's b01ac33a3c, says whether it is: a program's code means
-    // it is, so no answer or wait is offered and the close is the one sure way, and any other code clears as its status
-    // says. With no code, from an older Siren, the tool can't tell, so it offers the close alone.
-    const plain = one.next !== undefined && (Object.values(AppRequestClearing) as string[]).includes(one.next);
-    if (one.program !== undefined && standing === 'grouped' && !plain) {
-      const said = one.next === undefined ? groupedWords(one.program.id, one.program.where).replace('this sale', 'the sale').replace('this ask', 'it') : groupedHeldWords(one.program.id, one.program.where, one.next as AppRequestNext);
-      lines.push(`Ask ${short}${sale}: ${said} Close it to clear it now, which can't be undone and ${aside.replace(/^which /, '')}:`, close);
-      continue;
-    }
-    // A program that pays another way, or a row gone some other way than a purge, makes Siren drop the ask on its own.
-    if (one.program !== undefined && (standing === 'moved' || standing === 'deleted')) {
-      const why = standing === 'moved' ? 'pays another way now' : 'is deleted';
-      lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren drops it within five minutes. Close it now, ${aside}:`, close);
+    // answer while that one is off. Without Siren's code the tool can't tell whether it is, so it offers the close alone.
+    if (one.program !== undefined && standing === 'grouped') {
+      lines.push(`Ask ${short}${sale}: ${groupedWords(one.program.id, one.program.where).replace('this sale', 'the sale').replace('this ask', 'it')} Close it to clear it now, which can't be undone and ${aside.replace(/^which /, '')}:`, close);
       continue;
     }
     if (one.status === 'needs_attention') {
