@@ -145,6 +145,14 @@ describe("review round 5, C5-1 and C5-n2: a closed ask reads from Siren's code, 
     expect(named.out()).toContain("This sale earned no reward. A person closed CLI review r5's request without a reward.");
   });
 
+  it('7645 closed: says once that a person closed it, with no rule line and no step that says it again (fix walk)', async () => {
+    const h = await explainLive(7645, [reply(200, r5.chain7645), reply(200, REGISTRY), reply(200, r5.program43AsApp), reply(200, NO_NOTES), reply(200, r5.requests), reply(200, [r5.app29])]);
+    const out = flat(h.out());
+    expect(out.match(/closed/g)).toHaveLength(1);
+    expect(out).not.toContain('pays what CLI review r5 decides');
+    expect(out).toContain('(program 43), not credited');
+  });
+
   it("7625: reads no name out of Siren's close note, so the words match the ones after the app is gone", async () => {
     const h = await explainLive(7625, [reply(200, r4.chain7625), reply(200, REGISTRY), reply(200, r4.program37), reply(200, NO_NOTES), reply(200, r4.requests), reply(200, [])]);
     expect(h.out()).toContain("This sale earned no reward. A person closed the app's request without a reward.");
@@ -209,9 +217,9 @@ describe('review round 5, C5-4: explain prints every command whole on a line of 
 describe('review round 5, C5-5: the test sale names the way to a sale that asks the app', () => {
   it('7637: a real sale on the same visit, with the opportunity as its trackingId, on its own line', async () => {
     const h = await explainLive(7637, testSaleReplies());
-    expect(h.out()).toContain(`  A real sale on the same visit asks the app:\n  siren post /event/sale -d source=siren-cli -d externalId=real-sale-7637 -d total=5 -d trackingId=39791 -d currency=USD --base-url ${UAT} --live\n`);
+    expect(h.out()).toContain(`  A real sale on the same visit asks the app:\n  siren post /event/sale -d source=siren-cli -d externalId=real-sale-7637 -d total=5.00 -d currency=USD -d trackingId=39791 --base-url ${UAT} --live\n`);
     const json = await explainLive(7637, testSaleReplies(), '--json');
-    expect(JSON.parse(json.out()).next).toEqual([`siren post /event/sale -d source=siren-cli -d externalId=real-sale-7637 -d total=5 -d trackingId=39791 -d currency=USD --base-url ${UAT} --live`]);
+    expect(JSON.parse(json.out()).next).toEqual([`siren post /event/sale -d source=siren-cli -d externalId=real-sale-7637 -d total=5.00 -d currency=USD -d trackingId=39791 --base-url ${UAT} --live`]);
   });
 });
 

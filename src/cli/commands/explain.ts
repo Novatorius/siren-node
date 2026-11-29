@@ -3,7 +3,7 @@ import { parseJsonBody } from '../../http';
 import { contextOf } from '../context';
 import type { CommandInput } from '../context';
 import { recordLink } from '../links';
-import { currenciesFor, moneyText, resolveCurrencyDefinition, toShownAmount } from '../money';
+import { currenciesFor, currencyDecimalPlaces, moneyText, resolveCurrencyDefinition, toShownAmount } from '../money';
 import type { CurrencyDefinitions } from '../money';
 import { orgScope } from '../org';
 import { day } from '../record-view';
@@ -109,9 +109,10 @@ export function testSaleSummary(explained: Pick<Explanation, 'earned' | 'testSal
  */
 export function realSaleCommand(sale: { id: number; amount: number | null; currency: string | null }, opportunityId: number, definitions: CurrencyDefinitions): string {
   const definition = resolveCurrencyDefinition(sale.currency, definitions);
-  const total = sale.amount === null ? 10 : toShownAmount(sale.amount, definition);
+  // The same command test-sales create prints, which the round 5 fix walk ran as printed on PR 1188's preview.
+  const total = (sale.amount === null ? 10 : toShownAmount(sale.amount, definition)).toFixed(currencyDecimalPlaces(definition));
   const currency = sale.currency ?? definition?.code;
-  return `post /event/sale -d source=siren-cli -d externalId=real-sale-${sale.id} -d total=${total} -d trackingId=${opportunityId}${currency === undefined || currency === '' ? '' : ` -d currency=${clean(currency)}`}`;
+  return `post /event/sale -d source=siren-cli -d externalId=real-sale-${sale.id} -d total=${total}${currency === undefined || currency === '' ? '' : ` -d currency=${clean(currency)}`} -d trackingId=${opportunityId}`;
 }
 
 /**
@@ -227,19 +228,9 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
  * summary says what Siren waits for, so the step doesn't say it again
  * (review round 5, C5-6).
  */
-function appDecidedOutcome(code: AppDecided, app: string | undefined): string {
-  const who = app ?? 'the app';
-  switch (code) {
-    case 'app_deciding':
-      // The summary says whether the app is off, its feature archived, the ask held or the sale behind another.
-      return 'not credited yet';
-    case 'app_gave_nothing':
-      return `${who} gave it nothing`;
-    case 'app_closed':
-      return 'closed by a person, with no reward';
-    default:
-      return `set aside, as Siren stopped waiting for ${who}`;
-  }
+function appDecidedOutcome(code: AppDecided): string {
+  // The summary says whether the app is off, gave nothing, a person closed its ask or Siren stopped waiting (review round 5 fix walk).
+  return code === 'app_deciding' ? 'not credited yet' : 'not credited';
 }
 
 /** The summary for a sale whose program pays no conversion type the sale is, review round 4, C4-1. The fix line is added where the command is built. */
@@ -444,7 +435,7 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
       const outcome = won
         ? 'won the sale'
         : decided !== undefined
-          ? appDecidedOutcome(decided, appFor(programId))
+          ? appDecidedOutcome(decided)
           : asksNoApp
             ? 'earned nothing, as this is a test sale'
             : state === 'open'
@@ -1060,9 +1051,9 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   const commandLine = (command: string) => (out.rich ? `  ${out.dim('›')} ${command}` : `  ${command}`);
   const nextLines = (step: NextStep) => [...para(step.lead), ...step.commands.map(commandLine)];
   const lines = [out.bold(out.rich ? hanging('', headline, '  ', width) : headline), '', ...para(explained.summary)];
-  // Review round 1: the rule or rate behind each reward. Review round 5, C5-6: while the app decides, the summary
-  // already says the app pays what it decides, so its rule line isn't printed again.
-  const deciding2 = new Set(explained.appDecided.filter((one) => one.code === 'app_deciding' && one.programId !== null).map((one) => one.programId));
+  // Review round 1: the rule or rate behind each reward. Review round 5, C5-6: while an app decides, and once it decided
+  // nothing, the summary already names the app, so its rule line isn't printed again.
+  const deciding2 = new Set(explained.appDecided.filter((one) => one.programId !== null).map((one) => one.programId));
   for (const rule of extras.rules) {
     if (explained.earned.length === 0 && deciding2.has(rule.program.id) && isAppIncentive(rule.incentive.id)) continue;
     lines.push(...para(rule.text));

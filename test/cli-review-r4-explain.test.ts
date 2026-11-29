@@ -110,7 +110,9 @@ describe("review round 4, C4-2: explain knows every one of Siren's codes", () =>
     expect(real.chain7625.chains[0].paths[0].notCredited).toBe('app_closed');
     // Review round 5, C5-1 and C5-n2: the code says a person closed it, and the tool reads no name out of Siren's note.
     expect(out).toContain("This sale earned no reward. A person closed the app's request without a reward.");
-    expect(out).toContain('closed by a person, with no reward');
+    // Review round 5 fix walk: the summary says it, so the step only says the engagement wasn't credited.
+    expect(out).toContain('(program 37), not credited');
+    expect(out).not.toContain('closed by a person');
     expect(out).not.toContain("didn't answer in time");
     expect(out).not.toContain('no engagement won it');
     expect(out).not.toContain(', lost');
@@ -122,9 +124,9 @@ describe("review round 4, C4-2: explain knows every one of Siren's codes", () =>
     const aside = await explainLive(7625, [reply(200, withCode(real.chain7625, 'app_set_aside')), reply(200, REGISTRY), reply(200, PROGRAM_37_AS_MADE), reply(200, NO_NOTES), reply(200, { requests: [{ ...request('apr_96536d22'), appId: 25 }] }), reply(200, [R4_APP()])]);
     // Review round 5, C5-1: app_set_aside says Siren stopped waiting. PR 1188's head gives a person's close app_closed.
     expect(flat(aside.out())).toContain('This sale earned no reward. Siren stopped waiting for CLI review r4, so it set the sale aside.');
-    expect(flat(aside.out())).toContain('set aside, as Siren stopped waiting for CLI review r4');
+    expect(flat(aside.out())).toContain('(program 37), not credited');
     const timedOut = await explainLive(7625, [reply(200, withCode(real.chain7625, 'app_set_aside')), reply(200, REGISTRY), reply(200, PROGRAM_37_AS_MADE), reply(200, NO_NOTES), reply(200, { requests: [{ ...request('apr_96536d22'), appId: 25, lastError: 'Set aside: the app did not answer within 24 hours.' }] }), reply(200, [R4_APP()])]);
-    expect(flat(timedOut.out())).toContain('set aside, as Siren stopped waiting for CLI review r4');
+    expect(flat(timedOut.out())).toContain('This sale earned no reward. Siren stopped waiting for CLI review r4, so it set the sale aside.');
   });
 
   it("gives each code Siren's chain has its own words, and never the old lost sentence", async () => {
