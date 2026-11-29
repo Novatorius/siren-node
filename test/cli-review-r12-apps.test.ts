@@ -151,7 +151,7 @@ describe('review round 12, R12-2: an ask on an off or trashed program gets its s
     const column = (start: string) => lines.find((line) => line.trimStart().startsWith(start))?.search(/\S/);
     expect(column('siren apps close 15872cf0')).toBe(4);
     expect(column('siren apps answer 15872cf0')).toBe(4);
-    expect(column(TURN_ON)).toBe(4);
+    expect(column(GUARD_TURN_ON.trim())).toBe(4);
   });
 
   it('a sent ask on an off program: the turn-on, then Siren waits for the app, with no answer offered', async () => {
