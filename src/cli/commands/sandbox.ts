@@ -28,6 +28,7 @@ export const COPIED_STANZAS = ['tracking', 'commerce', 'currencies', 'customEven
 
 /** The stanzas that are lists of records, with their nouns. */
 const RECORD_STANZAS: ReadonlyArray<readonly [string, string, string, string]> = [
+  ['currencies', 'Currencies', 'currency', 'currencies'],
   ['programs', 'Programs', 'program', 'programs'],
   ['programGroups', 'Groups', 'program group', 'program groups'],
   ['collaboratorGroups', 'Groups', 'collaborator group', 'collaborator groups'],

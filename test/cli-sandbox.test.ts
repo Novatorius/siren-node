@@ -38,6 +38,7 @@ function exported() {
       version: 1,
       name: 'Exported configuration',
       tracking: { cookieDays: 30 },
+      currencies: { PTS: { code: 'PTS', name: 'Points', symbol: 'pts', symbolPosition: 'after', exchangeRate: 100 } },
       programs: [
         { name: 'Partners', postConversionActions: [{ type: 'app:11' }, { type: 'emailCollaborator' }] },
         { name: 'Affiliates', sorter: 'app:12' },
@@ -176,6 +177,8 @@ describe('sandbox: siren sandbox create', () => {
     const out = h.out();
     expect(out).toContain('Copied Acme into a sandbox organization');
     expect(out).toContain('acme-sandbox on sandbox.sirenaffiliates.com');
+    // The points a program pays in come across with it, and the report says so.
+    expect(out).toMatch(/Currencies +1 copied/);
     expect(out).toMatch(/Apps +acme-payouts \(no address, run siren listen or set one\)/);
     expect(out).toContain('collaborators');
     expect(out).toContain('1 programs, the export leaves them out');
