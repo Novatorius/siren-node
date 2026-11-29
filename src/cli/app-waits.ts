@@ -69,7 +69,9 @@ export function waitingOf(error: unknown): Waiting | undefined {
       feature: typeof one.feature === 'string' && one.feature !== '' ? one.feature : null,
       saleId: typeof one.saleId === 'number' && Number.isInteger(one.saleId) && one.saleId > 0 ? one.saleId : null,
     }));
-  const count = typeof data.count === 'number' && data.count >= requests.length ? data.count : requests.length;
+  // An app's delete counts them in `openRequests` (PR 1188, db8c05ef47), the guard in `count`.
+  const counted = typeof data.count === 'number' ? data.count : typeof data.openRequests === 'number' ? data.openRequests : undefined;
+  const count = counted !== undefined && counted >= requests.length ? counted : requests.length;
   if (code === AppErrorCode.AppInUse && requests.length === 0) return undefined;
   return { count, requests };
 }

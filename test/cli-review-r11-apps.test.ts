@@ -112,6 +112,18 @@ describe('review round 11: Siren refuses a change while app requests wait, and t
     expect(h.err()).not.toContain('apps answer');
   });
 
+  // The fix walk on PR 1188's db8c05ef47: an app's delete counts its requests in openRequests. pkt/cli-lean, which
+  // prints the records' moves, checks that the requests' lines come first.
+  it('apps delete counts the requests by openRequests', async () => {
+    const app = { ...r10.app43, features: r10.app43.features.map((item: Record<string, unknown>) => ({ ...item, uses: 2, openRequests: 1, usedBy: [{ record: 'program', id: 77, name: 'CLI review r10 d' }] })) };
+    const refused = { error: { message: 'The app is in use.', code: 'app_in_use', context: { reason: 'app_in_use', uses: { 'app:95': 2 }, openRequests: 8, requests: [ASK_ROW] } } };
+    const h = live(siren(app, [r10.ask15872cf0], ACTIVE, (request, path) => (request.method === 'DELETE' && path === `/apps/${KEY}` ? reply(409, refused) : undefined)));
+    expect(await h.run(['apps', 'delete', KEY, '--yes', '--base-url', UAT, '--live'])).toBe(1);
+    const err = h.err();
+    expect(err).toContain(`7 more requests wait, which siren apps requests --all --base-url ${UAT} lists.`);
+    expect(err).toContain(`  siren apps close 15872cf0 --yes${LIVE}\n`);
+  });
+
   it('any other command Siren refuses this way gets the same lines, past five counted with the list that shows them', async () => {
     const many = [ASK_ROW, ...Array.from({ length: 6 }, (_, at) => ({ id: `apr_00000000000000000000000000000${at}0`, mode: 'ask', feature: 'app:95', saleId: 7900 + at }))];
     const refused = { error: { message: 'Open app requests wait on this app.', code: 'app_requests_waiting', context: { reason: 'move_program', count: 9, requests: many } } };

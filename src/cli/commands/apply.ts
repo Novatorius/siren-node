@@ -1929,11 +1929,12 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
     for (const line of await Promise.all(groups.map(({ use, features }) => unpickLine(use, features, (words) => unbroken(run.command(words)), read)))) if (line !== undefined) steps.push(line);
   }
   if (steps.length > 0) {
-    // Each record's line on its own, then the lines that end its open asks (review round 7, C7-2), then the delete,
-    // with turning it off as the other way.
+    // Each record's line on its own, and the lines that end its open asks (review round 7, C7-2), then the delete,
+    // with turning it off as the other way. Review round 11: the requests come first, since Siren refuses to move a
+    // program off the app while one of its asks waits.
     return new CliRefusal(headline, {
       why: why.join(' '),
-      steps: [...steps, ...ending.steps],
+      steps: listed === undefined ? [...steps, ...ending.steps] : [...ending.steps, ...steps],
       fixLead: thenRun,
       fix: deleteAgain,
       fixWords: 'again',
