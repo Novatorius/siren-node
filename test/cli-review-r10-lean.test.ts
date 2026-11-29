@@ -77,6 +77,6 @@ describe("a record refusal whose code the SDK doesn't know keeps Siren's fields"
   it('programs delete answered 409 app_requests_waiting', async () => {
     const h = route(reply(409, { error: { message: 'Open app requests wait on this program.', code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requestIds: ['apr_15872cf0'], sales: [7794] } } }));
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live'])).toBe(1);
-    expect(flat(h.err())).toContain('Siren answered 409 app_requests_waiting: Open app requests wait on this program. Siren sent count: 1; requestIds: apr_15872cf0; sales: 7794.');
+    expect(flat(h.err())).toContain('Siren answered 409 app_requests_waiting: Open app requests wait on this program. Siren sent count: 1, requestIds: apr_15872cf0, sales: 7794.');
   });
 });
