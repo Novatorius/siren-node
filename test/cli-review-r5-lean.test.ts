@@ -116,8 +116,9 @@ describe('review round 5, C5-5: the way to a sale that asks the app', () => {
   it('post --help names POST /event/sale and what its trackingId is', async () => {
     const h = harness([]);
     expect(await h.run(['post', '--help'])).toBe(0);
-    expect(flat(h.out())).toContain('POST /event/sale records a sale, which asks your apps.');
-    expect(flat(h.out())).toContain('trackingId, the opportunity id of an earlier visit');
+    expect(flat(h.out())).toContain('POST /event/sale records a sale that asks your apps. Its trackingId is the opportunity id of an earlier visit');
+    // A help example longer than the screen continues with a backslash, so it pastes into a shell as one command.
+    expect(h.out().replace(/ \\\n +/g, ' ')).toContain('$ siren post /event/sale -d source=my-shop -d externalId=order-1001 -d total=20.00 -d currency=USD -d trackingId=39797 --live');
     const sales = harness([]);
     expect(await sales.run(['test-sales', 'create', '--help'])).toBe(0);
     expect(flat(sales.out())).toContain('A test sale asks no app. siren post --help shows how to send a real sale, which does.');
@@ -130,7 +131,7 @@ describe('review round 5, C5-5: the way to a sale that asks the app', () => {
     expect(h.out()).toMatch(/^test sale 7637 recorded in /);
     for (const gone of ['saved', 'created', 'isTest', 'transactionId', 'conversions', 'recorded\n']) expect(h.out(), gone).not.toMatch(new RegExp(`^\\s+${gone}`, 'm'));
     expect(h.out()).toContain("Test sales don't ask apps");
-    const command = `siren post /event/sale -d source=siren-cli -d externalId=after-test-sale-7637 -d total=5.00 -d currency=USD -d trackingId=39791 --live`;
+    const command = `siren post /event/sale -d source=siren-cli -d externalId=real-sale-7637 -d total=5.00 -d currency=USD -d trackingId=39791 --live`;
     expect(h.err().split('\n')).toContain(`  ${command}`);
   });
 
@@ -221,5 +222,7 @@ describe('review round 5, the nits on pkt/cli-lean', () => {
     expect(await h.run(['apps', 'init', '--key', APP_KEY])).toBe(0);
     expect(h.err()).toMatch(/^Next\n {2}siren apps apply +once SIREN_APP_URL in \.env names your https handler\n/);
     expect(h.err()).not.toContain('Your editor completes them');
+    // The fix walk: a new admin learns the kinds from the tool, since the file's $schema can't be read yet (C5-5).
+    expect(h.err()).toContain('Add features in siren.app.json. siren apps kinds lists the kinds.');
   });
 });

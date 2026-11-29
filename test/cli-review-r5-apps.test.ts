@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseAppFile } from '../src/cli/app-file';
 import { runCli } from '../src/cli/run';
+import { Style } from '../src/cli/style';
+import { CliRefusal } from '../src/cli/targets';
 import { harness, session } from './cli-fakes';
 import { APP_KEY, appRecord } from './apps-siren-answers';
 import { reply } from './http-fakes';
@@ -209,6 +211,15 @@ describe('review round 5, C5-5: the feature kinds are one command away', () => {
     expect(JSON.parse(json.out()).map((one: { kind: string }) => one.kind)).toContain('incentiveResolver');
   });
 
+  it('in an 80-column terminal, each kind is its key, name and mode on one line and its sentence under them, never a thin wrapped column', async () => {
+    const h = harness([]);
+    expect(await runCli(['apps', 'kinds'], { ...h.io, stdoutTty: true, stderrTty: true, columns: 80, env: { ...h.io.env, TERM: 'xterm-256color' } } as never), h.err()).toBe(0);
+    const lines = h.out().replace(/\u001b\[[\d;?]*[A-Za-z]/g, '').split('\n');
+    expect(lines).toContain('incentiveType  Incentive structure, ask');
+    expect(lines.every((line) => line.length <= 80), lines.join('\n')).toBe(true);
+    expect(lines.length).toBeLessThan(50);
+  });
+
   it('a kind that starts several kinds names each, so the app that pays is offered, and points at siren apps kinds', () => {
     const file = JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'A', url: 'https://acme.example', features: { pays: { kind: 'incentive', name: 'Pays' } } } } });
     expect(parseAppFile(file, {}).problems[0]?.message).toBe(
@@ -274,5 +285,26 @@ describe('review round 5, the nits on feat/apps', () => {
     expect(await h.run(['login', '--help'])).toBe(0);
     expect(h.out()).toContain('--base-url');
     expect(h.out().replace(/\s+/g, ' ')).toContain('needs no --live, even on a live Siren');
+  });
+});
+
+describe('review round 5 fix walk: a refusal never wraps its command or ends it with a full stop on its own line', () => {
+  const rich = new Style({ tty: true, columns: 80, env: { TERM: 'xterm-256color' } });
+  const strip = (text: string) => text.replace(/\u001b\[[\d;?]*[A-Za-z]/g, '');
+
+  it('puts a long command whole on a line of its own, with no full stop, under its words', () => {
+    const refusal = new CliRefusal('cli-fix-r5 is still in use, so Siren kept it.', { why: 'Program 47 still pays through app:72.', fixLead: 'Once program 47 pays another way, run', fix: 'siren apps delete cli-fix-r5 --yes --base-url https://uat.example.com/siren/v1 --live' });
+    const lines = strip(rich.error(refusal, false)).trimEnd().split('\n');
+    expect(lines.slice(-2)).toEqual(['› Once program 47 pays another way, run this:', '  siren apps delete cli-fix-r5 --yes --base-url https://uat.example.com/siren/v1 --live']);
+  });
+
+  it('keeps the words after a long command in the line above it', () => {
+    const refusal = new CliRefusal('launch.recipe.json has 2 problems.', { why: 'Nothing was made.', fixLead: 'Fix them in launch.recipe.json, then run', fix: 'siren recipes preview launch.recipe.json --base-url https://uat.example.com/siren/v1', fixWords: 'again' });
+    expect(strip(rich.error(refusal, false)).trimEnd().split('\n').slice(-2)).toEqual(['› Fix them in launch.recipe.json, then run this again:', '  siren recipes preview launch.recipe.json --base-url https://uat.example.com/siren/v1']);
+  });
+
+  it('keeps a short command in its sentence', () => {
+    const refusal = new CliRefusal('Nothing was turned off.', { why: 'It needs a yes.', fix: 'siren apps off acme --yes --live' });
+    expect(strip(rich.error(refusal, false)).trimEnd().split('\n').at(-1)).toBe('› Run siren apps off acme --yes --live.');
   });
 });

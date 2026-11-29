@@ -37,7 +37,7 @@ describe('feature rename: siren.app.json says features', () => {
     expect(appFileTemplate('acme-payouts', 'Acme')).not.toContain('"items"');
     const h = harness([]);
     await h.run(['apps', 'init', '--key', 'acme-payouts']);
-    expect(h.printed()).toContain('Add features in siren.app.json.');
+    expect(h.printed()).toContain('Add features in siren.app.json. siren apps kinds lists the kinds.');
   });
 
   it('names features, never items, in the schema', () => {

@@ -307,13 +307,15 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
       spec: {
         usage: `${verb} <path> ${method === 'GET' ? '[-d key=value] [--limit <n>] [--all]' : method === 'DELETE' ? '[--confirm <id>]' : '[-d key=value] [--data <json or @file>]'} [--json] [--dry-run]`,
         // Review round 5, C5-5: a sale that asks the organization's apps goes through POST /event/sale, which no record command sends.
-        summary: `Send ${method} to any of Siren's routes, such as /programs.${method === 'POST' ? " POST /event/sale records a sale, which asks your apps. It takes source, externalId, total in whole units such as 20.00, and trackingId, the opportunity id of an earlier visit, such as a test sale's." : ''}`,
+        summary: `Send ${method} to any of Siren's routes, such as /programs.${method === 'POST' ? ' POST /event/sale records a sale that asks your apps. Its trackingId is the opportunity id of an earlier visit, such as a test sale\'s, and its total is in whole units.' : ''}`,
         short: `Send ${method} to any route`,
         group: 'Records',
         options,
         flags,
         examples: [
           method === 'GET' ? 'siren get /programs --limit 5' : method === 'DELETE' ? 'siren delete /programs/12' : `siren ${verb} /programs${method === 'POST' ? '' : '/12'} -d name="Referral program"`,
+          // The fix walk sent this body on PR 1188's preview, and Siren asked the program's app.
+          ...(method === 'POST' ? ['siren post /event/sale -d source=my-shop -d externalId=order-1001 -d total=20.00 -d currency=USD -d trackingId=39797 --live'] : []),
         ],
         positionals: [1, 1],
         readsOnly: method === 'GET',
@@ -1514,7 +1516,7 @@ async function realSaleLine(input: CommandInput, run: CommandContext, sent: unkn
   const total = toShownAmount(value, definition).toFixed(currencyDecimalPlaces(definition));
   const style = styleFor(input.io, 'stdout', {});
   run.aside(style, style.next('A real sale on the same visit asks the app:'));
-  run.aside(style, `  ${unbroken(input.command(`post /event/sale -d source=siren-cli -d externalId=after-test-sale-${id} -d total=${total} -d currency=${definition.code} -d trackingId=${String(opportunity)}`))}`.replace(/\u00a0/g, ' '));
+  run.aside(style, `  ${unbroken(input.command(`post /event/sale -d source=siren-cli -d externalId=real-sale-${id} -d total=${total} -d currency=${definition.code} -d trackingId=${String(opportunity)}`))}`.replace(/\u00a0/g, ' '));
 }
 
 /** Registries whose path names them for something else. */

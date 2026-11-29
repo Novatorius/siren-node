@@ -9,4 +9,4 @@
 
 [2m› On a sandbox with Siren's developer tools, the listen command can forward[0m
 [2m  requests to your machine instead, and apply says whether this one has them.[0m
-[2m› Add features in siren.app.json.[0m
+[2m› Add features in siren.app.json. siren apps kinds lists the kinds.[0m

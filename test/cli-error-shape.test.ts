@@ -157,7 +157,8 @@ describe('cli pass 3, must-fix 2: every error a person meets has three parts and
       const lines = strip(h.err()).trimEnd().split('\n');
       expect(lines[0], h.err()).toMatch(/^✗ /);
       expect(lines.join('\n')).toContain(screen.headline);
-      for (const line of lines) expect([...line].length, line).toBeLessThanOrEqual(80);
+      // Review round 5, C5-4: a command is never wrapped, so a whole command on a line of its own may run past 80 columns.
+      for (const line of lines) if (!/^ {2}siren \S/.test(line)) expect([...line].length, line).toBeLessThanOrEqual(80);
       const fix = lines.findIndex((line) => line.startsWith('› '));
       expect(fix, lines.join('\n')).toBeGreaterThan(0);
       // The why sits between the headline and the fix, on lines of its own.

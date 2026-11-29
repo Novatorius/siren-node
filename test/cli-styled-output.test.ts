@@ -84,7 +84,7 @@ describe('siren apps init: the success output', () => {
         '',
         // Review round 2, C2-8: through a pipe a tip stays on one line.
         "On a sandbox with Siren's developer tools, the listen command can forward requests to your machine instead, and apply says whether this one has them.",
-        'Add features in siren.app.json.',
+        'Add features in siren.app.json. siren apps kinds lists the kinds.',
         '',
       ].join('\n'),
     );
