@@ -2,7 +2,7 @@ import { CallbackAccessTokenSource } from '../../auth/callback-access-token-sour
 import { createHttpTransport } from '../../client';
 import { parseJsonBody } from '../../http';
 import type { HttpTransport } from '../../http';
-import { currenciesFor, currencyScale, isoDefinition, resolveCurrencyDefinition, toShownAmount } from '../money';
+import { currenciesFor, currencyScale, isoDefinition, resolveCurrencyDefinition, toShownAmount, withMoneyText } from '../money';
 import type { CurrencyDefinition } from '../money';
 import type { AppRequestDetail } from '../../record-types';
 import type { CommandContext, CommandInput } from '../context';
@@ -350,11 +350,30 @@ export async function assertSandbox(run: CommandContext, words: string, tool: De
   });
 }
 
-/** Siren's money, such as "$49.99 USD", or the value and its units for anything that is not a currency. */
-export function money(amount: Amount | { value: number; units: string | null } | null): string {
+/**
+ * The result with the organization's own text beside each amount in points
+ * or another custom currency, which money() prints. A result in ISO
+ * currencies only comes back as it is, without reading the currencies.
+ */
+export async function withOwnMoney<T extends Pick<ActivityResult, 'obligations' | 'total'>>(client: Pick<TestActivityClient, 'currencies'>, result: T): Promise<T> {
+  const units = [result.total?.units, ...result.obligations.map((one) => one.units)];
+  if (units.every((code) => code === null || code === undefined || code === '' || isoDefinition(code) !== undefined)) return result;
+  return withMoneyText(result, await client.currencies());
+}
+
+/**
+ * Siren's money, such as "$49.99 USD", or the value and its units for
+ * anything that is not a currency. An amount that carries the text
+ * withMoneyText() drew from the organization's currencies prints that, so
+ * 150 DTS points print as "150 pts", not as a currency named DTS.
+ */
+export function money(amount: Amount | { value: number; units: string | null; valueFormatted?: unknown } | null): string {
   if (amount === null) return '';
   const units = amount.units ?? '';
-  if (/^[A-Z]{3}$/.test(units)) {
+  // Intl formats any three letters, so only a real ISO code reads as money. Points take the organization's text.
+  const drawn = typeof amount === 'object' ? (amount as { valueFormatted?: unknown }).valueFormatted : undefined;
+  if (isoDefinition(units) === undefined && typeof drawn === 'string') return drawn;
+  if (isoDefinition(units) !== undefined) {
     try {
       const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: units });
       const digits = format.resolvedOptions().maximumFractionDigits ?? 2;

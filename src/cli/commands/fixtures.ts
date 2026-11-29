@@ -7,7 +7,7 @@ import { CliRefusal } from '../targets';
 import { appKeyArgument } from './apply';
 import type { NextStep } from '../style';
 import { withMoneyText } from '../money';
-import { TestActivityClient, activityBody, amountIn, amountText, activityNext, activityRows, askAndWait, assertSandbox, cleaned, confirmLiveAsk, eventName, openWaits, orgLabel, triggerAndWait, waitSeconds } from './trigger-client';
+import { TestActivityClient, withOwnMoney, activityBody, amountIn, amountText, activityNext, activityRows, askAndWait, assertSandbox, cleaned, confirmLiveAsk, eventName, openWaits, orgLabel, triggerAndWait, waitSeconds } from './trigger-client';
 import { idLabeller } from './requests';
 import { ASK_WAIT_SECONDS, TRIGGER_WAIT_SECONDS, featureKeyArgument } from './trigger';
 
@@ -163,7 +163,7 @@ export async function fixtures(input: CommandInput): Promise<number> {
         const amount = minor === undefined ? undefined : await amountText(client, minor, typeof params.currency === 'string' ? params.currency : undefined);
         const activity = await triggerAndWait(client, io, activityBody(step.trigger, params, amount), waitSeconds(params.wait, TRIGGER_WAIT_SECONDS), json);
         result = activity;
-        const shown = cleaned(activity);
+        const shown = await withOwnMoney(client, cleaned(activity));
         const waiting = openWaits(activity)[0]?.requestKey;
         next = activityNext(style, input, activity, json || waiting === undefined ? undefined : await labelFor(waiting));
         line = `${step.name}  ${eventName(shown.event).toLowerCase()} · ${activityRows(style, shown)
