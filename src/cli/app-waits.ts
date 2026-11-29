@@ -328,7 +328,11 @@ export function requestsAre(count: number): string {
  * request, then the command to run again. `again` is that command, or
  * undefined for words that say to run it again.
  */
-export async function waitingRefusal(run: Pick<CommandContext, 'siren' | 'command'>, error: SirenError, waiting: Waiting, again?: string): Promise<CliRefusal> {
+/**
+ * Siren's strand guard refusal, with the lines that clear each request and the command to run again. `purges` names the
+ * program the command deletes for good, when it does.
+ */
+export async function waitingRefusal(run: Pick<CommandContext, 'siren' | 'command'>, error: SirenError, waiting: Waiting, again?: string, purges?: number): Promise<CliRefusal> {
   const read = await readWaiting(run, waiting).catch(() => waiting.requests.map((one) => ({ ...one }) as OpenRequest));
   const said = clean(error.message.replace(/^Siren: /, '')).trim();
   const headline = said === '' ? `Siren refused it, since ${requestsAre(waiting.count)} still open.` : /[.!?]$/.test(said) ? said : `${said}.`;
@@ -337,10 +341,11 @@ export async function waitingRefusal(run: Pick<CommandContext, 'siren' | 'comman
   // Review round 12, R12-n2: past the lines shown, the run again waits for the rest too.
   const rest = Math.max(0, waiting.count - Math.min(read.length, SHOWN_REQUESTS));
   const once = rest === 0 ? 'Then run' : `Once ${rest === 1 ? 'that one is' : `those ${rest} are`} cleared too, run`;
-  // Review round 13, R13-1: a purge's lines may restore a program in the trash, and the delete of a restored program
-  // only moves it back to the trash, so a note says to run the delete twice then.
-  const restored = isObject(error.data) && error.data.reason === 'purge_program' ? [...new Set(read.filter(restoresProgram).map((one) => one.program!.id))] : [];
-  const note = restored.length === 0 ? {} : { note: `If you restore ${restored.length === 1 ? `program ${restored[0]}` : `programs ${restored.join(' and ')}`}, run the delete twice: the first run moves ${restored.length === 1 ? 'it' : 'them'} back to the trash, and the second deletes ${restored.length === 1 ? 'it' : 'them'} for good.` };
+  // Review round 13, R13-1: a purge's lines may restore the program it deletes, and the delete of a restored program
+  // only moves it back to the trash, so a note says to run the delete twice then. Siren's context gives no reason that
+  // names a purge, so the command says which program it deletes for good.
+  const restores = purges !== undefined && read.some((one) => restoresProgram(one) && one.program!.id === purges);
+  const note = !restores ? {} : { note: `If you restore program ${purges}, run the delete twice: the first run moves it back to the trash, and the second deletes it for good.` };
   if (again === undefined) return new CliRefusal(headline, { why, steps, fixText: `${once} the command again.`, ...note });
   return new CliRefusal(headline, { why, steps, fixLead: once, fix: again, fixWords: 'again', ...note });
 }
