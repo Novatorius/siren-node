@@ -68,7 +68,9 @@ describe("review round 8, C8-1: the archive plan reads a feature's open asks apa
     h.write('siren.app.json', FILE);
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
     expect(h.out()).toContain('  - archives feature pays (incentiveType): no record selects it, and Siren keeps it while its open asks wait\n');
-    expect(h.out()).toContain('    Then 3 sales wait on a person, since Siren holds');
+    // The fix walk saw Siren drop all three within five minutes of program 58 paying another way, and set their sales aside.
+    expect(h.out()).toContain('    No program pays through it now, so Siren drops its 3 open asks, and those sales earn nothing from the app.\n');
+    expect(h.out()).not.toContain('wait on a person');
     expect(h.out()).not.toMatch(/\d+ records? selects?/);
   });
 
@@ -120,7 +122,18 @@ describe('review round 8, C8-n2: apps show never says Siren never calls a featur
     expect(await h.run(['apps', 'show', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
     const all = flat(`${h.out()}${h.err()}`);
     expect(all).not.toMatch(/Nothing picks [^.]*pays/);
-    expect(all).toContain(`No record picks pays now, and Siren still sends its 3 open asks until they're answered or closed. siren apps requests --app ${KEY} --base-url ${UAT} lists them.`);
+    expect(all).toContain('No program pays through pays now, so Siren drops its 3 open asks, and those sales earn nothing from the app.');
+  });
+
+  it("another kind's open asks are still sent, and the line says so", async () => {
+    const payout = { ...r8.app38Repaid, features: r8.app38Repaid.features.map((item: Record<string, unknown>) => (item.key === 'pays' ? { ...item, kind: 'payoutMethod', uses: 1, openRequests: 1 } : item)) };
+    const h = live(appRoute(payout));
+    expect(await h.run(['apps', 'show', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
+    expect(flat(`${h.out()}${h.err()}`)).toContain(`No record picks pays now, and Siren still sends its open ask until it's answered or closed. siren apps requests --app ${KEY} --base-url ${UAT} lists it.`);
+    const d = live(appRoute(payout));
+    d.write('siren.app.json', FILE);
+    expect(await d.run(['apps', 'diff', '--base-url', UAT, '--live']), d.err()).toBe(3);
+    expect(d.out()).toContain(`    Then 1 payout waits on a person, since Siren holds an archived feature's open asks. siren apps requests --app ${KEY} --attention --base-url ${UAT} lists it.\n`);
   });
 });
 

@@ -1215,6 +1215,11 @@ export async function appsShow(input: CommandInput): Promise<number> {
   if (unpicked !== undefined) run.aside(out, out.next(clean(unpicked)));
   for (const item of stillAsked) {
     const count = asking(item);
+    // An incentive type's asks for programs that pay another way now are dropped by Siren (PR 1188's 289fa1603d).
+    if (item.kind === 'incentiveType') {
+      run.aside(out, out.next(`No program pays through ${clean(item.key)} now, so Siren drops its ${count === 1 ? 'open ask' : `${count} open asks`}, and ${count === 1 ? 'that sale earns' : 'those sales earn'} nothing from the app.`));
+      continue;
+    }
     run.aside(
       out,
       out.next(
