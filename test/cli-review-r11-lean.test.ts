@@ -81,6 +81,11 @@ describe("review round 11: the record commands show Siren's strand guard", () =>
     expect(err).toContain(`Ask 15872cf0 about sale 7794 waits on program 77, which is in the trash, so Siren takes no answer for it. Close it, which sets the sale aside:\n  siren apps close 15872cf0 --yes --live\n`);
     expect(err).toContain('Then run siren programs delete 77 --yes --live again.');
     expect(err).not.toContain('blockers');
+    // --json prints Siren's context as it came, the requests included, and no clearing line.
+    const j = live(siren((request, path) => (request.method === 'DELETE' && path === '/programs/77' ? guard('purge_program', [ASK_ROW]) : undefined)));
+    expect(await j.run(['programs', 'delete', '77', '--yes', '--json', '--live'])).toBe(1);
+    const error = (JSON.parse(j.err()) as { error: Record<string, any> }).error;
+    expect(error).toMatchObject({ status: 409, code: 'app_requests_waiting', context: { reason: 'purge_program', count: 1, requests: [ASK_ROW] } });
   });
 
   for (const [words, method] of [
@@ -95,13 +100,6 @@ describe("review round 11: the record commands show Siren's strand guard", () =>
       expect(h.err()).toContain(`Then run siren ${words.join(' ')} again.`);
     });
   }
-
-  it("--json prints Siren's context as it came, the requests included", async () => {
-    const h = live(siren((request, path) => (request.method === 'DELETE' && path === '/programs/77' ? guard('purge_program', [ASK_ROW]) : undefined)));
-    expect(await h.run(['programs', 'delete', '77', '--yes', '--json', '--live'])).toBe(1);
-    const error = (JSON.parse(h.err()) as { error: Record<string, any> }).error;
-    expect(error).toMatchObject({ status: 409, code: 'app_requests_waiting', context: { reason: 'purge_program', count: 1, requests: [ASK_ROW] } });
-  });
 
   it('a code only in context.reason still reads as the guard (R11-n6)', async () => {
     const h = live(siren((request, path) => (path === '/programs/77' ? reply(409, { error: { message: 'Open app requests wait on this program.', context: { reason: 'app_requests_waiting', count: 1, requests: [ASK_ROW] } } }) : undefined)));
