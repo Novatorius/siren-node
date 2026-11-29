@@ -266,6 +266,24 @@ describe("review round 12: Siren's code for each listed request", () => {
     expect(err).not.toContain('Send it again to apply it:');
   });
 
+  it("the lines follow Siren's code over what the tool reads, so the guard and Siren agree", async () => {
+    // Program 77 reads off here, and Siren's code says answer, so the program the code was worked out from is on.
+    const err = await apply(ON_APP, [r10.ask15872cf0], INACTIVE, [{ ...ASK_ROW, status: 'needs_attention', next: 'answer' }]);
+    expect(err).toContain(`Ask 15872cf0 about sale 7794 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\n`);
+    expect(err).not.toContain(GUARD_TURN_ON);
+  });
+
+  it("a program's code for a program the tool couldn't read gets Siren's words and the close", async () => {
+    const rows = [{ ...ASK_ROW, status: 'sent', next: 'restore_turn_on_await_app' }];
+    const h = live(siren(ON_APP, [r10.ask15872cf0], {}, (request, path) => (path === '/programs/77' ? reply(500, { error: { message: 'Down.' } }) : archive(rows)(request, path))));
+    h.write('siren.app.json', NO_PAYS);
+    expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
+    const err = h.err();
+    expect(err).toContain('Ask 15872cf0 about sale 7794: Siren says the program this sale waits on is in the trash, so it takes no answer for it yet, and an answer it refuses names that program.');
+    expect(err).toContain(`  siren apps close 15872cf0 --yes${LIVE}\n`);
+    expect(err).not.toMatch(/apps answer|wait for the app/);
+  });
+
   it("a resend Siren refuses with turn_on_app_on_resend turns the program on, then the app, then sends (S12-2)", async () => {
     const refusal = (request: HttpRequest, path: string) =>
       request.method === 'POST' && path.endsWith('/resend') ? reply(409, { error: { message: 'Siren: Turn the program on, turn the app on, then send this again.', code: 'app_request_program_inactive', context: { next: 'turn_on_app_on_resend', status: 'needs_attention', program: { id: 77, name: 'CLI review r10 d', status: 'inactive' } } } }) : undefined;
