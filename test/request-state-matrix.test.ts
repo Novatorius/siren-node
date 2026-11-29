@@ -449,7 +449,8 @@ describe("the request state matrix: explain's rule line for an answered reward",
     // Review round 11: a refusal cell for each next code, and a strand guard cell for each command that meets it.
     expect(NEXT_CELLS.map((one) => one.next)).toEqual(Object.keys(NEXT_REFUSALS));
     expect(GUARD_CELLS.map((one) => one.name)).toEqual(Object.keys(GUARD_REFUSALS));
-    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length).toBe(104);
+    expect(GROUP_CELLS.map((one) => one.next)).toEqual(Object.keys(GROUP_REFUSALS));
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length).toBe(106);
   });
 
   for (const rule of RULE_CASES) {
@@ -696,6 +697,41 @@ describe("the request state matrix: Siren's refusal for each next code", () => {
       const resend = cell.route === '/resend';
       const said = await refused(state(cell.state), cell.argv, (request, path) => (path.endsWith(cell.route) ? program(cell.code, cell.next, resend ? cell.code : undefined)() : undefined));
       expect(said).toBe(NEXT_REFUSALS[cell.next]);
+    });
+  }
+});
+
+/*
+ * PR 1188's bc8adf3bd3: a can't-pay refusal names the program that holds the sale up in `context.program`. Program 48,
+ * the app program, is in the trash, and its group goes on to program 49, which is off, so the steps turn program 49 on
+ * and never restore program 48. The message is Siren's for that case, and the tool prints none of it.
+ */
+const GROUP_MESSAGE = '"Pay by app" is in the trash, so this sale goes on to "Fallback" in its group, and that program is off.';
+const GROUP_CELLS: Array<{ next: string; argv: string[]; route: string }> = [
+  { next: 'turn_on_answer', argv: ['apps', 'answer', '488bcfb6', '--body', '{"outcome":"none"}'], route: '/answer' },
+  { next: 'turn_on_resend', argv: ['apps', 'resend', '488bcfb6'], route: '/resend' },
+];
+const GROUP_LEAD = 'siren: Program 48 is in the trash, so this sale goes on to program 49 · Fallback in its group, and that program is off, so Siren';
+const GROUP_REFUSALS: Record<string, string> = {
+  turn_on_answer:
+    `${GROUP_LEAD} took no answer and keeps the ask open. Turn the program on, then answer it.\n` +
+    `siren programs update 49 -d status=active${LIVE} turns it on.\n` +
+    `Then run siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.\n`,
+  turn_on_resend:
+    `${GROUP_LEAD} sent nothing and keeps the ask open. Turn the program on, then send it again.\n` +
+    `siren programs update 49 -d status=active${LIVE} turns it on.\n` +
+    `Then run siren apps resend 488bcfb6${LIVE} to send it again.\n`,
+};
+
+describe("the request state matrix: a group's fallback that is off, named in Siren's context", () => {
+  for (const cell of GROUP_CELLS) {
+    it(`app_request_program_inactive, ${cell.next}, program 49 after program 48 in the trash`, async () => {
+      const said = await refused(state('held while its program is in the trash'), cell.argv, (request, path) =>
+        path.endsWith(cell.route)
+          ? reply(409, { error: { message: `Siren: ${GROUP_MESSAGE}`, code: 'app_request_program_inactive', context: { next: cell.next, status: 'needs_attention', program: { id: 49, name: 'Fallback', status: 'inactive' } } } })
+          : undefined,
+      );
+      expect(said).toBe(GROUP_REFUSALS[cell.next]);
     });
   }
 });
