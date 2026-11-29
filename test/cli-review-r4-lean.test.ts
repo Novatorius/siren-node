@@ -91,6 +91,27 @@ describe('review round 4, C4-1: a program paid by an app names the conversion ty
     expect(h.out()).not.toMatch(/^\s*description\s*$/m);
   });
 
+  it("reads Siren's own shapes: the incentive type as an object and the conversion types as JSON text", async () => {
+    // As POST /programs answered on PR 1188's preview in the live walk (program 40).
+    const made = { id: 40, name: 'CLI fix r4', status: 'active', incentiveType: { id: 'app:61', name: 'Your apps' }, incentiveTypeArgs: { activeConversionTypes: '["sale"]' } };
+    const h = harness([reply(200, [paying(['sale'])]), reply(201, made), reply(200, { postConversionActions: [] })]);
+    h.signedIn();
+    expect(await h.run(create), h.err()).toBe(0);
+    expect(h.err()).not.toContain('pays no conversion type');
+    expect(h.out()).not.toContain('pays nothing');
+    expect(h.out()).toContain('Acme: CLI fix r4 pays (app:61)');
+
+    const held = harness([reply(200, { incentiveTypeArgs: { activeConversionTypes: '["sale"]' } }), reply(200, { id: 40, name: 'CLI fix r4' }), reply(200, { postConversionActions: [] })]);
+    held.signedIn();
+    expect(await held.run(['programs', 'update', '40', '-d', 'incentiveType=app:61']), held.err()).toBe(0);
+    expect(sentBody(held, 'PUT')).toEqual({ incentiveType: 'app:61' });
+
+    const none = harness([reply(200, { id: 40, name: 'CLI fix r4', status: 'active', incentiveType: { id: 'app:61', name: 'Your apps' }, incentiveTypeArgs: [] }), reply(200, [paying(['sale'])])]);
+    none.signedIn();
+    expect(await none.run(['programs', 'get', '40']), none.err()).toBe(0);
+    expect(none.out()).toMatch(/conversion types\s+none, so it pays nothing/);
+  });
+
   it('a write that leaves a program paying nothing says so, with the line that sets the types', async () => {
     const h = harness([reply(200, { id: 37, name: 'CLI fix r4', incentiveType: 'app:61', incentiveTypeArgs: {} }), reply(200, { postConversionActions: [] }), reply(200, [paying(['sale'])])]);
     h.signedIn();
