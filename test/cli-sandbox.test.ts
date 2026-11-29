@@ -288,8 +288,9 @@ describe('sandbox: siren sandbox create', () => {
       '  programGroups.group_1.sorter',
       "    Invalid sorter 'alphabetical'. Valid values: newestBindingWins,",
       '    oldestBindingWins.',
-      '› Fix it in Acme on siren.acme.example, then run',
-      '  siren sandbox create --from acme.',
+      // Review round 5 fix walk: the command that doesn't fit beside its words gets a line of its own, with no full stop.
+      '› Fix it in Acme on siren.acme.example, then run this:',
+      '  siren sandbox create --from acme',
     ]);
   });
 

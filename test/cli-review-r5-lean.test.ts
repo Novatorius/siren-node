@@ -117,7 +117,8 @@ describe('review round 5, C5-5: the way to a sale that asks the app', () => {
     const h = harness([]);
     expect(await h.run(['post', '--help'])).toBe(0);
     expect(flat(h.out())).toContain('POST /event/sale records a sale that asks your apps. Its trackingId is the opportunity id of an earlier visit');
-    expect(h.out()).toContain('$ siren post /event/sale -d source=my-shop -d externalId=order-1001 -d total=20.00 -d currency=USD -d trackingId=39797 --live');
+    // A help example longer than the screen continues with a backslash, so it pastes into a shell as one command.
+    expect(h.out().replace(/ \\\n +/g, ' ')).toContain('$ siren post /event/sale -d source=my-shop -d externalId=order-1001 -d total=20.00 -d currency=USD -d trackingId=39797 --live');
     const sales = harness([]);
     expect(await sales.run(['test-sales', 'create', '--help'])).toBe(0);
     expect(flat(sales.out())).toContain('A test sale asks no app. siren post --help shows how to send a real sale, which does.');

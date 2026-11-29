@@ -120,7 +120,7 @@ describe('siren recipes preview', () => {
     expect(lines[1]).toBe('  Siren checks a recipe before it makes anything, so nothing was made.');
     expect(strip(h.err())).toContain('programs.gold.status');
     expect(strip(h.err())).toContain('Tiered rates need the Plus plan.');
-    expect(strip(h.err()).replace(/\s+/g, ' ')).toContain(`› Fix them in ${FILE}, then run siren recipes preview ${FILE} again.`);
+    expect(strip(h.err())).toContain(`› Fix them in ${FILE}, then run this again:\n  siren recipes preview ${FILE}\n`);
   });
 
   it('refuses a file that is not a recipe, and sends nothing', async () => {
