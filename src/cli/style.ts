@@ -319,11 +319,16 @@ export class Style {
     }
     // A step's command may be kept whole with unbroken(), and prints with plain spaces, so it pastes as typed.
     for (const step of steps) lines.push(this.wrap('  ', step, '    ').replace(/\u00a0/g, ' '));
-    const fix =
-      parts.fix === undefined
-        ? parts.fixText
-        : `${parts.fixLead ?? 'Run'} ${this.command(keptWhole(parts.fix, this.width))}${parts.fixWords === undefined ? '' : ` ${parts.fixWords}`}.`;
-    lines.push(this.wrap(`${this.green('›')} `, fix));
+    const lead = parts.fixLead ?? 'Run';
+    const words = parts.fixWords === undefined ? '' : ` ${parts.fixWords}`;
+    if (parts.fix !== undefined && visibleLength(`› ${lead} ${parts.fix}${words}.`) > this.width) {
+      // Review round 5 fix walk: a command that doesn't fit after its words gets a line of its own, whole and with no
+      // full stop after it, so a copy of that line runs as printed.
+      lines.push(this.wrap(`${this.green('›')} `, `${lead} this${parts.fixWords === undefined ? '' : `, ${parts.fixWords}`}:`), `  ${this.command(parts.fix)}`);
+    } else {
+      const fix = parts.fix === undefined ? parts.fixText : `${lead} ${this.command(keptWhole(parts.fix, this.width))}${words}.`;
+      lines.push(this.wrap(`${this.green('›')} `, fix));
+    }
     // Review round 4, C4-n15: a note has no mark, so its next lines hang no indent under it.
     for (const line of extra) lines.push(this.dim(this.wrap('', line, '')));
     return `${lines.join('\n')}\n`;
