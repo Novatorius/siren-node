@@ -8,7 +8,7 @@
   [2mAnswer[0m    none yet
 
 [1mSENDS[0m
-[2m#  STATUS  HTTP  THE APP SAID[0m
+[2m#  STATUS  HTTP  RESULT[0m
 1  failed  500   upstream timeout
 
 [1mDATA[0m

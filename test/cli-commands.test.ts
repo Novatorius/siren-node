@@ -561,16 +561,20 @@ describe('apps-cli: siren apps requests, answer and resend', () => {
     const other = { ...row, id: 'apr_0123456789abcdef0123456789abcdef', appId: 9, status: 'delivered' };
     // The plain list reads the latest requests, then those that need attention (demo fix 2).
     const none = () => reply(200, { requests: [] });
+    // Review round 7: an open ask Siren sent is read whole, since only its sends say whether it waits on the app.
+    const whole = () => reply(200, { ...row, data: {}, answer: null, answeredByUser: null, attempts: [] });
     const h = harness([
       reply(200, [app]),
       reply(200, { requests: [row, other] }),
       none(),
       found(),
+      whole(),
       reply(200, [app]),
       // Siren keeps the list to the app with appId.
       reply(200, { requests: [row] }),
       none(),
       found(),
+      whole(),
       reply(200, [app]),
       none(),
     ]);
@@ -585,8 +589,9 @@ describe('apps-cli: siren apps requests, answer and resend', () => {
     expect(h.out().slice(before)).not.toContain(other.id.slice(4, 12));
 
     expect(await h.run(['apps', 'requests', '--attention']), h.err()).toBe(0);
-    expect(h.paths()).toEqual(['GET /apps', 'GET /apps/requests', 'GET /apps/requests', LOOKUP, 'GET /apps', 'GET /apps/requests', 'GET /apps/requests', LOOKUP, 'GET /apps', 'GET /apps/requests']);
-    expect(new URL(h.http.requests[9]!.url).searchParams.get('status')).toBe('needs_attention');
+    const read = `GET /apps/requests/${REQUEST}`;
+    expect(h.paths()).toEqual(['GET /apps', 'GET /apps/requests', 'GET /apps/requests', LOOKUP, read, 'GET /apps', 'GET /apps/requests', 'GET /apps/requests', LOOKUP, read, 'GET /apps', 'GET /apps/requests']);
+    expect(new URL(h.http.requests[11]!.url).searchParams.get('status')).toBe('needs_attention');
   });
 
   it('shows one request: the data Siren sent, each send, and what the app answered', async () => {

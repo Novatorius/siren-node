@@ -101,9 +101,19 @@ describe('review round 6, C6-2: the request list reads the sends of an ask whose
     }
   });
 
-  it('an ask with no failed try reads no sends, and reads "waiting"', async () => {
-    const h = await listed(row({ lastError: null }));
-    expect(h.out()).toMatch(/488bcfb6\t.*\twaiting\n/);
+  // Review round 7: an ask Siren sent with no failed try may still be queued, so the list reads its sends too, as the
+  // view does, and both say "sending" until a send reaches the app. Round 6 read none and said "waiting".
+  it('an ask with no failed try reads its sends: "waiting" once one reached the app, "sending" while it is queued', async () => {
+    const delivered = await listed(row({ lastError: null }), detail([deliveredSend()], { lastError: null }));
+    expect(delivered.out()).toMatch(/488bcfb6\t.*\twaiting\n/);
+    expect(delivered.paths()).toContain(`GET /apps/requests/${REQUEST}`);
+    const queued = await listed(row({ lastError: null }), detail([queuedSend()], { lastError: null }));
+    expect(queued.out()).toMatch(/488bcfb6\t.*\tsending\n/);
+  });
+
+  it('an ask Siren never sent reads no sends', async () => {
+    const h = await listed(row({ status: 'pending', sendCount: 0, lastError: null }));
+    expect(h.out()).toMatch(/488bcfb6\t.*\tsending\n/);
     expect(h.paths()).not.toContain(`GET /apps/requests/${REQUEST}`);
   });
 

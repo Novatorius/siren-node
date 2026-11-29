@@ -67,6 +67,23 @@ export function tokenRefusal(error: unknown, login: string): CliRefusal | undefi
 }
 
 /**
+ * {@link tokenRefusal} for the token's own check, `GET /personal-tokens/current`:
+ * a Siren without personal access tokens has no such route and answers 404,
+ * which read as "Not found" on every command (review round 7, C7-n5).
+ */
+export function tokenCheckRefusal(error: unknown, login: string): CliRefusal | undefined {
+  if (error instanceof SirenError && error.statusCode === 404) {
+    return new CliRefusal("This Siren can't check a personal access token.", {
+      why: 'It answered 404 to GET /personal-tokens/current, so it takes no SIREN_TOKEN yet.',
+      fixLead: 'Unset SIREN_TOKEN, run',
+      fix: login,
+      fixWords: 'to log in, then run the command again',
+    });
+  }
+  return tokenRefusal(error, login);
+}
+
+/**
  * The line Siren's plan code gets, on login, organization choice, switch and
  * refresh (lib/Users/Service/Rest/Login.php, EntitlementException.php), with
  * `login` the `siren login` line for this Siren, or undefined for a code
@@ -415,7 +432,7 @@ export class CommandContext {
     try {
       about = await this.auth.personalToken(token);
     } catch (error) {
-      throw tokenRefusal(error, this.command('login')) ?? error;
+      throw tokenCheckRefusal(error, this.command('login')) ?? error;
     }
     this.personal = { token, about };
     const session: StoredSession = {

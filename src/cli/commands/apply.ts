@@ -6,7 +6,7 @@ import { CallbackAccessTokenSource } from '../../auth/callback-access-token-sour
 import { createHttpTransport } from '../../client';
 import { ConflictError, NotFoundError, appErrorCode } from '../../errors';
 import { RESERVED_APP_KEYS, RESERVED_APP_KEY_WORDS } from '../../resources/apps';
-import type { App, AppFeature, AppFeatureDeclaration } from '../../record-types';
+import type { App, AppFeature, AppFeatureDeclaration, AppRequestRecord } from '../../record-types';
 import { FeatureKind } from '../../taxonomy';
 import { APP_FILE_NAME, APP_FILE_SCHEMA_PATH, RECIPE_NOTE, appFileTemplate, declarationFor, parseAppFile, placeIn } from '../app-file';
 import { appChanges, changeFeature, droppedLine, droppedRecordWords, droppedRecords, storedScopes } from '../app-changes';
@@ -14,6 +14,7 @@ import type { ChangeFeature, DroppedRecord } from '../app-changes';
 import { recordLink } from '../links';
 import { APP_KINDS, kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
+import { awardSale, shortId } from './requests';
 import { askOrg, findOrg, membershipsOf, orgList } from '../org';
 import { paysNoConversionType, pickingRecords, pickingWords, recordsPicking, unpickLines, unpickedSummary } from '../feature-picks';
 import type { PickingRecord } from '../feature-picks';
@@ -1672,29 +1673,110 @@ async function setStatus(input: CommandInput, status: 'active' | 'inactive'): Pr
 }
 
 /**
- * The lines a delete that records or open asks still hold gets. When records
- * hold it, it reads the app with `GET /apps/{key}`: an app that is on is
- * told to turn off instead, and one already off is told to change the
- * records. When that read fails, both ways are named.
+ * The statuses of an ask that holds its app's delete, as Siren counts them
+ * (AppOpenRequests::OPEN_STATUSES on Siren PR 1188). A tell never holds it.
+ */
+const OPEN_ASK_STATUSES = ['pending', 'sent', 'answered', 'applying', 'needs_attention'] as const;
+
+/**
+ * The statuses a person may close an ask from (AppRequestCloser::CLOSABLE on
+ * Siren PR 1188), when it holds no answer and is no payout's.
+ */
+const CLOSABLE_STATUSES: readonly string[] = ['pending', 'sent', 'delivered', 'needs_attention'];
+
+/** The app's open asks, newest first, read once per open status, or undefined when a read fails. */
+async function openAsksOf(run: CommandContext, appId: number): Promise<AppRequestRecord[] | undefined> {
+  const siren = run.siren();
+  try {
+    const pages = await Promise.all(OPEN_ASK_STATUSES.map((status) => siren.apps.requests.list({ appId, status, limit: 100 })));
+    return pages
+      .flat()
+      .filter((row) => row.mode === 'ask')
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Most close lines a refusal prints. The rest are counted, with the list that shows them. */
+const CLOSE_LINES = 5;
+
+/**
+ * The lines that end the app's open asks (review round 7, C7-2): one
+ * `apps close` line for each ask a person may close, which runs as printed,
+ * and a line for each that waits on Siren, such as an answer being applied.
+ * `closing` lists the short ids the close lines end, for the delete's lead.
+ */
+function openAskSteps(run: CommandContext, key: string, asks: readonly AppRequestRecord[]): { steps: string[]; closing: string[] } {
+  const steps: string[] = [];
+  const closing: string[] = [];
+  const closable = asks.filter((ask) => CLOSABLE_STATUSES.includes(ask.status) && (ask.answeredBy === null || ask.answeredBy === undefined) && ask.kind !== 'payoutMethod' && ask.kind !== 'fulfillmentMethod');
+  const waiting = asks.filter((ask) => !closable.includes(ask));
+  for (const ask of closable.slice(0, CLOSE_LINES)) {
+    const short = shortId(ask.id);
+    closing.push(short);
+    const about = awardSale(ask.subject) === undefined ? '' : ', and its sale earns nothing from the app';
+    steps.push(`Close ${short} first${about}: ${unbroken(run.command(`apps close ${short} --yes`))}`);
+  }
+  if (closable.length > CLOSE_LINES) {
+    const more = closable.length - CLOSE_LINES;
+    steps.push(`${more} more ${more === 1 ? 'ask waits' : 'asks wait'} to be closed, which ${unbroken(run.command(`apps requests --app ${key}`))} lists.`);
+  }
+  for (const ask of waiting) {
+    const short = shortId(ask.id);
+    if (ask.status === 'answered' || ask.status === 'applying') steps.push(`Siren is applying the app's answer to ${short}, which ends it.`);
+    else if (ask.kind === 'payoutMethod' || ask.kind === 'fulfillmentMethod') steps.push(`Answer ${short} by hand with what the app did, which ${unbroken(run.command(`apps requests ${short}`))} shows.`);
+    else steps.push(`Send ${short} again to apply the answer it holds: ${unbroken(run.command(`apps resend ${short}`))}`);
+  }
+  return { steps, closing };
+}
+
+/**
+ * The lines a delete that records or open asks still hold gets. Siren's
+ * 409 counts, for each feature, the records that select it and its open
+ * asks together in `uses`, and the app's open asks again in `openRequests`
+ * (AppService::uses and assertNotInUse on Siren PR 1188). So the tool reads
+ * the app with `GET /apps/{key}`, whose features hold `uses` and
+ * `openRequests` apart, and takes the records as the difference (review
+ * round 7, C7-2). It reads the open asks by status and prints the line that
+ * closes each one. An app that is on and has records is told it can turn
+ * off instead, and one already off is told to change the records. When the
+ * app read fails, both ways are named.
  */
 async function inUseRefusal(run: CommandContext, key: string, error: ConflictError): Promise<CliRefusal> {
   const data = (typeof error.data === 'object' && error.data !== null ? error.data : {}) as { uses?: unknown; openRequests?: unknown };
-  const uses = typeof data.uses === 'object' && data.uses !== null && !Array.isArray(data.uses) ? Object.entries(data.uses as Record<string, unknown>) : [];
-  const open = typeof data.openRequests === 'number' ? data.openRequests : 0;
-  const why: string[] = [];
-  if (uses.length > 0) why.push(`Records still select its features: ${uses.map(([ref, count]) => `${ref} (${String(count)})`).join(', ')}.`);
-  if (open > 0) why.push(`It has ${open} open ${open === 1 ? 'ask' : 'asks'}, which ${run.command(`apps requests --app ${key}`)} lists.`);
-  if (why.length === 0) why.push(error.message);
-  const headline = `${key} is still in use, so Siren kept it.`;
-  if (uses.length === 0) {
-    return new CliRefusal(headline, { why: why.join(' '), fixLead: 'Answer its open asks, or wait for them to end, then run', fix: run.command(`apps delete ${key} --yes`) });
-  }
-  // Review round 2, C2-4: the refusal names each record that still picks a feature, and the line that unpicks it where this build has one.
+  const counted = typeof data.uses === 'object' && data.uses !== null && !Array.isArray(data.uses) ? Object.entries(data.uses as Record<string, unknown>) : [];
   const app = await run
     .siren()
     .apps.retrieve(key)
     .catch(() => undefined);
+  // Each feature's records, without its open asks, which Siren's uses also counts.
+  const recordsOf = (ref: string, count: unknown): number => {
+    const item = app?.features.find((feature) => feature.ref === ref);
+    if (item === undefined || typeof item.uses !== 'number') return typeof count === 'number' ? count : 0;
+    return Math.max(0, item.uses - (typeof item.openRequests === 'number' ? item.openRequests : 0));
+  };
+  const uses = counted.map(([ref, count]) => [ref, recordsOf(ref, count)] as const).filter(([, count]) => count > 0);
+  const open = typeof data.openRequests === 'number' ? data.openRequests : 0;
+  const asks = open > 0 && app !== undefined ? await openAsksOf(run, app.id) : undefined;
+  const ending = asks === undefined || asks.length === 0 ? { steps: [], closing: [] } : openAskSteps(run, key, asks);
+  const why: string[] = [];
+  if (uses.length > 0) why.push(`Records still select its features: ${uses.map(([ref, count]) => `${ref} (${String(count)})`).join(', ')}.`);
+  if (open > 0) {
+    // The asks as read, when they were, since an ask may end or start between the 409 and the read.
+    const count = asks !== undefined && asks.length > 0 ? asks.length : open;
+    const named = asks !== undefined && asks.length > 0 && asks.length <= CLOSE_LINES ? `: ${listedWords(asks.map((ask) => shortId(ask.id)))}` : '';
+    why.push(named === '' ? `It has ${count} open ${count === 1 ? 'ask' : 'asks'}, which ${run.command(`apps requests --app ${key}`)} lists.` : `It has ${count} open ${count === 1 ? 'ask' : 'asks'}${named}.`);
+  }
+  if (why.length === 0) why.push(error.message);
+  const headline = `${key} is still in use, so Siren kept it.`;
+  const deleteAgain = run.command(`apps delete ${key} --yes`);
+  if (uses.length === 0) {
+    if (ending.steps.length > 0) return new CliRefusal(headline, { why: why.join(' '), steps: ending.steps, fixLead: 'Then run', fix: deleteAgain });
+    return new CliRefusal(headline, { why: why.join(' '), fixLead: 'Answer its open asks, or wait for them to end, then run', fix: deleteAgain });
+  }
   const status = app?.status;
+  // Review round 2, C2-4: the refusal names each record that still picks a feature, and the line that unpicks it where this build has one.
   const picks = (app?.features ?? []).flatMap((item) => pickingRecords(item).map((use) => ({ use, ref: item.ref, kind: item.kind })));
   const steps: string[] = [];
   /** The programs that still pay through the app once their lines run. */
@@ -1717,23 +1799,28 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
     const read = (path: string, query: Record<string, string>) => http.requestData<unknown>({ method: 'GET', path, query, retriable: true });
     for (const lines of await Promise.all(groups.map(({ use, features }) => unpickLines(use, features, (words) => unbroken(run.command(words)), read)))) if (lines !== undefined) steps.push(...lines);
   }
-  const deleteAgain = run.command(`apps delete ${key} --yes`);
   if (steps.length > 0) {
     // Review round 5, C5-4: a program that still pays through the app keeps it after the first line, so the delete
     // waits until that program pays another way, and "then" is said only when the lines before it are enough.
-    // Each record's line on its own, then the delete, with turning it off as the other way.
+    // Each record's line on its own, then the lines that end its open asks (review round 7, C7-2), then the delete,
+    // with turning it off as the other way. The delete's lead names the asks the close lines end.
+    const closed = ending.closing.length === 0 ? '' : ` and ${ending.closing.length === 1 ? `${ending.closing[0]!} is` : `${listedWords(ending.closing)} are`} closed`;
     return new CliRefusal(headline, {
       why: why.join(' '),
-      steps,
-      ...(paying.length === 0 ? { fixLead: 'Then run', fix: deleteAgain, fixWords: 'again' } : { fixLead: `Once ${paying.length === 1 ? `program ${paying[0]} pays` : `programs ${listedWords(paying)} pay`} another way, run`, fix: deleteAgain }),
+      steps: [...steps, ...ending.steps],
+      ...(paying.length === 0
+        ? { fixLead: 'Then run', fix: deleteAgain, fixWords: 'again' }
+        : { fixLead: `Once ${paying.length === 1 ? `program ${paying[0]} pays` : `programs ${listedWords(paying)} pay`} another way${closed}, run`, fix: deleteAgain }),
       // Review round 5, C5-6: the other way in one short line.
       ...(status === 'inactive' ? {} : { note: `${run.command(`apps off ${key}`)} turns it off and keeps what it did.` }),
     });
   }
   const change = 'change each record that selects those features to another choice, then run';
+  const askSteps = ending.steps.length === 0 ? {} : { steps: ending.steps };
   if (status === 'active' || status === undefined) {
     return new CliRefusal(headline, {
       why: why.join(' '),
+      ...askSteps,
       ...(status === undefined ? { fixLead: 'If it is on, run' } : {}),
       fix: run.command(`apps off ${key}`),
       fixWords: `to stop Siren calling it now and keep what it already did. To delete it, ${change} ${deleteAgain}`,
@@ -1741,6 +1828,7 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
   }
   return new CliRefusal(headline, {
     why: [...why, 'It is already off, so Siren no longer calls it.'].join(' '),
+    ...askSteps,
     fixLead: `To delete it, ${change}`,
     fix: deleteAgain,
   });
