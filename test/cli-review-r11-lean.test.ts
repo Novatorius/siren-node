@@ -147,6 +147,16 @@ describe('review round 11, the fix walk', () => {
     for (const line of text.split('\n')) expect([...line].length, line).toBeLessThanOrEqual(80);
   });
 
+  // PR 1188's bc8adf3bd3: a grouped program's sale may be paid at another program in its group, which only a refusal names.
+  it('a program in a group gets no restore steps, and the answer or the send names the program', async () => {
+    const grouped = { ...r10.program77Trashed, programGroupId: 9 };
+    const h = live(siren((request, path) => (request.method === 'DELETE' && path === '/programs/77' ? reply(200, r10.program77Trashed) : undefined), grouped, [ask]));
+    expect(await h.run(['programs', 'delete', '77', '--yes', '--live'])).toBe(0);
+    const text = `${h.out()}${h.err()}`;
+    expect(text).toContain('Program 77 is in the trash, and it sits in program group 9, so Siren may pay its ask 15872cf0\'s sale at another program in that group.');
+    expect(text).not.toMatch(/[Rr]estore/);
+  });
+
   it("apps delete lists the requests' lines before the records' moves", async () => {
     const app = { ...r10.app43, status: 'active', features: r10.app43.features.map((item: Record<string, unknown>) => ({ ...item, uses: 2, openRequests: 1, usedBy: [{ record: 'program', id: 77, name: 'CLI review r10 d' }] })) };
     const refused = { error: { message: 'The app is in use.', code: 'app_in_use', context: { reason: 'app_in_use', uses: { 'app:95': 2 }, openRequests: 1, requests: [ASK_ROW] } } };
