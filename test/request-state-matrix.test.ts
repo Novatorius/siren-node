@@ -400,11 +400,6 @@ const ROUND_9: Record<string, { summary: string; next: string[] }> = {
     summary: "CLI review r6 decides this sale's reward, but it is off and its feature is archived, so Siren holds the request for you. Bring the feature back and turn the app on, then send the request again.",
     next: [NEXT('apps apply'), NEXT('apps on cli-review-r6'), NEXT('apps resend 488bcfb6')],
   },
-  // The tell is about conversion 5697, so the sale's summary is the one for a sale whose app is off and wasn't asked.
-  'a held tell whose feature no record picks': {
-    summary: "CLI review r6 decides this sale's reward, but it is off, so Siren hasn't asked it. The sale's wait is paused while it's off.",
-    next: [NEXT('apps on cli-review-r6')],
-  },
 };
 
 describe("the request state matrix: explain's summary and next steps for round 9's states", () => {
@@ -415,4 +410,29 @@ describe("the request state matrix: explain's summary and next steps for round 9
       expect({ summary: said.summary, next: said.next }).toEqual(want);
     });
   }
+});
+
+/*
+ * Review round 9, C9-n2: the held tell's fourth view is apps show, which
+ * said "Nothing picks notify yet, so Siren never calls it" while a resend
+ * still sent the tell.
+ */
+describe('the request state matrix: apps show for a held tell whose feature no record picks', () => {
+  it('names the tell, never "never calls it"', async () => {
+    const state = CASES.find((one) => one.name === 'a held tell whose feature no record picks')!;
+    const answer = sirenFor(state);
+    const counted = (item: Record<string, unknown>) => ({ ...item, uses: item.ref === 'app:73' ? 0 : 1, openRequests: 0, usedBy: item.ref === 'app:73' ? [] : [{ record: 'program', id: 48, name: 'CLI review r6' }] });
+    const app = { ...r6.app31, status: 'inactive', needsAttention: 1, features: (r6.app31.features as Array<Record<string, unknown>>).map(counted) };
+    const h = harness([], { edition: 'production', env: { TZ: 'UTC' } });
+    h.signedIn({ [UAT]: session({ baseUrl: UAT, edition: 'production', orgSlug: 'uat-org' }) });
+    h.http.send = async (request) => {
+      h.http.requests.push(request);
+      const path = new URL(request.url).pathname.replace(/^\/siren\/v1/, '');
+      return path === `/apps/${String(r6.app31.key)}` ? json(app) : answer(request);
+    };
+    expect(await h.run(['apps', 'show', String(r6.app31.key), '--base-url', UAT]), h.err()).toBe(0);
+    const all = `${h.out()}${h.err()}`.replace(/\n {2,}/g, ' ');
+    expect(all).not.toMatch(/Nothing picks [^.]*notify/);
+    expect(all).toContain(`No record picks notify now, and Siren holds its tell 488bcfb6 for you, which goes to the app if it's sent again. siren apps requests 488bcfb6 --base-url ${UAT} shows it.`);
+  });
 });
