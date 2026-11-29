@@ -990,7 +990,7 @@ export async function appsResend(input: CommandInput): Promise<number> {
     if (error instanceof ConflictError && appErrorCode(error) === AppErrorCode.NotResendable) throw await notResendableRefusal(run, id, error);
     // Review round 11, S11-1: Siren sends nothing while the ask's program is in the trash or off.
     if (error instanceof SirenError) {
-      const cannot = cantPayRefusal(run, error, id, await siren.apps.requests.retrieve(id).catch(() => undefined), 'resend');
+      const cannot = await cantPayRefusal(run, error, id, await siren.apps.requests.retrieve(id).catch(() => undefined), 'resend');
       if (cannot !== undefined) throw cannot;
     }
     throw error;
@@ -1186,6 +1186,16 @@ async function notResendableRefusal(run: ReturnType<typeof contextOf>, id: strin
   return new CliRefusal('Siren sent nothing.', { why: said, ...see });
 }
 
+/** The program a can't-pay refusal names in `data.program`, `{id, name, status}`, or undefined when it names none. */
+function blockingProgramOf(data: unknown): { id: number; label: string; status: 'inactive' | 'trashed' } | undefined {
+  const program = typeof data === 'object' && data !== null ? (data as { program?: unknown }).program : undefined;
+  if (typeof program !== 'object' || program === null) return undefined;
+  const { id, name, status } = program as { id?: unknown; name?: unknown; status?: unknown };
+  if (typeof id !== 'number' || !Number.isInteger(id) || id < 1 || (status !== 'inactive' && status !== 'trashed')) return undefined;
+  const named = typeof name === 'string' ? clean(name).trim() : '';
+  return { id, label: named === '' ? `program ${id}` : `program ${id} · ${named}`, status };
+}
+
 /** The answer route's codes {@link answerRefusal} already words, which say nothing about the program. */
 const WORDED_ANSWER_CODES: ReadonlySet<string> = new Set<string>([AppErrorCode.NotNeedingAttention, AppErrorCode.RequestClosed, AppErrorCode.FeatureArchived, AppErrorCode.AlreadyAnswered]);
 
@@ -1199,7 +1209,7 @@ const WORDED_ANSWER_CODES: ReadonlySet<string> = new Set<string>([AppErrorCode.N
  * sends no `next` gets the one its refusal would have sent. Undefined for
  * any other error.
  */
-function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenError, id: string, request: Pick<AppRequestRecord, 'kind' | 'subject' | 'status'> | undefined, action: 'answer' | 'resend'): CliRefusal | undefined {
+async function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenError, id: string, request: AppRequestRecord | undefined, action: 'answer' | 'resend'): Promise<CliRefusal | undefined> {
   const code = appErrorCode(error);
   if (code !== AppErrorCode.ProgramTrashed && code !== AppErrorCode.ProgramInactive) return undefined;
   const trashed = code === AppErrorCode.ProgramTrashed;
@@ -1207,10 +1217,21 @@ function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenError, id
   const next =
     nextOf(error.data) ??
     (action === 'resend' ? (trashed ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend) : nextFor(trashed ? 'trashed' : 'inactive', status));
-  const programId = request === undefined ? undefined : askProgramId(request);
-  const named = programId === undefined ? 'The program this sale waits on' : `Program ${programId}`;
+  // From PR 1188's bc8adf3bd3, `data.program` names the program that holds the sale up. In a group it is the program
+  // the award queue pays at, which may be another than the ask's own, so the steps are for that program.
+  const holder = blockingProgramOf(error.data);
+  const own = request === undefined ? undefined : askProgramId(request);
+  const programId = holder?.id ?? own;
   const took = action === 'resend' ? 'sent nothing' : 'took no answer';
-  const headline = `${named} is ${trashed ? 'in the trash' : 'off'}, so Siren ${took} and keeps the ask open.`;
+  let headline: string;
+  if (holder === undefined) headline = `${programId === undefined ? 'The program this sale waits on' : `Program ${programId}`} is ${trashed ? 'in the trash' : 'off'}, so Siren ${took} and keeps the ask open.`;
+  else if (own === undefined || own === holder.id) headline = `P${holder.label.slice(1)} is ${holder.status === 'trashed' ? 'in the trash' : 'off'}, so Siren ${took} and keeps the ask open.`;
+  else {
+    // The ask's own program is passed by, so the words say why the sale is paid at another one.
+    const ownStanding = request === undefined ? undefined : (await askStandingsOf(run, [request]).catch(() => new Map<string, { program: number; standing: AskStanding }>())).get(request.id)?.standing;
+    const passed = ownStanding === 'trashed' ? `Program ${own} is in the trash, so this sale goes on to ${holder.label} in its group` : `Program ${own}'s group pays this sale at ${holder.label}`;
+    headline = `${passed}, and that program is ${holder.status === 'trashed' ? 'in the trash' : 'off'}, so Siren ${took} and keeps the ask open.`;
+  }
   const short = shortId(id);
   const see = { fix: run.command(`apps requests ${short}`), fixWords: 'to see where it stands' };
   if (programId === undefined) return new CliRefusal(headline, { why: nextSays(next), ...see });
@@ -1239,7 +1260,7 @@ async function movedProgramRefusal(run: ReturnType<typeof contextOf>, error: unk
   const siren = run.siren();
   const request = await siren.apps.requests.retrieve(id).catch(() => undefined);
   // Review round 10, C10-2, and round 11: Siren's code says the program is in the trash or off, and the ask still waits.
-  const cannot = cantPayRefusal(run, error, id, request, 'answer');
+  const cannot = await cantPayRefusal(run, error, id, request, 'answer');
   if (cannot !== undefined) return cannot;
   if (request === undefined || request.kind !== 'incentiveType') return undefined;
   const programId = askProgramId(request);
