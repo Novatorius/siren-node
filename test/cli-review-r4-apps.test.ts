@@ -61,7 +61,9 @@ describe('review round 4, C4-3: apps on says how many requests wait for a person
     const h = harness([reply(200, appRecord({ needsAttention: 2 }))]);
     h.signedIn();
     expect(await h.run(['apps', 'on', APP_KEY]), h.err()).toBe(0);
-    expect(h.out()).toBe(`${APP_KEY} is on. Siren sends it new requests.\n2 requests wait for you, and turning it on doesn't send them. siren apps requests --app ${APP_KEY} --attention lists them.\n`);
+    // Review round 5, C5-4: the command sits on its own line, which through a pipe goes to standard error with the other tips.
+    expect(h.out()).toBe(`${APP_KEY} is on. Siren sends it new requests.\n2 requests wait for you, and turning it on doesn't send them.\n`);
+    expect(h.err()).toBe(`siren apps requests --app ${APP_KEY} --attention lists them.\n`);
   });
 
   it('says nothing more when none waits', async () => {

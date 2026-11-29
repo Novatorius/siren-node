@@ -44,6 +44,7 @@ export const COMMANDS = [
   'apps show',
   'apps scopes',
   'apps events',
+  'apps kinds',
   'apps requests',
   'apps answer',
   'apps resend',
@@ -103,7 +104,7 @@ const GLOBAL: Options = {
 /** The shared options as every command's `--help` shows them. */
 const GLOBAL_FLAGS: ReadonlyArray<readonly [string, string]> = [
   ['--sandbox', "Use Siren's sandbox, whatever you logged in to last"],
-  ['--live', 'Log in to or change a live organization'],
+  ['--live', 'Change a live organization. Every change there needs it'],
   ['--base-url <url>', 'Use another Siren, such as siren.example.com'],
   ['--org <slug>', 'The organization to act in, when you have several'],
   ['-q, --quiet', 'Skip the logo animation'],
@@ -143,7 +144,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   login: {
     usage: 'login [flags]',
-    summary: 'Log in by approving a code in your browser.',
+    summary: 'Log in by approving a code in your browser. --base-url logs in to another Siren, such as siren.example.com. Logging in changes nothing, so it needs no --live, even on a live Siren. Each change you then make there needs --live.',
     group: 'Getting started',
     short: 'Log in to Siren in your browser',
     options: { password: { type: 'boolean' }, email: { type: 'string' }, 'password-stdin': { type: 'boolean' } },
@@ -152,7 +153,7 @@ const SPECS: Record<Command, CommandSpec> = {
       'password-stdin': ['--password-stdin', 'Read the password from standard input, for scripts'],
       email: ['--email <address>', 'The email for --password, asked when left out'],
     },
-    examples: ['siren login', 'siren login --password'],
+    examples: ['siren login', 'siren login --password --base-url siren.example.com'],
     positionals: [0, 0],
     run: session.login,
   },
@@ -270,6 +271,18 @@ const SPECS: Record<Command, CommandSpec> = {
     positionals: [0, 0],
     readsOnly: true,
     run: apply.appsEvents,
+  },
+  'apps kinds': {
+    usage: 'apps kinds [flags]',
+    summary: 'List the kinds of feature an app can have, for "kind" in siren.app.json. Sends nothing.',
+    group: 'Apps',
+    short: 'List the kinds of feature an app can have',
+    options: { json: { type: 'boolean' } },
+    flags: { json: JSON_FLAG },
+    examples: ['siren apps kinds', 'siren apps kinds --json'],
+    positionals: [0, 0],
+    offline: true,
+    run: apply.appsKinds,
   },
   'apps list': {
     usage: 'apps list [flags]',
@@ -806,15 +819,17 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: C
   }
   // Review round 4, C4-n7: a redirect is the address's fault, and a conflict is Siren's state, which the person can't fix by
   // running the same command, so neither says to fix what it names.
+  // Review round 5, C5-n6: Siren's message ends in a full stop, so the tool's own words never run on from it, as "no 127.0.0.1 refused it" did.
+  const said = /[.!?]$/.test(message.trim()) || message.trim() === '' ? message.trim() : `${message.trim()}.`;
   if (error.statusCode !== undefined && error.statusCode >= 300 && error.statusCode < 400) {
-    return new CliRefusal(message, { why: `${host} sent the tool somewhere else, so nothing more was sent.`, fixText: 'Check the address. A Siren answers its routes where they are. --verbose shows the code.', detail });
+    return new CliRefusal(said, { why: `${host} sent the tool somewhere else, so nothing more was sent.`, fixText: 'Check the address. A Siren answers its routes where they are. --verbose shows the code.', detail });
   }
   if (error.statusCode === 409) {
-    return new CliRefusal(message, { why: `${host} refused it, so nothing more was sent.`, fixText: '--verbose shows the code.', detail });
+    return new CliRefusal(said, { why: `${host} refused it, so nothing more was sent.`, fixText: '--verbose shows the code.', detail });
   }
   // Review round 3, C3-n19: an answer that names nothing to fix, such as "Not found.", gets no line that says to fix what it names.
   const names = message.replace(/^siren: /i, '').trim().split(/\s+/).length > 3;
-  return new CliRefusal(message, {
+  return new CliRefusal(said, {
     why: `${host} refused it, so nothing more was sent.`,
     fixText: names ? 'Fix what it names, then run the command again. --verbose shows the code.' : 'Check the command and the Siren it went to. --verbose shows the status and the host.',
     detail,

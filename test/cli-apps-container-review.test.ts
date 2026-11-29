@@ -198,7 +198,7 @@ describe('apps-sdk-container review fix 4: a kind shows its readable name beside
     const file = (item: Record<string, unknown>) =>
       JSON.stringify({ version: 1, name: 'A', description: '', apps: { [KEY]: { name: 'A', url: 'https://acme.example', features: { pay: item } } } });
     expect(parseAppFile(file({ kind: 'metricCalc', name: 'Pay' }), {}).problems[0]?.message).toBe(
-      `apps.${KEY}.features.pay.kind metricCalc is not a kind. Did you mean metricCalculation, a Metric calculation?`,
+      `apps.${KEY}.features.pay.kind metricCalc is not a kind. Did you mean metricCalculation (Metric calculation)? siren apps kinds lists every kind and what it does.`,
     );
     expect(parseAppFile(file({ kind: 'payoutMethod', name: 'Pay' }), {}).problems[0]?.message).toBe(
       `apps.${KEY}.features.pay.currencies is required for a Payout method (payoutMethod): a list of the currency codes it pays.`,
