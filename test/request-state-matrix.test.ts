@@ -7,7 +7,8 @@ import { reply } from './http-fakes';
 /*
  * The request state matrix (review round 7, Source 17098, and round 8,
  * Source 17113, which added a hand answer after the program left the app,
- * an answer Siren refuses then, and the rule line's cells below). Every request
+ * the ask Siren drops when it refuses an answer then, and the rule line's
+ * cells below). Every request
  * state runs through the three views that name it, `siren apps requests`
  * (the list), `siren apps requests <id>` (the request view) and `siren
  * explain sale` (its Apps row), and each cell is the exact line that view
@@ -79,8 +80,9 @@ const CASES: StateCase[] = [
   { name: 'the app deleted', app: null, request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'app:31', answeredAt: '2026-11-29T06:54:30+00:00', attempts: [d1] } },
   // Review round 8, C8-2: ask 0444827d, answered by hand after its program left the app, which Siren applied by the program's rule.
   { name: 'answered by hand, after the program left the app', program: PERCENT, request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', attempts: [failedOnce] } },
-  // Review round 8, C8-2: the same ask once Siren refuses that answer. A refused answer changes nothing, so the ask stays held.
-  { name: 'an answer refused after the program left the app', feature: 'archived', program: PERCENT, request: { status: 'needs_attention', sendCount: 1, lastError: ARCHIVED_NOTE, attempts: [failedOnce] } },
+  // Review round 8, C8-2: the same ask once Siren refuses that answer, from PR 1188's 289fa1603d: it drops the ask with
+  // AppWaitLimits' note and sets the sale aside.
+  { name: 'an answer refused after the program left the app', feature: 'archived', program: PERCENT, request: { status: 'dropped', sendCount: 1, lastError: 'Dropped: its program no longer pays through the app, so Siren stopped waiting.', attempts: [failedOnce] } },
 ];
 
 /**
@@ -164,9 +166,9 @@ const MATRIX: Record<string, [list: string, view: string, explain: string]> = {
     '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about sale 7658',
   ],
   'an answer refused after the program left the app': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tneeds attention',
-    `  State     needs attention: ${ARCHIVED_NOTE}`,
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tdropped',
+    '  State     dropped',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropped · about sale 7658',
   ],
 };
 
