@@ -185,7 +185,8 @@ describe('review round 4, C4-3: explain says the app is off, or the sale waits b
 
   it('7610 while its app is off: says the request is held and the wait paused, with the line that turns it on', async () => {
     const h = await explainLive(7610, [reply(200, r3.chain7610), reply(200, REGISTRY), reply(200, program29), reply(200, NO_NOTES), reply(200, r3.requests), reply(200, offApps()), reply(200, paused('off'))]);
-    expect(h.paths().at(-1)).toBe('GET /apps/award-waits');
+    // Review round 6, C6-2: explain reads the open ask's sends after the waits.
+    expect(h.paths()).toContain('GET /apps/award-waits');
     const out = flat(h.out());
     expect(out).toContain("Apps review r4 decides this sale's reward, but it is off. Siren holds its request, and the sale's wait is paused while it's off.");
     // Review round 5, C5-4: the command prints whole on its own line.

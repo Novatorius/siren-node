@@ -216,6 +216,11 @@ describe('review round 5, C5-4: explain prints every command whole on a line of 
 
 describe('review round 5, C5-5: the test sale names the way to a sale that asks the app', () => {
   it('7637: a real sale on the same visit, with the opportunity as its trackingId, on its own line', async () => {
+    // Review round 6, C6-n3: the fixture was read after a real sale used 7637's visit, which the chain marks
+    // engagement_used_later. Before that sale the path is not_awarded, and that is when the command helps.
+    const before = structuredClone(r5.chain7637);
+    for (const c of before.chains) for (const p of c.paths) p.notCredited = 'not_awarded';
+    const testSaleReplies = () => [reply(200, before), reply(200, REGISTRY), reply(200, r5.notes7637), reply(200, { requests: [] }), reply(200, [])];
     const h = await explainLive(7637, testSaleReplies());
     expect(h.out()).toContain(`  A real sale on the same visit asks the app:\n  siren post /event/sale -d source=siren-cli -d externalId=real-sale-7637 -d total=5.00 -d currency=USD -d trackingId=39791 --base-url ${UAT} --live\n`);
     const json = await explainLive(7637, testSaleReplies(), '--json');

@@ -6,13 +6,14 @@ import { recordLink } from '../links';
 import { currenciesFor, currencyDecimalPlaces, moneyText, resolveCurrencyDefinition, toShownAmount } from '../money';
 import type { CurrencyDefinitions } from '../money';
 import { orgScope } from '../org';
-import { day } from '../record-view';
+import { day, minute, sirenDate, zoneName } from '../record-view';
 import { clean, hanging, styleFor, wrapWords } from '../style';
 import { isoTime } from '../times';
 import { CliRefusal } from '../targets';
 import { gated } from './condition-sets';
 import { recordArgs } from './open';
-import { awardSale, requestStateWord, shortId, subjectWords } from './requests';
+import { awardSale, requestStateWord, sendReach, shortId, subjectWords } from './requests';
+import type { SendReach } from './requests';
 
 /*
  * `siren explain <type> <id>`: why a sale, a conversion or a reward paid
@@ -138,6 +139,15 @@ export interface AppWait {
   attention?: { sends: number };
   /** The app answered, and Siren is applying its answer. */
   answered?: boolean;
+  /** Siren applied the answer, though the chain read just before still said the app decides (review round 6, C6-n2). */
+  applied?: boolean;
+  /**
+   * Every send of the sale's ask failed, with the newest try's error and
+   * when Siren tries again, as the time prints (review round 6, C6-2).
+   */
+  failed?: { error: string | null; nextTry: string | null };
+  /** A person answered the sale's ask by hand, with their email when Siren names it (review round 6, C6-1). */
+  byHand?: { person: string | null };
 }
 
 /** A program that pays no conversion type the sale is, so Siren never asks its app (review round 4, C4-1). */
@@ -209,11 +219,19 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
       if (wait?.held === 'off' && !wait.asked && wait.behind !== undefined) return `${who} decides this sale's reward, but it is off. Siren asks it once sale ${wait.behind} is settled, and the sale's wait is paused while it's off.`;
       if (wait?.held === 'off') return wait.asked ? `${who} decides this sale's reward, but it is off. Siren holds its request, and the sale's wait is paused while it's off.` : `${who} decides this sale's reward, but it is off, so Siren hasn't asked it. The sale's wait is paused while it's off.`;
       if (wait?.held === 'archived') return `${who} decides this sale's reward, but its feature is archived, so Siren holds the request. Bring the feature back, then send the request again.`;
+      // Review round 6, C6-2: every send failed, so the app never had the question, and Siren says why.
+      if (wait?.failed !== undefined) {
+        const why = wait.failed.error === null ? '' : `: ${clean(wait.failed.error).replace(/([^.!?])$/, '$1.')}`;
+        return `${who} decides this sale's reward. Siren couldn't reach the app${why === '' ? '.' : why}${wait.failed.nextTry === null ? '' : ` It tries again at ${wait.failed.nextTry}.`}`;
+      }
+      if (wait?.applied === true) return `${who} decides this sale's reward. It answered, and Siren applied its answer a moment ago, so the reward shows when you run this again.`;
       if (wait?.behind !== undefined) return `${who} decides this sale's reward. Siren asks it once sale ${wait.behind} is settled.`;
       if (wait?.answered === true) return `${who} decides this sale's reward. It answered, and Siren is applying its answer.`;
       if (wait !== undefined && !wait.asked) return `${who} decides this sale's reward. Siren hasn't asked it about this sale yet.`;
       return `${who} decides this sale's reward. Siren asked it and waits for its answer.`;
     case 'app_gave_nothing':
+      // Review round 6, C6-1: a person who answered by hand is named, never the app.
+      if (wait?.byHand !== undefined) return `This sale earned no reward. ${wait.byHand.person === null ? 'A person' : clean(wait.byHand.person)} answered ${app === undefined ? "the app's request" : `${app}'s request`} by hand with no reward.`;
       return `This sale earned no reward. ${app === undefined ? "The app that decides this program's rewards" : `${app}, which decides this program's rewards,`} gave it nothing.`;
     case 'app_closed':
       // Review round 5, C5-1 and C5-n2: the code says a person closed it. The tool reads no name out of Siren's note, so the words stay the same after the app is gone.
@@ -615,6 +633,17 @@ export interface ExplainRequest {
   saleId: number | null;
   /** The program an ask about a reward is for. */
   programId: number | null;
+  /** Who answered: `app:{id}` for the app, `user:{id}` for a person by hand, or null (review round 6, C6-1). */
+  answeredBy: string | null;
+  /** The person who answered by hand, from the request read whole, or null when Siren names none. Only for `user:` answers. */
+  person?: string | null;
+  /** Siren's note on the request, such as the error of the latest failed try. */
+  lastError: string | null;
+  /** What the sends of the sale's own open ask came to, from the request read whole (review round 6, C6-2). */
+  sendsReached?: SendReach['reach'];
+  /** The newest failed try's error, and when Siren tries again, when every send failed. */
+  sendError?: string | null;
+  nextTryAt?: string | null;
 }
 
 /** What explain reads beside the chain: the rules behind the amounts, Siren's notes on the sale, and the app requests the sale caused. */
@@ -651,7 +680,7 @@ export interface RuleReward {
   amount: number;
   currency: string;
   /** The applied ask about this sale that set the amount, with its app's name when the app still exists. */
-  decidedBy?: { id: string; app: string | null };
+  decidedBy?: { id: string; app: string | null; byHand?: { person: string | null } };
 }
 
 /**
@@ -672,6 +701,8 @@ export function ruleText(program: Row, sale: Explanation['sale'], definitions: C
   const args = object(program.incentiveTypeArgs) ?? {};
   const name = `${text(program.name) || 'The program'} (program ${text(program.id)})`;
   const earned = reward === undefined ? undefined : money(reward.amount, reward.currency, definitions);
+  // Review round 6, C6-1: a person's answer by hand names the person, as the request view does, never the app.
+  if (reward?.decidedBy?.byHand !== undefined) return `${reward.decidedBy.byHand.person === null ? 'A person' : clean(reward.decidedBy.byHand.person)} set ${earned} by hand for ${name} in request ${shortId(reward.decidedBy.id)}.`;
   if (reward?.decidedBy !== undefined) return `${reward.decidedBy.app === null ? 'An app' : clean(reward.decidedBy.app)} decided ${earned} for ${name} in request ${shortId(reward.decidedBy.id)}.`;
   // Review round 3, C3-1: an app's incentive structure names the app and its feature, never "Your apps".
   // Review round 5, C5-1: the incentive's app:N id says it is an app's, never its name in Siren's words.
@@ -723,7 +754,7 @@ export function ruleText(program: Row, sale: Explanation['sale'], definitions: C
  * 100 app requests, kept to those about the sale, its conversions or its
  * rewards. Each read that fails leaves its part out.
  */
-async function extrasFor(http: Http, chain: unknown, explained: Explanation, definitions: CurrencyDefinitions): Promise<ExplainExtras> {
+async function extrasFor(http: Http, chain: unknown, explained: Explanation, definitions: CurrencyDefinitions, dated: (iso: string) => string = (iso) => iso): Promise<ExplainExtras> {
   const answer = object(chain) ?? {};
   const programs = new Map<string, Row>();
   const about = new Set<string>();
@@ -807,12 +838,37 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
               mode: text(request.mode) || (text(request.kind) === 'incentiveType' ? 'ask' : 'tell'),
               status: text(request.status),
               sends: typeof request.sendCount === 'number' ? request.sendCount : null,
-              state: requestStateWord({ status: text(request.status) as never, mode: text(request.mode) as never }),
+              // Review round 6, C6-2: a resent ask keeps its old note while its new send waits, so explain says a send
+              // failed only from the sends themselves, read below, never from lastError alone.
+              state: requestStateWord({ status: text(request.status) as never, mode: text(request.mode) as never, ...(typeof request.sendCount === 'number' ? { sendCount: request.sendCount } : {}) }),
               about: { type: text(subject.type), id: text(subject.id) },
               saleId: award?.sale ?? null,
               programId: award?.program ?? null,
+              answeredBy: typeof request.answeredBy === 'string' && request.answeredBy !== '' ? request.answeredBy : null,
+              lastError: typeof request.lastError === 'string' && request.lastError !== '' ? request.lastError : null,
             };
           });
+  // Review round 6, C6-1 and C6-2: the list holds no sends and no person, so the sale's own ask is read whole when it
+  // is open, for what its sends came to, or when a person answered it, for who. A read that fails leaves the list's fields.
+  if (found !== null && saleId !== undefined) {
+    const whole = found.filter((request) => request.kind === 'incentiveType' && request.saleId === saleId && (request.status === 'pending' || request.status === 'sent' || request.answeredBy?.startsWith('user:') === true));
+    await Promise.all(
+      whole.slice(0, 5).map(async (request) => {
+        const read = object(await readOrNothing(http, `/apps/requests/${encodeURIComponent(request.id)}`));
+        if (read === undefined || text(read.id) !== request.id) return;
+        if (request.answeredBy?.startsWith('user:') === true) {
+          const email = object(read.answeredByUser)?.email;
+          request.person = typeof email === 'string' && email !== '' ? email : null;
+        }
+        const reach = sendReach(read.attempts);
+        if (reach === undefined || (request.status !== 'pending' && request.status !== 'sent')) return;
+        request.sendsReached = reach.reach;
+        request.sendError = reach.error;
+        request.nextTryAt = reach.nextTryAt;
+        request.state = requestStateWord({ status: request.status as never, mode: request.mode as never, sendCount: request.sends ?? 0 }, reach);
+      }),
+    );
+  }
   /** The ask about this sale itself for a program, if Siren sent one. */
   const askOf = (programId: number | null) => found?.find((request) => request.kind === 'incentiveType' && request.saleId === saleId && (programId === null || request.programId === programId));
   const rules = read
@@ -830,7 +886,9 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
           : {
               amount: standing.reduce((total, o) => total + o.amount!, 0),
               currency: standing[0]!.currency!,
-              ...(ask !== undefined && (ask.status === 'applied' || ask.status === 'answered') ? { decidedBy: { id: ask.id, app: ask.appName } } : {}),
+              ...(ask !== undefined && (ask.status === 'applied' || ask.status === 'answered')
+                ? { decidedBy: { id: ask.id, app: ask.appName, ...(ask.answeredBy?.startsWith('user:') === true ? { byHand: { person: ask.person ?? null } } : {}) } }
+                : {}),
             };
       return {
         program: { id, name: text(program.name) },
@@ -872,11 +930,18 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     const held = paused === 'off' || paused === 'archived' ? paused : app?.status === 'inactive' ? 'off' : app?.featureStatus === 'archived' ? 'archived' : undefined;
     // Review round 5, C5-2: an ask that needs a person stays held until a person sends it, whatever the chain says.
     const attention = ask?.status === 'needs_attention' ? { attention: { sends: ask.sends ?? 0 } } : {};
-    const answered = ask?.status === 'answered' || ask?.status === 'applying' ? { answered: true } : {};
+    const answered = ask?.status === 'answered' || ask?.status === 'applying' ? { answered: true } : ask?.status === 'applied' ? { applied: true } : {};
+    // Review round 6, C6-2: an open ask whose every send failed never reached the app, as its sends say. A resend leaves
+    // the old lastError in place until the new send's try ends, so lastError alone never says a send failed.
+    const failing = ask !== undefined && (ask.status === 'pending' || ask.status === 'sent') && ask.sendsReached === 'failed';
+    const failed = failing ? { failed: { error: ask.sendError ?? ask.lastError, nextTry: ask.nextTryAt ? dated(ask.nextTryAt) : null } } : {};
+    const byHand = ask?.answeredBy?.startsWith('user:') === true ? { byHand: { person: ask.person ?? null } } : {};
     // Siren names the sale ahead. An older Siren doesn't, so a sale with no ask of its own reads the open ask of the sale on the same visit.
     const ahead = found?.find((request) => request.kind === 'incentiveType' && request.saleId !== saleId && request.programId === programId && ['pending', 'sent', 'needs_attention'].includes(request.status));
     const behind = /^\d+$/.test(String(entry?.behind ?? '')) ? Number(entry!.behind) : ask === undefined ? ahead?.saleId ?? undefined : undefined;
-    return { ...(held === undefined ? {} : { held }), ...(behind === undefined || behind === null ? {} : { behind }), asked: ask !== undefined && ask.status !== 'pending', ...attention, ...answered };
+    // Review round 6, C6-2: Siren asked the app only once a send reached it.
+    const asked = ask !== undefined && ask.status !== 'pending' && ask.sendsReached !== 'untried' && !failing;
+    return { ...(held === undefined ? {} : { held }), ...(behind === undefined || behind === null ? {} : { behind }), asked, ...attention, ...answered, ...failed, ...byHand };
   };
   const type = renewal ? 'renewal' : 'sale';
   const paysNothing = (programId: number | null): PaysNothing | undefined => {
@@ -984,7 +1049,7 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   const link = (recordType: string, recordId: unknown, extra: { fulfillmentId?: unknown } = {}) => recordLink(run.target.baseUrl, io.env, scope.orgSlug, recordType, String(recordId), extra);
   const plain = values.json === true || !styleFor(io, 'stdout', values).rich;
   const first = explain(chain, definitions, link, io.env.TZ, plain);
-  const extras = await extrasFor(scope.http as unknown as Http, chain, first, definitions);
+  const extras = await extrasFor(scope.http as unknown as Http, chain, first, definitions, (iso) => (plain ? isoTime(iso) ?? clean(iso) : `${minute(iso, io.env.TZ)} ${zoneName(io.env.TZ, sirenDate(iso))}`));
   // Again with what the reads found, so a sale an app decides names that app (review round 3, C3-1), says whether it is
   // off or waits behind another sale, and a program that pays no conversion type says so (review round 4, C4-1 and C4-3).
   const explained = explain(chain, definitions, link, io.env.TZ, plain, extras.about);
@@ -1005,6 +1070,15 @@ export async function explainRecord(input: CommandInput): Promise<number> {
     next.push(held === undefined ? { lead: 'Turn it on:', commands: [run.command(`apps on ${key}`)] } : { lead: 'Turn it on, then send the request:', commands: [run.command(`apps on ${key}`), run.command(`apps resend ${shortId(held.id)}`)] });
   } else if (held !== undefined && wait?.attention !== undefined) {
     next.push({ lead: 'Send it:', commands: [run.command(`apps resend ${shortId(held.id)}`)] });
+  } else if (wait?.failed !== undefined) {
+    // Review round 6, C6-2: one hint, which runs as printed once the app's address answers.
+    const failing = extras.requests?.find((request) => request.kind === 'incentiveType' && request.saleId === explained.sale?.id && (request.status === 'pending' || request.status === 'sent') && request.app !== null);
+    if (failing !== undefined) next.push({ lead: "Once the app's address answers, send the request again:", commands: [run.command(`apps resend ${shortId(failing.id)}`)] });
+  }
+  // Review round 6, C6-n1: a draft reward waits for its conversion's approval, and this approves it.
+  const drafts = [...new Set(explained.obligations.filter((o) => o.state === 'draft' && o.conversionId !== null).map((o) => o.conversionId!))];
+  if (drafts.length > 0 && explained.state !== 'none') {
+    next.push({ lead: drafts.length === 1 ? 'Approve its conversion to make the reward owed:' : 'Approve its conversions to make the rewards owed:', commands: drafts.slice(0, 3).map((one) => run.command(`conversions update ${one} -d status=approved`)) });
   }
   const wantsChain = values.chain === true;
   const steps = explained.steps.filter((one) => wantsChain || !one.chainOnly);
@@ -1016,7 +1090,8 @@ export async function explainRecord(input: CommandInput): Promise<number> {
     // Review round 3, C3-12: the summary says it, so Siren's note on the sale isn't printed a second time.
     extras.noted = extras.noted.filter((note) => note.key !== TEST_SALE_NOTE_KEY && !explained.testNoteIds.includes(note.id));
     // Review round 5, C5-5: a real sale on the same visit asks the app, and this is the way to send one here.
-    if (explained.sale?.opportunityId != null) next.push({ lead: 'A real sale on the same visit asks the app:', commands: [run.command(realSaleCommand(explained.sale, explained.sale.opportunityId, definitions))] });
+    // Review round 6, C6-n3: once a real sale used the test sale's visit, the command would only send that sale again.
+    if (explained.sale?.opportunityId != null && !visitUsedLater(chain)) next.push({ lead: 'A real sale on the same visit asks the app:', commands: [run.command(realSaleCommand(explained.sale, explained.sale.opportunityId, definitions))] });
   }
 
   if (values.json === true) {
@@ -1110,6 +1185,11 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   // Review round 5, C5-4: the tip holds a command, so it prints whole and never wraps.
   if (!wantsChain && explained.steps.some((one) => one.chainOnly)) io.stderr(`${err.rich ? err.dim(`${run.command(`explain ${said(type)} ${id} --chain`)} shows every step.`) : `${run.command(`explain ${said(type)} ${id} --chain`)} shows every step.`}\n`);
   return 0;
+}
+
+/** True when the chain marks an engagement credited only on later sales, so the visit is already used (review round 6, C6-n3). */
+function visitUsedLater(chain: unknown): boolean {
+  return rows(object(chain)?.chains).some((c) => rows(c.paths).some((p) => p.notCredited === 'engagement_used_later'));
 }
 
 /** A sentence that says what its commands do, and the commands, each printed whole on a line of its own (review round 5, C5-4). */

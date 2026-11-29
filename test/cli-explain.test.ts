@@ -269,8 +269,9 @@ describe('siren explain', () => {
     const json = signedIn(replies());
     expect(await json.run(['explain', 'conversion', '29', '--json']), json.err()).toBe(0);
     expect(JSON.parse(json.out()).requests).toEqual([
-      { id: 'apr_ec16a240198d5bc956c9a55c01103dd4', app: 'acme-crm', appName: 'Acme CRM', feature: 'app:1', featureKey: 'tell-the-crm', kind: 'postConversionAction', mode: 'tell', status: 'needs_attention', sends: 1, state: 'needs attention', about: { type: 'conversion', id: '29' }, saleId: null, programId: null },
+      { id: 'apr_ec16a240198d5bc956c9a55c01103dd4', app: 'acme-crm', appName: 'Acme CRM', feature: 'app:1', featureKey: 'tell-the-crm', kind: 'postConversionAction', mode: 'tell', status: 'needs_attention', sends: 1, state: 'needs attention', about: { type: 'conversion', id: '29' }, saleId: null, programId: null, answeredBy: null, lastError: 'Could not connect to the host.' },
     ]);
+    // Review round 6, C6-1 and C6-2: each request carries who answered and Siren's note, which the rows above read.
   });
 
   it('says it could not read the requests when Siren answers them in a shape it does not know', async () => {

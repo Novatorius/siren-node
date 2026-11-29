@@ -33,7 +33,8 @@ describe('review round 3, C3-1: explain on a sale an app decides', () => {
   it('7610: says the app decides the reward and Siren waits, names the app, and lists the ask about the sale', async () => {
     const replies = () => [reply(200, real.chain7610), reply(200, REGISTRY), reply(200, { ...program(29, 'Apps review r4 program'), incentiveType: { id: 'app:38', name: 'Your apps' } }), reply(200, NO_NOTES), reply(200, real.requests), reply(200, real.apps)];
     const h = await run(7610, replies());
-    expect(h.paths()).toEqual(['GET /notes/chain', 'GET /registries/currencies', 'GET /programs/29', 'GET /notes', 'GET /apps/requests', 'GET /apps', 'GET /apps/award-waits']);
+    expect(h.paths()).toEqual(['GET /notes/chain', 'GET /registries/currencies', 'GET /programs/29', 'GET /notes', 'GET /apps/requests', 'GET /apps', 'GET /apps/award-waits', 'GET /apps/requests/apr_707ed9e0a99ed2082e77e681c54d5898']);
+    // Review round 6, C6-2: the ask is open, so explain reads its sends. This fake answers that read with GET /apps again, so the list's words stand.
     const out = h.out();
     expect(out).toContain("  Apps review r4 decides this sale's reward. Siren asked it and waits for its answer.\n");
     // Review round 5, C5-6: the summary says the app decides, so the rule line and the step don't say it again. --json keeps the rule.
@@ -51,7 +52,9 @@ describe('review round 3, C3-1: explain on a sale an app decides', () => {
 
   it('7582: says the app gave the sale nothing, in its generic words when the app is gone', async () => {
     const h = await run(7582, [reply(200, real.chain7582), reply(200, REGISTRY), reply(404, { error: { message: 'No record found with that ID.' } }), reply(200, NO_NOTES), reply(200, real.requests), reply(200, real.apps)]);
-    expect(h.out()).toContain("  This sale earned no reward. The app that decides this program's rewards gave it nothing.\n");
+    // Review round 6, C6-1: Siren's answer says user:1 answered 7d3e9277 by hand, with no send, so the app gave nothing only in the old words.
+    expect(real.requests.requests.find((one: { id: string }) => one.id.startsWith('apr_7d3e9277')).answeredBy).toBe('user:1');
+    expect(h.out()).toContain("  This sale earned no reward. A person answered the app's request by hand with no reward.\n");
     expect(h.out()).toContain('7d3e9277  a deleted app · app:25 · ask · applied · about sale 7582');
     expect(h.out()).not.toContain('sent no app');
   });
