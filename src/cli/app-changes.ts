@@ -386,7 +386,15 @@ export interface DroppedLine {
 export function droppedLine(item: AppFeature, uses: number | undefined, appName = 'the app', records: DroppedRecord[] = [], open = 0, list?: string): DroppedLine {
   const name = featureName(item.kind, item.key);
   if (uses === undefined) return { line: `removes feature ${name}: Siren archives it if a record selects it, and deletes it otherwise`, records: [], more: 0, openAsks: 0 };
-  const after = open > 0 ? { after: `Then ${open} ${openAskNoun(item.kind, open === 1)} on a person, since Siren holds an archived feature's open asks.${list === undefined ? '' : ` ${list} lists ${open === 1 ? 'it' : 'them'}.`}` } : {};
+  // An incentive type no record selects has asks only for programs that pay another way now, and Siren drops those
+  // (PR 1188's 289fa1603d), so none waits on a person. The review's walk of round 8's fixes saw all three dropped.
+  const dropping = uses === 0 && item.kind === FeatureKind.IncentiveType;
+  const after =
+    open === 0
+      ? {}
+      : dropping
+        ? { after: `No program pays through it now, so Siren drops its ${open === 1 ? 'open ask' : `${open} open asks`}, and ${open === 1 ? 'that sale earns' : 'those sales earn'} nothing from the app.` }
+        : { after: `Then ${open} ${openAskNoun(item.kind, open === 1)} on a person, since Siren holds an archived feature's open asks.${list === undefined ? '' : ` ${list} lists ${open === 1 ? 'it' : 'them'}.`}` };
   if (uses === 0 && open === 0) return { line: `removes feature ${name}: nothing selects it, so Siren deletes it`, records: [], more: 0, openAsks: 0 };
   if (uses === 0) return { line: `archives feature ${name}: no record selects it, and Siren keeps it while its open asks wait`, records: [], more: 0, openAsks: open, ...after };
   const selects = uses === 1 ? '1 record selects' : `${uses} records select`;
