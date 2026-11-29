@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import type { ParseArgsConfig } from 'node:util';
 import { CallbackAccessTokenSource } from '../../auth/callback-access-token-source';
 import { createHttpTransport } from '../../client';
-import { BadRequestError, SirenError, appErrorCode } from '../../errors';
+import { AppErrorCode, BadRequestError, SirenError, appErrorCode } from '../../errors';
 import { parseJsonBody } from '../../http';
 import type { HttpMethod } from '../../http';
 import { contextOf } from '../context';
@@ -25,6 +25,7 @@ import { holdsPayouts, pairedForJson, payoutsAsMoney } from '../record-money';
 import { withIsoTimes } from '../times';
 import { appIncentiveRef, conversionTypesOf, nextFor, nextSays, nextSteps, programSteps } from '../feature-picks';
 import { waitingOf, waitingRefusal } from '../app-waits';
+import { inUseRefusal } from './apply';
 import { awardSale, shortId } from './requests';
 import { unknownCodeFields } from '../refusal-fields';
 
@@ -1112,6 +1113,10 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     if (!(error instanceof SirenError) || error.statusCode === undefined) throw error;
     // Review round 11: Siren refuses a change that would leave open app requests behind, such as a program's move off
     // its app or its purge, and lists them, so each gets the command that clears it. --json keeps Siren's context.
+    // Review round 12, R12-3: an app's delete Siren refuses while records still select its features gets the refusal
+    // `apps delete` gives, which lists the records and the requests, with this command to run again.
+    const appKey = plan.json || outgoing.method !== 'DELETE' || appErrorCode(error) !== AppErrorCode.AppInUse ? undefined : /^\/apps\/([^/]+)\/?$/.exec(outgoing.path)?.[1];
+    if (appKey !== undefined) throw await inUseRefusal(run, decodeURIComponent(appKey), error, run.command(typedLine(input, plan.words)));
     const waiting = plan.json ? undefined : waitingOf(error);
     if (waiting !== undefined) throw await waitingRefusal(run, error, waiting, run.command(typedLine(input, plan.words)));
     const refusal = refusalOf(error, plan, input, orgSlug(run));
