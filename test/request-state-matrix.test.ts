@@ -451,7 +451,7 @@ describe("the request state matrix: explain's rule line for an answered reward",
     expect(GUARD_CELLS.map((one) => one.name)).toEqual(Object.keys(GUARD_REFUSALS));
     expect(GROUP_CELLS.map((one) => one.next)).toEqual(Object.keys(GROUP_REFUSALS));
     expect(R12_CELLS.map((one) => one.name)).toEqual(Object.keys(R12_REFUSALS));
-    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1).toBe(117);
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1 + Object.keys(R13_REFUSALS).length + 1).toBe(121);
   });
 
   for (const rule of RULE_CASES) {
@@ -875,6 +875,10 @@ const R12_CELLS: Array<{ name: string; state: string; argv: string[]; method: st
   { name: "R12-n1, a grouped ask with a program's code", state: 'held while its program is in the trash', group: 3, argv: ['programs', 'delete', '48', '--yes'], method: 'DELETE', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'purge_program', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'turn_on_answer' }] } } },
   { name: 'R12-n4, six requests on an app delete', state: 'held while the app is off', argv: ['apps', 'delete', String(r6.app31.key), '--yes'], method: 'DELETE', path: `/apps/${String(r6.app31.key)}`, body: { code: 'app_in_use', context: { reason: 'app_in_use', uses: {}, openRequests: 6, requests: SIX_ROWS } } },
 ];
+/*
+ * Review round 13 changed three of these cells on purpose: the purge whose lines restore program 48 says to run the
+ * delete twice (R13-1), and past five requests the count line names cli-review-r6's own list (R13-n3).
+ */
 const R12_REFUSALS: Record<string, string> = {
   'R12-2, a move with an ask on an off program':
     `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
@@ -892,7 +896,8 @@ const R12_REFUSALS: Record<string, string> = {
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
     `Or close it, which can't be undone and sets the sale aside:\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
-    `Then run siren programs delete 48 --yes${LIVE} again.\n`,
+    `Then run siren programs delete 48 --yes${LIVE} again.\n` +
+    `If you restore program 48, run the delete twice: the first run moves it back to the trash, and the second deletes it for good.\n`,
   'R12-3, the raw delete of an app records select':
     `siren: cli-review-r6 is still in use, so Siren kept it. Records still select its features: app:74 (2). It has 1 open request: 488bcfb6.\n` +
     `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
@@ -916,7 +921,7 @@ const R12_REFUSALS: Record<string, string> = {
     `Ask dddddddd about sale 7903 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
     `  siren apps requests dddddddd${READ}\n` +
     `  siren apps close dddddddd --yes${LIVE}\n` +
-    `1 more request waits, which siren apps requests --all${READ} lists.\n` +
+    `1 more request waits, which siren apps requests --app cli-review-r6${READ} lists.\n` +
     `Once that one is cleared too, run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
   'R12-n1, a grouped ask Siren says to answer':
     `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
@@ -946,7 +951,7 @@ const R12_REFUSALS: Record<string, string> = {
     `Ask dddddddd about sale 7903 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
     `  siren apps requests dddddddd${READ}\n` +
     `  siren apps close dddddddd --yes${LIVE}\n` +
-    `1 more request waits, which siren apps requests --all${READ} lists.\n` +
+    `1 more request waits, which siren apps requests --app cli-review-r6${READ} lists.\n` +
     `Once every open request is cleared, run siren apps delete cli-review-r6 --yes${LIVE}.\n`,
 };
 
@@ -957,6 +962,76 @@ describe("the request state matrix: round 12's strand guard cells", () => {
       const at = cell.group === undefined ? base : ({ ...base, program: { ...(base as { program: Record<string, unknown> }).program, programGroupId: cell.group } } as StateCase);
       const said = await refused(at, cell.argv, (request, path) => (request.method === cell.method && path === cell.path ? reply(409, { error: { message: 'Open app requests wait on this.', ...cell.body } }) : undefined));
       expect(said).toBe(R12_REFUSALS[cell.name]);
+    });
+  }
+});
+
+/*
+ * Review round 13 (Source 17174). R13-1: a purge whose lines restore a program in the trash says to run the delete
+ * twice, and the first delete of a program says it moved it to the trash. R13-n2: a tell Siren says waits on an app
+ * that is off, whose app the tool can't find, gets the list of apps before its send. R13-n3: past five requests to more
+ * than one app, the count line names every app's list.
+ */
+const R13_CELLS: Array<{ name: string; state: string; argv: string[]; method: string; path: string; body: Record<string, unknown> }> = [
+  { name: 'R13-1, a sent ask on a trashed program, on a purge', state: 'sent while its program is in the trash', argv: ['delete', '/programs/48', '--yes'], method: 'DELETE', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'purge_program', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'sent', next: 'restore_turn_on_await_app' }] } } },
+  { name: "R13-n2, a tell to an app the tool can't find", state: 'held while the app is off', argv: ['programs', 'update', '48', '-d', 'incentiveType=saleTransactionPercentage'], method: 'PUT', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'move_program', count: 1, requests: [{ id: 'apr_529036fb00000000000000000000000a', mode: 'tell', feature: 'app:9999', saleId: null, status: 'needs_attention', next: 'app_on_resend' }] } } },
+  { name: 'R13-n3, six requests to two apps', state: 'held while the app is off', argv: ['programs', 'update', '48', '-d', 'incentiveType=saleTransactionPercentage'], method: 'PUT', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'move_program', count: 6, requests: [WAITING_ROWS[0]!, ...Array.from({ length: 5 }, (_, at) => ({ id: `apr_${'abcde'[at]!.repeat(8)}${'0'.repeat(24)}`, mode: 'ask', feature: 'app:9999', saleId: 7900 + at }))] } } },
+];
+const R13_REFUSALS: Record<string, string> = {
+  'R13-1, a sent ask on a trashed program, on a purge':
+    `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
+    `Ask 488bcfb6 about sale 7658 waits on program 48, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on. Siren then waits for the app's answer:\n` +
+    `  siren programs bulk restore 48 --yes${LIVE}\n` +
+    `  siren programs update 48 -d status=active${LIVE}\n` +
+    `Or close it, which can't be undone and sets the sale aside:\n` +
+    `  siren apps close 488bcfb6 --yes${LIVE}\n` +
+    `Then run siren delete /programs/48 --yes${LIVE} again.\n` +
+    `If you restore program 48, run the delete twice: the first run moves it back to the trash, and the second deletes it for good.\n`,
+  "R13-n2, a tell to an app the tool can't find":
+    `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
+    `Tell 529036fb to app:9999 hasn't reached the app, and Siren says its app is off. The first command lists the apps, so turn that one on with siren apps on and its key, then send the tell again, or close it:\n` +
+    `  siren apps list${READ}\n` +
+    `  siren apps resend 529036fb${LIVE}\n` +
+    `  siren apps close 529036fb --yes${LIVE}\n` +
+    `Then run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
+  'R13-n3, six requests to two apps':
+    `siren: Open app requests wait on this. Nothing changed. Clear each one first:\n` +
+    `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
+    `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
+    `  siren apps close 488bcfb6 --yes${LIVE}\n` +
+    `Ask aaaaaaaa about sale 7900 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `  siren apps requests aaaaaaaa${READ}\n` +
+    `  siren apps close aaaaaaaa --yes${LIVE}\n` +
+    `Ask bbbbbbbb about sale 7901 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `  siren apps requests bbbbbbbb${READ}\n` +
+    `  siren apps close bbbbbbbb --yes${LIVE}\n` +
+    `Ask cccccccc about sale 7902 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `  siren apps requests cccccccc${READ}\n` +
+    `  siren apps close cccccccc --yes${LIVE}\n` +
+    `Ask dddddddd about sale 7903 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `  siren apps requests dddddddd${READ}\n` +
+    `  siren apps close dddddddd --yes${LIVE}\n` +
+    `1 more request waits, which siren apps requests --all${READ} lists.\n` +
+    `Once that one is cleared too, run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
+};
+
+describe("the request state matrix: round 13's strand guard cells", () => {
+  it("R13-1, the first delete of a program that holds no ask: in the trash, not deleted for good", async () => {
+    const h = harness([], { edition: 'production', env: { TZ: 'UTC' } });
+    h.signedIn({ [UAT]: session({ baseUrl: UAT, edition: 'production', orgSlug: 'uat-org' }) });
+    h.http.send = async (request) => {
+      h.http.requests.push(request);
+      return request.method === 'DELETE' ? reply(200, { id: 48, name: 'CLI review r6', status: 'deleted', incentiveType: 'saleTransactionPercentage' }) : reply(200, { requests: [] });
+    };
+    expect(await h.run(['programs', 'delete', '48', '--yes', '--base-url', UAT, '--live'])).toBe(0);
+    expect(h.out()).toBe("Moved program 48 · CLI review r6 to the trash. It isn't deleted for good yet.\n");
+    expect(h.err()).toBe(`siren programs delete 48 --yes${LIVE} again deletes it for good.\n`);
+  });
+
+  for (const cell of R13_CELLS) {
+    it(cell.name, async () => {
+      const said = await refused(state(cell.state), cell.argv, (request, path) => (request.method === cell.method && path === cell.path ? reply(409, { error: { message: 'Open app requests wait on this.', ...cell.body } }) : undefined));
+      expect(said).toBe(R13_REFUSALS[cell.name]);
     });
   }
 });
