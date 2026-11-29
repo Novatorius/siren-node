@@ -177,7 +177,7 @@ describe("review round 11, R11-1 and R11-2: Siren's next code says what follows 
     const h = live(siren(r10.app43, [r10.ask15872cf0], INACTIVE, answerRefused('app_request_program_inactive', 'turn_on_answer')));
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
     const err = h.err();
-    expect(err).toContain('siren: Program 77 is off, so Siren took no answer, since an answer would pay nothing. Turn the program on, then answer it.');
+    expect(err).toContain('siren: Program 77 is off, so Siren took no answer and keeps the ask open. Turn the program on, then answer it.');
     expect(err).toContain(`${TURN_ON}\n`);
     expect(err).toContain(`Then run siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.`);
   });
