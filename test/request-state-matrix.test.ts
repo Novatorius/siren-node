@@ -451,7 +451,7 @@ describe("the request state matrix: explain's rule line for an answered reward",
     expect(GUARD_CELLS.map((one) => one.name)).toEqual(Object.keys(GUARD_REFUSALS));
     expect(GROUP_CELLS.map((one) => one.next)).toEqual(Object.keys(GROUP_REFUSALS));
     expect(R12_CELLS.map((one) => one.name)).toEqual(Object.keys(R12_REFUSALS));
-    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1).toBe(113);
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1).toBe(117);
   });
 
   for (const rule of RULE_CASES) {
@@ -661,6 +661,9 @@ const NEXT_CELLS: Array<{ next: string; code: string; state: string; argv: strin
   { next: 'turn_on_answer', code: 'app_request_program_inactive', state: 'held while its program is off', argv: ['apps', 'answer', '488bcfb6', '--body', '{"outcome":"none"}'], route: '/answer' },
   { next: 'turn_on_await_app', code: 'app_request_program_inactive', state: 'sent while its program is off', argv: ['apps', 'answer', '488bcfb6', '--body', '{"outcome":"none"}'], route: '/answer' },
   { next: 'turn_on_resend', code: 'app_request_program_inactive', state: 'held while its program is off', argv: ['apps', 'resend', '488bcfb6'], route: '/resend' },
+  // Review round 12, S12-2: PR 1188's b01ac33a3c gives a resend that would ask an app that is off its own codes.
+  { next: 'restore_turn_on_app_on_resend', code: 'app_request_program_trashed', state: 'held while its program is in the trash', argv: ['apps', 'resend', '488bcfb6'], route: '/resend' },
+  { next: 'turn_on_app_on_resend', code: 'app_request_program_inactive', state: 'held while its program is off', argv: ['apps', 'resend', '488bcfb6'], route: '/resend' },
 ];
 const LIVE = ` --base-url ${UAT} --live`;
 const READ = ` --base-url ${UAT}`;
@@ -691,6 +694,17 @@ const NEXT_REFUSALS: Record<string, string> = {
   turn_on_resend:
     `siren: Program 48 is off, so Siren sent nothing and keeps the ask open. Turn the program on, then send it again.\n` +
     `siren programs update 48 -d status=active${LIVE} turns it on.\n` +
+    `Then run siren apps resend 488bcfb6${LIVE} to send it again.\n`,
+  restore_turn_on_app_on_resend:
+    `siren: Program 48 is in the trash, so Siren sent nothing and keeps the ask open. Restore the program and turn it on, turn the app on, then send it again.\n` +
+    `siren programs bulk restore 48 --yes${LIVE} restores program 48.\n` +
+    `siren programs update 48 -d status=active${LIVE} then turns it on, since a restored program comes back off.\n` +
+    `siren apps on cli-review-r6${LIVE} then turns cli-review-r6 on.\n` +
+    `Then run siren apps resend 488bcfb6${LIVE} to send it again.\n`,
+  turn_on_app_on_resend:
+    `siren: Program 48 is off, so Siren sent nothing and keeps the ask open. Turn the program on, turn the app on, then send it again.\n` +
+    `siren programs update 48 -d status=active${LIVE} turns it on.\n` +
+    `siren apps on cli-review-r6${LIVE} then turns cli-review-r6 on.\n` +
     `Then run siren apps resend 488bcfb6${LIVE} to send it again.\n`,
 };
 
@@ -850,11 +864,15 @@ describe("the request state matrix: Siren's strand guard on each command that me
  * for the rest, and the delete's lead says cleared.
  */
 const SIX_ROWS = [WAITING_ROWS[0]!, ...Array.from({ length: 5 }, (_, at) => ({ id: `apr_${'abcde'[at]!.repeat(8)}${'0'.repeat(24)}`, mode: 'ask', feature: 'app:74', saleId: 7900 + at }))];
-const R12_CELLS: Array<{ name: string; state: string; argv: string[]; method: string; path: string; body: Record<string, unknown> }> = [
+const R12_CELLS: Array<{ name: string; state: string; argv: string[]; method: string; path: string; body: Record<string, unknown>; group?: number }> = [
   { name: 'R12-2, a move with an ask on an off program', state: 'held while its program is off', argv: ['programs', 'update', '48', '-d', 'incentiveType=saleTransactionPercentage'], method: 'PUT', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'move_program', count: 1, requests: [WAITING_ROWS[0]] } } },
   { name: 'R12-2, a purge with an ask on a trashed program', state: 'held while its program is in the trash', argv: ['programs', 'delete', '48', '--yes'], method: 'DELETE', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'purge_program', count: 1, requests: [WAITING_ROWS[0]] } } },
   { name: 'R12-3, the raw delete of an app records select', state: 'held while the app is off', argv: ['delete', `/apps/${String(r6.app31.key)}`, '--yes'], method: 'DELETE', path: `/apps/${String(r6.app31.key)}`, body: { code: 'app_in_use', context: { reason: 'app_in_use', uses: { 'app:74': 2 }, openRequests: 1, requests: [WAITING_ROWS[0]] } } },
   { name: 'R12-n2, six requests on a move', state: 'held while the app is off', argv: ['programs', 'update', '48', '-d', 'incentiveType=saleTransactionPercentage'], method: 'PUT', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'move_program', count: 6, requests: SIX_ROWS } } },
+  // PR 1188's b01ac33a3c gives each listed request Siren's code for clearing it (S12-1). Program 48 sits in program
+  // group 3 and is in the trash: with `answer` the program its group pays at is on, and with a program's code it isn't.
+  { name: 'R12-n1, a grouped ask Siren says to answer', state: 'held while its program is in the trash', group: 3, argv: ['programs', 'delete', '48', '--yes'], method: 'DELETE', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'purge_program', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'answer' }] } } },
+  { name: "R12-n1, a grouped ask with a program's code", state: 'held while its program is in the trash', group: 3, argv: ['programs', 'delete', '48', '--yes'], method: 'DELETE', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'purge_program', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'turn_on_answer' }] } } },
   { name: 'R12-n4, six requests on an app delete', state: 'held while the app is off', argv: ['apps', 'delete', String(r6.app31.key), '--yes'], method: 'DELETE', path: `/apps/${String(r6.app31.key)}`, body: { code: 'app_in_use', context: { reason: 'app_in_use', uses: {}, openRequests: 6, requests: SIX_ROWS } } },
 ];
 const R12_REFUSALS: Record<string, string> = {
@@ -900,6 +918,17 @@ const R12_REFUSALS: Record<string, string> = {
     `  siren apps close dddddddd --yes${LIVE}\n` +
     `1 more request waits, which siren apps requests --all${READ} lists.\n` +
     `Once that one is cleared too, run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
+  'R12-n1, a grouped ask Siren says to answer':
+    `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
+    `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
+    `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
+    `  siren apps close 488bcfb6 --yes${LIVE}\n` +
+    `Then run siren programs delete 48 --yes${LIVE} again.\n`,
+  "R12-n1, a grouped ask with a program's code":
+    `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
+    `Ask 488bcfb6 about sale 7658: Program 48 is in the trash, so Siren pays the sale at another program in program group 3, and that program is off too. Siren takes no answer for it until that program is on, and an answer it refuses names that program. Close it to clear it now, which can't be undone and sets the sale aside:\n` +
+    `  siren apps close 488bcfb6 --yes${LIVE}\n` +
+    `Then run siren programs delete 48 --yes${LIVE} again.\n`,
   'R12-n4, six requests on an app delete':
     `siren: cli-review-r6 is still in use, so Siren kept it. It has 6 open requests, which siren apps requests --app cli-review-r6${READ} lists.\n` +
     `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
@@ -924,7 +953,9 @@ const R12_REFUSALS: Record<string, string> = {
 describe("the request state matrix: round 12's strand guard cells", () => {
   for (const cell of R12_CELLS) {
     it(cell.name, async () => {
-      const said = await refused(state(cell.state), cell.argv, (request, path) => (request.method === cell.method && path === cell.path ? reply(409, { error: { message: 'Open app requests wait on this.', ...cell.body } }) : undefined));
+      const base = state(cell.state);
+      const at = cell.group === undefined ? base : ({ ...base, program: { ...(base as { program: Record<string, unknown> }).program, programGroupId: cell.group } } as StateCase);
+      const said = await refused(at, cell.argv, (request, path) => (request.method === cell.method && path === cell.path ? reply(409, { error: { message: 'Open app requests wait on this.', ...cell.body } }) : undefined));
       expect(said).toBe(R12_REFUSALS[cell.name]);
     });
   }
