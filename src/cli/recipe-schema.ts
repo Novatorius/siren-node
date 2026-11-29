@@ -82,3 +82,73 @@ export function enumProblem(recipe: unknown, path: string): string | undefined {
   const key = path.split('.').filter((part) => part !== '').at(-1) ?? 'It';
   return `${key} takes ${orList(allowed)}, and ${JSON.stringify(value)} isn't one.`;
 }
+
+/**
+ * Keys a recipe spells differently from the record commands, so a field
+ * copied from `programs create --help` is named in the recipe's spelling
+ * (review round 3, C3-6).
+ */
+const RECIPE_SPELLINGS: Readonly<Record<string, string>> = { incentiveTypeArgs: 'incentiveArgs' };
+
+/** A short sample of what the schema at `node` takes, such as `[{"type":"sale"}]`, for a refusal to show. */
+function sample(node: SchemaNode | undefined, depth = 0): string {
+  const at = followed(node);
+  if (at === undefined) return '…';
+  if (Array.isArray(at.enum) && at.enum.length > 0) return JSON.stringify(at.enum[0]);
+  const type = Array.isArray(at.type) ? at.type[0] : at.type;
+  if (type === 'array') return depth > 1 ? '[]' : `[${sample(at.items, depth + 1)}]`;
+  if (type === 'object') {
+    const required = ((at as { required?: string[] }).required ?? []).filter((key) => at.properties?.[key] !== undefined);
+    if (required.length === 0 || depth > 1) return '{}';
+    const typeKey = required.includes('type') ? '"type":"sale"' : undefined;
+    return `{${required.map((key) => (key === 'type' && typeKey !== undefined ? typeKey : `${JSON.stringify(key)}:${sample(at.properties![key], depth + 1)}`)).join(',')}}`;
+  }
+  if (type === 'integer' || type === 'number') return '1';
+  if (type === 'boolean') return 'true';
+  return '"text"';
+}
+
+const TYPE_WORDS: Readonly<Record<string, string>> = { array: 'a list', object: 'an object', string: 'text', integer: 'a whole number', number: 'a number', boolean: 'true or false', null: 'null' };
+
+/**
+ * A validator problem in everyday words, or undefined to keep Siren's, and
+ * null for one that only repeats another (review round 3, C3-6): a missing
+ * field says what is missing, a wrong type says what the field takes with a
+ * sample, and an unknown key names that key alone, in the recipe's spelling
+ * where it has one. The validator lists every key of an object after one
+ * bad key, keys the schema allows among them, and repeats that at the top,
+ * so a list with no unknown key in it is dropped.
+ */
+export function schemaProblem(recipe: unknown, path: string, message: string): string | null | undefined {
+  const segments = path.split('.').filter((segment) => segment !== '');
+  const where = segments.length === 0 ? 'The recipe' : segments.at(-1)!;
+  const missing = /^The required properties \((\[.*\])\) are missing/.exec(message);
+  if (missing !== null) {
+    let names: string[] = [];
+    try {
+      names = (JSON.parse(missing[1]!) as unknown[]).map(String);
+    } catch {
+      return undefined;
+    }
+    return `${where} needs ${orList(names).replace(/ or /, ' and ')}.`;
+  }
+  const typed = /^The data \((\w+)\) must match the type: (\w+)/.exec(message);
+  if (typed !== null) {
+    const wanted = TYPE_WORDS[typed[2]!] ?? typed[2]!;
+    return `${where} takes ${wanted}, such as ${sample(nodeAt(segments))}, and this is ${TYPE_WORDS[typed[1]!] ?? typed[1]!}.`;
+  }
+  if (/^Additional object properties are not allowed/.test(message)) {
+    const node = nodeAt(segments);
+    const value = segments.length === 0 ? recipe : valueAt(recipe, path);
+    if (node?.properties === undefined || typeof value !== 'object' || value === null) return undefined;
+    const unknown = Object.keys(value).filter((key) => key !== '$schema' && !(key in node.properties!));
+    if (unknown.length === 0) return null;
+    return unknown
+      .map((key) => {
+        const spelled = RECIPE_SPELLINGS[key];
+        return spelled !== undefined && spelled in node.properties! ? `${key} is ${spelled} in a recipe.` : `${where} takes no ${key}.`;
+      })
+      .join(' ');
+  }
+  return undefined;
+}

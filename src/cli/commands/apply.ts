@@ -566,7 +566,8 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   run.appFilePath = path;
   const withoutUrl = parsed.file === null ? parseAppFile(text, variables, { urlMayBeUnset: true }) : undefined;
   // The edition the target reports, so a file problem shows before anyone is asked to sign in (review of PR 94).
-  if (withoutUrl?.file && (await run.targetEdition()) !== 'production') parsed = withoutUrl;
+  // Review round 3, C3-n1: --live names a live Siren, where an app needs its url, so the file problem shows with nothing sent.
+  if (withoutUrl?.file && !run.target.live && (await run.targetEdition()) !== 'production') parsed = withoutUrl;
   if (parsed.file === null) {
     // Apps screen review, round 2, item 5: a value that came from .env is fixed there, so the problem names .env and its line.
     const envFile = shortPath(io.cwd, join(folder, '.env'));

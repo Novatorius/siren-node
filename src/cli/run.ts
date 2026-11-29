@@ -702,7 +702,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'recipes apply': {
     usage: 'recipes apply <file|-> [flags]',
-    summary: "Preview a recipe, ask, apply it, and follow the import to its end, then list each record it made by id. Siren applies the same recipe once, so a retry never imports it twice. Siren makes a recipe's programs, groups and distributors anew on each apply, so --again stops before it would copy one this organization has, unless --copy. Needs siren login: an API key can't apply recipes yet.",
+    summary: "Preview a recipe, ask, apply it, and follow the import to its end, then list each record it made by id. Siren applies the same recipe once, so a retry never imports it twice. Siren makes a recipe's programs, groups and distributors anew on each apply, so it stops before it would copy one this organization has, unless --copy. Needs siren login: an API key can't apply recipes yet.",
     group: 'Recipes',
     short: 'Preview, ask, then apply a recipe',
     options: {
@@ -718,8 +718,8 @@ const SPECS: Record<Command, CommandSpec> = {
     flags: {
       yes: YES_FLAG,
       var: ['--var <key=id,…>', 'The record each of its variables uses, by id'],
-      again: ['--again', 'Apply it again though it was applied before. Stops when that would copy a record here'],
-      copy: ['--copy', 'With --again, make the copies anyway'],
+      again: ['--again', 'Apply it again though it was applied before'],
+      copy: ['--copy', 'Make the copies anyway, where a record here has the name of one it makes'],
       'configuration-only': ['--configuration-only', 'Leave out the people, mappings and group members'],
       paused: ['--paused', 'Make every program and distributor inactive'],
       'no-wait': ['--no-wait', 'Print the import id and stop, without following it'],

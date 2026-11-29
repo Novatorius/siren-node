@@ -6,7 +6,7 @@ import { RecipesResource, recipeProblems } from '../../resources/recipes';
 import type { Recipe, RecipeCatalogEntry, RecipeCatalogFilters, RecipeImport, RecipePreview, RecipeProblem } from '../../resources/recipes';
 import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
-import { enumProblem } from '../recipe-schema';
+import { enumProblem, schemaProblem } from '../recipe-schema';
 import { stamp, zoneName } from '../record-view';
 import { REPORT_WIDTH, clean, hanging, styleFor } from '../style';
 import type { NextStep, Style } from '../style';
@@ -103,12 +103,20 @@ export function importKeyOf(recipe: Recipe, settings: { variableAnswers?: Record
 
 /** Siren's refusal of a recipe as three parts, each problem at its path, or the error as it came when it is another. */
 function refusalOf(error: unknown, read: ReadRecipe, again: string): unknown {
-  const problems = recipeProblems(error);
-  if (problems.length === 0) return error;
+  const found = recipeProblems(error);
+  if (found.length === 0) return error;
+  // A wrong value names the values the field takes, from the bundled schema (review round 2, C2-16). A missing field, a wrong
+  // type and an unknown key are put in everyday words, and a problem that only repeats another is dropped (review round 3, C3-6).
+  const worded = found.map((problem) => {
+    const path = typeof problem.path === 'string' ? problem.path : '';
+    const own = schemaProblem(read.recipe, path, typeof problem.message === 'string' ? problem.message : '');
+    return own === null ? undefined : { at: path === '' ? 'recipe' : say(path), message: (path === '' ? undefined : enumProblem(read.recipe, path)) ?? own ?? problemMessage(problem) };
+  });
+  const kept = worded.filter((problem): problem is { at: string; message: string } => problem !== undefined);
+  const problems = kept.length > 0 ? kept : found.map((problem) => ({ at: say(problem.path || 'recipe'), message: problemMessage(problem) }));
   return new CliRefusal(`${read.shown} has ${problems.length === 1 ? 'a problem' : `${problems.length} problems`}.`, {
     why: 'Siren checks a recipe before it makes anything, so nothing was made.',
-    // A wrong value names the values the field takes, from the bundled schema (review round 2, C2-16).
-    problems: problems.map((problem) => ({ at: say(problem.path ?? 'recipe'), message: (typeof problem.path === 'string' ? enumProblem(read.recipe, problem.path) : undefined) ?? problemMessage(problem) })),
+    problems,
     fixLead: read.fileName === undefined ? 'Fix the recipe, then run' : `Fix ${problems.length === 1 ? 'it' : 'them'} in ${read.shown}, then run`,
     fix: again,
     fixWords: 'again',
@@ -195,16 +203,21 @@ async function copiesOf(run: CommandContext, recipe: Recipe): Promise<Copies[]> 
       }
       if (rows.length < 200) break;
     }
-    const matched = wanted.filter((name) => here.has(name));
-    const count = matched.length;
+    // Review round 3, C3-5: every record that shares a name counts, so three programs named alike read as three.
+    const matched = [...new Set(wanted.filter((name) => here.has(name)))];
+    const ids = matched.flatMap((name) => here.get(name) ?? []);
+    const count = Math.max(ids.length, matched.length);
     if (count === 0) continue;
     found.push({
       count,
       one: kind.one,
       many: kind.many,
-      ids: matched.flatMap((name) => here.get(name) ?? []),
+      ids,
       list: kind.list,
-      line: count === 1 ? `1 ${kind.one} here already has this name. Applying makes a copy.` : `${count} ${kind.many} here already have these names. Applying makes copies.`,
+      line:
+        count === 1
+          ? `1 ${kind.one} here already has this name. Applying makes a copy, so apply needs --copy.`
+          : `${count} ${kind.many} here already have ${matched.length === 1 ? 'this name' : 'these names'}. Applying makes copies, so apply needs --copy.`,
     });
   }
   return found;
@@ -220,7 +233,7 @@ function copySteps(run: CommandContext, out: Style, given: string, copies: reado
   return [
     ...copies.map((copy) =>
       copy.count === 1 && copy.ids.length > 0
-        ? { text: out.command(run.command(`${copy.list} update ${copy.ids[0]} -d <field>=<value>`)), aside: `change the ${copy.one} here` }
+        ? { text: out.command(run.command(`${copy.list} get ${copy.ids[0]}`)), aside: `see the ${copy.one} here` }
         : { text: out.command(run.command(`${copy.list} list`)), aside: `see the ${copy.many} here` },
     ),
     { text: out.command(run.command(`recipes apply ${given} --again --copy${yes}`)), aside: 'make the copies anyway' },
@@ -334,15 +347,16 @@ export async function recipesApply(input: CommandInput): Promise<number> {
     run.print(JSON.stringify({ preview, applied: false }, null, 2));
     return 1;
   }
-  const copies = values.again === true || !json ? await copiesOf(run, read.recipe) : [];
-  // Siren makes a recipe's programs, groups and distributors anew on each apply, so --again can't update them in place. It stops before it copies one (review round 1, C9).
-  if (values.again === true && values.copy !== true && copies.length > 0) {
+  const copies = await copiesOf(run, read.recipe);
+  // Siren makes a recipe's programs, groups and distributors anew on each apply, so it can't update them in place. Any apply that would copy
+  // one stops, with --again or without, so following a step that copied once never disarms the check (review round 1, C9, and round 3, C3-5).
+  if (values.copy !== true && copies.length > 0) {
     const first = copies[0]!;
-    const named = copies.map((copy) => `${copy.count} ${copy.count === 1 ? copy.one : `${copy.one}s`}${copy.ids.length > 0 ? ` (${copy.ids.join(', ')})` : ''}`).join(' and ');
-    throw new CliRefusal(`Applying ${read.shown} again would copy ${named} this organization has.`, {
+    const named = copies.map((copy) => `${copy.count} ${copy.count === 1 ? copy.one : copy.many}${copy.ids.length > 0 ? ` (${copy.ids.join(', ')})` : ''}`).join(' and ');
+    throw new CliRefusal(`Applying ${read.shown}${values.again === true ? ' again' : ''} would copy ${named} this organization has.`, {
       why: "Siren makes a recipe's programs, groups and distributors anew on every apply, so it can't update them in place. Nothing was sent.",
-      fixLead: first.ids.length > 0 ? `Change the one here with ${run.command(`${first.list} update ${first.ids[0]} -d <field>=<value>`)}, or run` : 'Rename it in the recipe, or run',
-      fix: run.command(`recipes apply ${given} --again --copy${values.yes === true ? ' --yes' : ''}`),
+      fixLead: 'Rename it in the recipe, or run',
+      fix: run.command(`recipes apply ${given}${values.again === true ? ' --again' : ''} --copy${values.yes === true ? ' --yes' : ''}`),
       fixWords: 'to make the copies anyway',
     });
   }
@@ -383,7 +397,7 @@ export async function recipesApply(input: CommandInput): Promise<number> {
       const first = found.find((copy) => copy.ids.length > 0);
       throw new CliRefusal(`${read.shown} is applied in ${org} already.`, {
         why: `Siren applies the same recipe once under its import key, so it made nothing new. ${run.command(`recipes status ${earlier.jobId}`)} shows that import.`,
-        fixLead: first === undefined ? 'Run' : `Change what it made with ${run.command(`${first.list} update ${first.ids[0]} -d <field>=<value>`)}, or run`,
+        fixLead: first === undefined ? 'Run' : `${run.command(`${first.list} get ${first.ids[0]}`)} shows what it made. To make it again, run`,
         fix: run.command(`recipes apply ${given} --again${found.length > 0 ? ' --copy' : ''}${values.yes === true ? ' --yes' : ''}`),
         fixWords: found.length > 0 ? 'to make its records again as copies' : 'to apply it again, which makes its records anew',
       });
@@ -644,9 +658,10 @@ async function catalogOf(run: CommandContext, filters: RecipeCatalogFilters = {}
   } catch (error) {
     if (error instanceof SirenError && error.statusCode === 502) {
       throw new CliRefusal("Siren couldn't reach Beacon, which serves the ready-made recipes.", {
-        why: `${hostName(run.target.baseUrl)} said: ${say(error.message.replace(/^Siren: /, ''))} Only the catalog needs Beacon. Preview, apply, status and export work as before.`,
+        // Review round 3, C3-12: the two sentences that carry it. --verbose shows what Siren said.
+        why: 'Only the catalog needs Beacon.',
         fixText: 'Try the catalog again in a few minutes.',
-        detail: [`HTTP status: 502`],
+        detail: [`HTTP status: 502`, `${hostName(run.target.baseUrl)} said: ${say(error.message.replace(/^Siren: /, ''))}`],
       });
     }
     throw error;

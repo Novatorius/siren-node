@@ -282,9 +282,10 @@ export async function simulate(input: CommandInput): Promise<number> {
     const missing = error instanceof NotFoundError && /^(?:siren: )?not found\.?$/i.test(error.message.trim());
     if (missing && written?.plainSale !== undefined) return olderSale(input, run, written.plainSale, async () => resolveCurrencyDefinition(null, await registry()));
     if (missing) {
-      throw new CliRefusal("This Siren doesn't have scenario simulation yet.", {
-        why: 'It answers no /simulations/scenario route. Its older sale simulation takes one referred sale from --referred-by and --line, and no file, coupon or close.',
-        fixText: 'Run a referred sale from flags here, or point the tool at a newer Siren with --base-url.',
+      // Review round 3, C3-8: the tool can't tell from here whether the older route is there, so it promises neither.
+      throw new CliRefusal("This Siren doesn't have scenario simulation.", {
+        why: 'It answers no /simulations/scenario route, so it takes no file, coupon or close. Nothing was sent past that.',
+        fixText: 'A referred sale from --referred-by and --line tries its older sale simulation, which says whether this Siren has one.',
       });
     }
     if (error instanceof SirenError && error.statusCode !== undefined) {
@@ -326,8 +327,23 @@ async function olderSale(input: CommandInput, run: CommandContext, sale: NonNull
   const definition = sale.definition ?? (await currencyOf());
   if (definition === undefined) throw unreadCurrencies('the total');
   const amount = toShownAmount(sale.total, definition).toFixed(currencyScale(definition));
-  input.io.stderr('siren: This Siren has no scenario simulation, so this is its older sale simulation: one total, with no line items.\n');
-  const answer = await new TestActivityClient(run).simulate({ collaboratorId: sale.collaboratorId, amount });
+  let answer: Awaited<ReturnType<TestActivityClient['simulate']>>;
+  try {
+    answer = await new TestActivityClient(run).simulate({ collaboratorId: sale.collaboratorId, amount });
+  } catch (error) {
+    // Review round 3, C3-8: Siren PR 1188's preview has neither route, as no Siren on main does yet, so the refusal says so in one line.
+    if (error instanceof NotFoundError) {
+      throw new CliRefusal("This Siren can't simulate sales.", {
+        why: 'It answers neither /simulations/scenario nor the older /simulations/sale, so nothing ran.',
+        fixText: 'siren simulate needs a Siren with its developer tools. --base-url points the tool at one.',
+      });
+    }
+    throw error;
+  }
+  // The notice comes once the older route answers, wrapped in a terminal (review round 3, C3-8).
+  const notice = 'This Siren has no scenario simulation, so this is its older sale simulation: one total, with no line items.';
+  const err = styleFor(input.io, 'stderr', {});
+  input.io.stderr(err.rich ? `${err.wrap('› ', notice)}\n` : `siren: ${notice}\n`);
   if (input.values.json === true) input.io.stdout(`${JSON.stringify(answer, null, 2)}\n`);
   else input.io.stdout(simulationReport(styleFor(input.io, 'stdout', {}), run, answer));
   return 0;

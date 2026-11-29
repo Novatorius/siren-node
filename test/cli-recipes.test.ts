@@ -63,6 +63,33 @@ describe('siren recipes preview', () => {
     expect(h.err()).not.toContain('one item from enum');
   });
 
+  // Review round 3 (Source 17073), C3-6: the six problems the review's recipe met, as Siren's validator words them.
+  it('says what is missing, what a field takes and which key is unknown, and drops the problems that only repeat one', async () => {
+    const bad = { version: 1, name: 'CLI review r3', programs: { 'cli-review-r3': { name: 'CLI review r3', status: 'draft', units: 'USD', incentiveType: 'saleTransactionPercentage', incentiveTypeArgs: { transactionPercent: 10 }, incentiveResolverType: 'newestBindingWins', engagementTypes: { sale: 1 } } } };
+    const program = ['name', 'status', 'units', 'incentiveType', 'incentiveTypeArgs', 'incentiveResolverType', 'engagementTypes'];
+    const errors = [
+      { path: '', message: 'The required properties (["description"]) are missing' },
+      { path: 'programs.cli-review-r3', message: 'The required properties (["description"]) are missing' },
+      { path: 'programs.cli-review-r3.status', message: 'The data should match one item from enum' },
+      { path: 'programs.cli-review-r3.engagementTypes', message: 'The data (object) must match the type: array' },
+      { path: 'programs.cli-review-r3', message: `Additional object properties are not allowed: ${JSON.stringify(program)}` },
+      { path: '', message: 'Additional object properties are not allowed: ["version","name","programs"]' },
+    ];
+    const h = harness([reply(422, { error: { message: 'Recipe validation failed.', context: { type: 'RECIPE_VALIDATION_FAILED', errors } } })]);
+    h.signedIn();
+    h.write(FILE, JSON.stringify(bad));
+    expect(await h.run(['recipes', 'preview', FILE])).toBe(1);
+    expect(h.err().split('\n').filter((line) => /: /.test(line) && !line.startsWith('siren:'))).toEqual([
+      'recipe: The recipe needs description.',
+      'programs.cli-review-r3: cli-review-r3 needs description.',
+      'programs.cli-review-r3.status: status takes active or inactive, and "draft" isn\'t one.',
+      'programs.cli-review-r3.engagementTypes: engagementTypes takes a list, such as [{"type":"sale"}], and this is an object.',
+      'programs.cli-review-r3: incentiveTypeArgs is incentiveArgs in a recipe.',
+    ]);
+    expect(h.err()).toMatch(/^siren: launch\.recipe\.json has 5 problems\./);
+    expect(h.err()).not.toContain('not allowed');
+  });
+
   it('reads the recipe from standard input with -', async () => {
     const h = harness([previewed, noPrograms], { stdin: JSON.stringify(RECIPE) });
     h.signedIn();
@@ -160,8 +187,9 @@ describe('siren recipes apply', () => {
     const flat = h.err().replace(/\s+/g, ' ');
     expect(flat).toContain(`Applying ${FILE} again would copy 1 program (41) this organization has.`);
     expect(flat).toContain('Nothing was sent.');
-    expect(flat).toContain('siren programs update 41 -d <field>=<value>');
-    expect(flat).toContain(`siren recipes apply ${FILE} --again --copy --yes to make the copies anyway`);
+    // Review round 3, C3-5: no placeholder that can't run as printed.
+    expect(flat).not.toContain('<field>');
+    expect(flat).toContain(`Rename it in the recipe, or run siren recipes apply ${FILE} --again --copy --yes to make the copies anyway`);
   });
 
   it('makes the copies with --again --copy, and lists each record the import made by id', async () => {
@@ -196,8 +224,8 @@ describe('siren recipes apply', () => {
   it('names changing the record here, or --again --copy, when the recipe applied already made it (review round 2, C2-10)', async () => {
     const program = { id: 26, name: (RECIPE.programs as Record<string, { name: string }>).gold!.name };
     const h = withFile([previewed, reply(200, { items: [program], total: 1, page: 1, perPage: 200, totalPages: 1 }), reply(409, { error: { message: 'This recipe has already been applied here.', context: { type: 'RECIPE_ALREADY_APPLIED', jobId: 'job11', status: 'complete' } } })]);
-    expect(await h.run(['recipes', 'apply', FILE, '--yes'])).toBe(1);
-    expect(h.err().replace(/\s+/g, ' ')).toContain(`Change what it made with siren programs update 26 -d <field>=<value>, or run siren recipes apply ${FILE} --again --copy --yes to make its records again as copies.`);
+    expect(await h.run(['recipes', 'apply', FILE, '--yes', '--copy'])).toBe(1);
+    expect(h.err().replace(/\s+/g, ' ')).toContain(`siren programs get 26 shows what it made. To make it again, run siren recipes apply ${FILE} --again --copy --yes to make its records again as copies.`);
   });
 
   it('says there was no terminal to ask in when it sends nothing through a pipe (review round 2, C2-17)', async () => {
@@ -455,7 +483,7 @@ describe('siren recipes preview of a recipe whose records this organization alre
     expect(await h.run(['recipes', 'preview', 'setup.json']), h.err()).toBe(0);
     expect(h.paths()).toEqual(['POST /recipes/preview', 'GET /programs']);
     expect(new URL(h.http.requests.at(-1)!.url).searchParams.get('number')).toBe('200');
-    expect(h.out()).toContain('19 programs here already have these names. Applying makes copies.');
+    expect(h.out()).toContain('19 programs here already have these names. Applying makes copies, so apply needs --copy.');
     const next = h.err().slice(h.err().indexOf('Next'));
     expect(next.indexOf('siren programs list')).toBeGreaterThan(-1);
     expect(next.indexOf('siren programs list')).toBeLessThan(next.indexOf('siren recipes apply setup.json --again --copy'));
@@ -467,7 +495,9 @@ describe('siren recipes preview of a recipe whose records this organization alre
     h.signedIn();
     h.write('setup.json', JSON.stringify(recorded.exported));
     expect(await h.run(['recipes', 'preview', 'setup.json']), h.err()).toBe(0);
-    expect(h.err()).toContain('siren programs update 26 -d <field>=<value>');
+    // Review round 3, C3-5: the step runs as printed.
+    expect(h.err()).toContain('siren programs get 26');
+    expect(h.err()).not.toContain('<field>');
     expect(h.err()).toContain('siren recipes apply setup.json --again --copy');
     expect(h.err()).not.toMatch(/siren recipes apply setup\.json +apply/);
   });
@@ -481,11 +511,21 @@ describe('siren recipes preview of a recipe whose records this organization alre
     expect(h.err()).toMatch(/Next\n {2}siren recipes apply setup\.json/);
   });
 
-  it('warns on apply too, before it asks', async () => {
+  // Review round 3 (Source 17073), C3-5: a plain apply that would copy stops as --again does, so the check never rests on the import key.
+  it('stops a plain apply that would copy, and warns before it asks with --copy', async () => {
     const h = harness([reply(200, { success: true, preview: recorded.preview }), listed([{ id: 1, name: names[0]! }])], { interactive: true, typed: ['n'] });
     h.signedIn();
     h.write('setup.json', JSON.stringify(recorded.exported));
     expect(await h.run(['recipes', 'apply', 'setup.json'])).toBe(1);
-    expect(h.out()).toContain('1 program here already has this name. Applying makes a copy.');
+    expect(h.err().replace(/\s+/g, ' ')).toContain('Applying setup.json would copy 1 program (1) this organization has.');
+    expect(h.err().replace(/\s+/g, ' ')).toContain('run siren recipes apply setup.json --copy to make the copies anyway');
+    expect(h.prompts).toEqual([]);
+    const copy = harness([reply(200, { success: true, preview: recorded.preview }), listed([{ id: 1, name: names[0]! }, { id: 7, name: ` ${names[0]!.toUpperCase()} ` }])], { interactive: true, typed: ['n'] });
+    copy.signedIn();
+    copy.write('setup.json', JSON.stringify(recorded.exported));
+    expect(await copy.run(['recipes', 'apply', 'setup.json', '--copy'])).toBe(1);
+    // Two programs here share the one name, and both count.
+    expect(copy.out()).toContain('2 programs here already have this name. Applying makes copies, so apply needs --copy.');
+    expect(copy.prompts).toHaveLength(1);
   });
 });
