@@ -987,16 +987,18 @@ async function notResendableRefusal(run: ReturnType<typeof contextOf>, id: strin
 }
 
 /** The answer route's codes {@link answerRefusal} already words, which say nothing about the program. */
-const WORDED_ANSWER_CODES: ReadonlySet<string> = new Set<string>([AppErrorCode.NotNeedingAttention, AppErrorCode.Dropped, AppErrorCode.RequestClosed, AppErrorCode.FeatureArchived, AppErrorCode.AlreadyAnswered]);
+const WORDED_ANSWER_CODES: ReadonlySet<string> = new Set<string>([AppErrorCode.NotNeedingAttention, AppErrorCode.RequestClosed, AppErrorCode.FeatureArchived, AppErrorCode.AlreadyAnswered]);
 
 /**
  * The refusal for an answer Siren turned down because the ask's program no
  * longer pays through the ask's feature (review round 8, C8-2), or
  * undefined for any other refusal. Siren took such an answer before and
- * used the program's own rule in its place, and PR 1188 is to refuse it
- * with a 409. The code is new, so the tool reads the request and its
- * program on a 409 or 422 whose code it doesn't word, and names the
- * program only when its incentive is another feature's or no app's.
+ * used the program's own rule in its place. From PR 1188's 289fa1603d it
+ * answers 409 `app_request_dropped`, drops the ask, and sets the sale
+ * aside. That code also means the ask waited too long or its sale was set
+ * aside, so the tool reads the request and its program on that code, or
+ * on a 409 or 422 whose code it doesn't word, and names the program only
+ * when its incentive is another feature's or no app's.
  */
 async function movedProgramRefusal(run: ReturnType<typeof contextOf>, error: unknown, id: string): Promise<CliRefusal | undefined> {
   if (!(error instanceof SirenError) || (error.statusCode !== 409 && error.statusCode !== 422)) return undefined;
@@ -1011,7 +1013,7 @@ async function movedProgramRefusal(run: ReturnType<typeof contextOf>, error: unk
   if (program === undefined || appIncentiveRef(program.incentiveType) === request.feature) return undefined;
   const said = sentence(clean(error.message.replace(/^Siren: /, '')));
   return new CliRefusal(`Program ${programId} no longer pays through ${clean(request.feature)}, so Siren took no answer.`, {
-    why: `${said}${code === undefined || KNOWN_CODES.has(code) ? '' : ` Siren's code: ${code}.`} The program pays by its own rule now.`,
+    why: `${said}${code === undefined || KNOWN_CODES.has(code) ? '' : ` Siren's code: ${code}.`}`,
     fix: run.command(`apps requests ${id}`),
     fixWords: 'to see where it stands',
   });
