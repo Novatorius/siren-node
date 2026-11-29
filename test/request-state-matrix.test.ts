@@ -726,7 +726,8 @@ const GROUP_REFUSALS: Record<string, string> = {
 describe("the request state matrix: a group's fallback that is off, named in Siren's context", () => {
   for (const cell of GROUP_CELLS) {
     it(`app_request_program_inactive, ${cell.next}, program 49 after program 48 in the trash`, async () => {
-      const said = await refused(state('held while its program is in the trash'), cell.argv, (request, path) =>
+      // Program 48 sits in program group 3, as an app program with a fallback does.
+      const said = await refused({ ...state('held while its program is in the trash'), program: { ...DELETED, programGroupId: 3 } } as StateCase, cell.argv, (request, path) =>
         path.endsWith(cell.route)
           ? reply(409, { error: { message: `Siren: ${GROUP_MESSAGE}`, code: 'app_request_program_inactive', context: { next: cell.next, status: 'needs_attention', program: { id: 49, name: 'Fallback', status: 'inactive' } } } })
           : undefined,
