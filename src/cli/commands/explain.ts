@@ -1279,7 +1279,10 @@ export async function explainRecord(input: CommandInput): Promise<number> {
     // says them in words, so the lead doesn't again (R11-n1).
     const { next: code, program, request } = wait.cantPay;
     const commands = nextSteps(code, program.id, request, (words) => run.command(words)).flatMap((step) => (step.command === undefined ? [] : [step.command]));
-    const lead = code.endsWith('_answer') ? 'Run these in turn. The answer gives no reward, so put the award in --body to pay one:' : code.endsWith('_await_app') ? "Run these in turn, and Siren then waits for the app's answer:" : 'Run these in turn:';
+    // Review round 12, R12-n3: the summary says Siren then waits for the app, so the lead doesn't, and one command is
+    // run, not run in turn.
+    const run1 = commands.length === 1 ? 'Run this' : 'Run these in turn';
+    const lead = code.endsWith('_answer') ? `${run1}. The answer gives no reward, so put the award in --body to pay one:` : `${run1}:`;
     next.push({ lead, commands });
   } else if (wait?.lost !== undefined || wait?.answered === true) {
     // Review round 9, C9-1, C9-2 and C9-n3: an ask whose program no longer pays through the app earns nothing, and an

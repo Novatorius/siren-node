@@ -571,7 +571,8 @@ const ROUND_11: Record<string, { summary: string; next: string[]; lead: string }
   'sent while its program is in the trash': {
     summary: "CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is in the trash, so Siren holds the request and takes no answer for it. Restore the program and turn it on. Siren then waits for the app's answer.",
     next: [NEXT('programs bulk restore 48 --yes'), NEXT('programs update 48 -d status=active')],
-    lead: "Run these in turn, and Siren then waits for the app's answer:",
+    // Review round 12, R12-n3: the summary says Siren then waits for the app, so the lead doesn't.
+    lead: 'Run these in turn:',
   },
   'held while its program is off': {
     summary: "CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is off, so Siren holds the request and takes no answer for it. Turn the program on, then answer it.",
@@ -581,7 +582,8 @@ const ROUND_11: Record<string, { summary: string; next: string[]; lead: string }
   'sent while its program is off': {
     summary: "CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is off, so Siren holds the request and takes no answer for it. Turn the program on. Siren then waits for the app's answer.",
     next: [NEXT('programs update 48 -d status=active')],
-    lead: "Run these in turn, and Siren then waits for the app's answer:",
+    // Review round 12, R12-n3: one command, and the summary already says Siren then waits for the app.
+    lead: 'Run this:',
   },
 };
 
