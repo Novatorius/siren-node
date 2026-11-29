@@ -14,6 +14,7 @@ import { gated } from './condition-sets';
 import { recordArgs } from './open';
 import { awardSale, needsSends, requestStateWord, sendReach, shortId, subjectWords } from './requests';
 import type { SendReach } from './requests';
+import { askStanding } from '../feature-picks';
 
 /*
  * `siren explain <type> <id>`: why a sale, a conversion or a reward paid
@@ -148,6 +149,22 @@ export interface AppWait {
   failed?: { error: string | null; nextTry: string | null };
   /** A person answered the sale's ask by hand, with their email when Siren names it (review round 6, C6-1). */
   byHand?: { person: string | null };
+  /**
+   * The sale's own ask is open, and its program no longer pays through the
+   * ask's feature (review round 9, C9-1 and C9-2): it pays another way now,
+   * and Siren drops the ask, or it is deleted, and the sale earns nothing
+   * from the app whatever the answer.
+   */
+  lost?: { standing: 'moved' | 'deleted'; program: { id: number; name: string } };
+  /** The app is off and the ask's feature archived at once, so both come back before a send (review round 9, C9-n1). */
+  archivedToo?: boolean;
+  /**
+   * The sale's own ask was answered with an amount and applied, and the
+   * sale holds no reward (review round 9, C9-2): who answered, the amount
+   * as it prints, the request's short id, and its program with where it
+   * stands now, when the tool could tell.
+   */
+  setAside?: { by: string; byHand: boolean; amount: string; request: string; program: { id: number; name: string }; standing?: 'moved' | 'deleted' };
 }
 
 /** A program that pays no conversion type the sale is, so Siren never asks its app (review round 4, C4-1). */
@@ -212,6 +229,16 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
       // Review round 6, C6-n2: Siren applied the answer after the chain was read, so the request is newer than the chain.
       // The fix walk saw this right after a hand answer while the app was off, so it comes before the app's state.
       if (wait?.applied === true) return `${who} decides this sale's reward. Its request was answered, and Siren applied the answer a moment ago, so the reward shows when you run this again.`;
+      // Review round 9, C9-1: Siren drops the ask of a program that pays another way now, so no one is waited on. The
+      // rule line names the program and what it pays now. C9-2: a deleted program's sale earns nothing, whatever the answer.
+      if (wait?.lost?.standing === 'moved') return `${who} was to decide this sale's reward, but its program pays another way now, so Siren drops the request, and the sale earns nothing from the app.`;
+      if (wait?.lost?.standing === 'deleted') return `${who} decides this sale's reward, but ${clean(wait.lost.program.name) || 'its program'} (program ${wait.lost.program.id}) is deleted, so the sale earns nothing from the app, whatever the answer.`;
+      // Review round 9, C9-n3: Siren applies an answer while the app is off, so the app's state is beside the point.
+      if (wait?.answered === true && wait.byHand !== undefined) return `${who} decides this sale's reward. ${wait.byHand.person === null ? 'A person' : clean(wait.byHand.person)} answered its request by hand, and Siren is applying the answer.`;
+      if (wait?.answered === true) return `${who} decides this sale's reward. It answered, and Siren is applying its answer.`;
+      if (wait?.attention !== undefined && wait.held === 'off' && wait.archivedToo === true) {
+        return `${who} decides this sale's reward, but it is off and its feature is archived, so Siren holds the request for you. Bring the feature back and turn the app on, then send the request again.`;
+      }
       // Review round 5, C5-2: an ask that needs a person is never sent again by itself, so explain never says Siren waits for its answer.
       // Review round 8, C8-n3: an ask held because its feature is archived goes out only once the feature is back.
       if (wait?.attention !== undefined && wait.held === 'archived') return `${who} decides this sale's reward, but its feature is archived, so Siren holds the request for you. Bring the feature back, then send the request again.`;
@@ -230,7 +257,6 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
         return `${who} decides this sale's reward. Siren couldn't reach the app${why === '' ? '.' : why}${wait.failed.nextTry === null ? '' : ` It tries again at ${wait.failed.nextTry}.`}`;
       }
       if (wait?.behind !== undefined) return `${who} decides this sale's reward. Siren asks it once sale ${wait.behind} is settled.`;
-      if (wait?.answered === true) return `${who} decides this sale's reward. It answered, and Siren is applying its answer.`;
       if (wait !== undefined && !wait.asked) return `${who} decides this sale's reward. Siren hasn't asked it about this sale yet.`;
       return `${who} decides this sale's reward. Siren asked it and waits for its answer.`;
     case 'app_gave_nothing':
@@ -240,8 +266,17 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
     case 'app_closed':
       // Review round 5, C5-1 and C5-n2: the code says a person closed it. The tool reads no name out of Siren's note, so the words stay the same after the app is gone.
       return `This sale earned no reward. A person closed ${app === undefined ? "the app's request" : `${app}'s request`} without a reward.`;
-    default:
+    default: {
+      // Review round 9, C9-2: an answer Siren took and then set the sale aside, as for a program deleted before the Siren
+      // fix on PR 1188, is said as it happened, never as Siren stopped waiting.
+      const aside = wait?.setAside;
+      if (aside !== undefined) {
+        const program = `${clean(aside.program.name) || 'its program'} (program ${aside.program.id})`;
+        const why = aside.standing === 'deleted' ? `${program} is deleted, so Siren` : aside.standing === 'moved' ? `${program} pays another way now, so Siren` : 'Siren';
+        return `This sale earned no reward. ${clean(aside.by)} answered ${aside.amount}${aside.byHand ? ' by hand' : ''} in request ${aside.request}, but ${why} set the sale aside and paid nothing.`;
+      }
       return `This sale earned no reward. Siren stopped waiting for ${app ?? "the app that decides this program's rewards"}, so it set the sale aside.`;
+    }
   }
 }
 
@@ -916,6 +951,19 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
       }),
     );
   }
+  // Review round 9, C9-1: each program read, by id, for where its open asks stand. An open ask whose program pays
+  // another way now reads "dropping", as the request list and view say it, since Siren drops it.
+  const programRows = new Map(
+    read
+      .map(object)
+      .filter((program): program is Row => program !== undefined && /^\d+$/.test(String(program.id)))
+      .map((program) => [Number(program.id), program] as const),
+  );
+  for (const request of found ?? []) {
+    const program = request.programId === null ? undefined : programRows.get(request.programId);
+    if (request.kind !== 'incentiveType' || program === undefined || !['pending', 'sent', 'needs_attention'].includes(request.status)) continue;
+    if (askStanding(program, request.feature) === 'moved') request.state = requestStateWord({ status: request.status as never, mode: request.mode as never, sendCount: request.sends ?? 0 }, undefined, 'moved');
+  }
   /** The ask about this sale itself for a program, if Siren sent one. */
   const askOf = (programId: number | null) => found?.find((request) => request.kind === 'incentiveType' && request.saleId === saleId && (programId === null || request.programId === programId));
   const rules = read
@@ -991,12 +1039,24 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     const failing = ask !== undefined && (ask.status === 'pending' || ask.status === 'sent') && ask.sendsReached === 'failed';
     const failed = failing ? { failed: { error: ask.sendError ?? ask.lastError, nextTry: ask.nextTryAt ? dated(ask.nextTryAt) : null } } : {};
     const byHand = ask?.answeredBy?.startsWith('user:') === true ? { byHand: { person: ask.person ?? null } } : {};
+    // Review round 9, C9-1 and C9-2: where the sale's own ask stands by its program, read whole above.
+    const program = programId === null ? undefined : programRows.get(programId);
+    const programWords = { id: programId ?? 0, name: text(program?.name) };
+    const standing = ask === undefined || program === undefined ? undefined : askStanding(program, ask.feature);
+    const open = ask !== undefined && ['pending', 'sent', 'needs_attention'].includes(ask.status);
+    const lost = open && (standing === 'moved' || standing === 'deleted') ? { lost: { standing, program: programWords } } : {};
+    const archivedToo = held === 'off' && app?.featureStatus === 'archived' ? { archivedToo: true } : {};
+    const by = ask?.answeredBy?.startsWith('user:') === true ? (ask.person ?? 'A person') : (ask?.appName ?? 'The app');
+    const setAside =
+      ask !== undefined && ask.status === 'applied' && ask.answered !== undefined && ask.answered !== null && !explained.obligations.some((o) => o.program?.id === programId && o.state !== 'rejected')
+        ? { setAside: { by, byHand: ask.answeredBy?.startsWith('user:') === true, amount: money(ask.answered.amount, ask.answered.currency, definitions), request: shortId(ask.id), program: programWords, ...(standing === 'moved' || standing === 'deleted' ? { standing } : {}) } }
+        : {};
     // Siren names the sale ahead. An older Siren doesn't, so a sale with no ask of its own reads the open ask of the sale on the same visit.
     const ahead = found?.find((request) => request.kind === 'incentiveType' && request.saleId !== saleId && request.programId === programId && ['pending', 'sent', 'needs_attention'].includes(request.status));
     const behind = /^\d+$/.test(String(entry?.behind ?? '')) ? Number(entry!.behind) : ask === undefined ? ahead?.saleId ?? undefined : undefined;
     // Review round 6, C6-2: Siren asked the app only once a send reached it.
     const asked = ask !== undefined && ask.status !== 'pending' && ask.sendsReached !== 'untried' && !failing;
-    return { ...(held === undefined ? {} : { held }), ...(behind === undefined || behind === null ? {} : { behind }), asked, ...attention, ...answered, ...failed, ...byHand };
+    return { ...(held === undefined ? {} : { held }), ...(behind === undefined || behind === null ? {} : { behind }), asked, ...attention, ...answered, ...failed, ...byHand, ...lost, ...archivedToo, ...setAside };
   };
   const type = renewal ? 'renewal' : 'sale';
   const paysNothing = (programId: number | null): PaysNothing | undefined => {
@@ -1121,7 +1181,15 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   const key = deciding === undefined ? undefined : extras.appKeyFor(deciding.programId);
   // Review round 5, C5-2 and C5-3: only an ask that needs a person is sent again, and only while its app exists.
   const held = deciding === undefined ? undefined : extras.requests?.find((request) => request.kind === 'incentiveType' && request.saleId === explained.sale?.id && request.status === 'needs_attention' && request.app !== null);
-  if (key !== undefined && wait?.held === 'off') {
+  if (wait?.lost !== undefined || wait?.answered === true) {
+    // Review round 9, C9-1, C9-2 and C9-n3: an ask whose program no longer pays through the app earns nothing, and an
+    // answer is applied with the app off, so neither turning the app on nor a resend helps. A deleted program's held
+    // ask can be closed.
+    if (wait?.lost?.standing === 'deleted' && held !== undefined) next.push({ lead: 'Close the request, since it can pay nothing now:', commands: [run.command(`apps close ${shortId(held.id)} --yes`)] });
+  } else if (key !== undefined && wait?.held === 'off' && held !== undefined && wait.archivedToo === true) {
+    // Review round 9, C9-n1: Siren refuses to send it while the feature is archived, and the app is off too.
+    next.push({ lead: 'Name the feature in siren.app.json again and apply it, turn the app on, then send the request:', commands: [run.command('apps apply'), run.command(`apps on ${key}`), run.command(`apps resend ${shortId(held.id)}`)] });
+  } else if (key !== undefined && wait?.held === 'off') {
     next.push(held === undefined ? { lead: 'Turn it on:', commands: [run.command(`apps on ${key}`)] } : { lead: 'Turn it on, then send the request:', commands: [run.command(`apps on ${key}`), run.command(`apps resend ${shortId(held.id)}`)] });
   } else if (held !== undefined && wait?.attention !== undefined && wait.held === 'archived') {
     // Review round 8, C8-n3: Siren refuses to send it while the feature is archived, so the feature comes back first.

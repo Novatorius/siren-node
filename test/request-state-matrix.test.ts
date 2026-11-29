@@ -8,7 +8,11 @@ import { reply } from './http-fakes';
  * The request state matrix (review round 7, Source 17098, and round 8,
  * Source 17113, which added a hand answer after the program left the app,
  * the ask Siren drops when it refuses an answer then, and the rule line's
- * cells below). Every request
+ * cells below). Round 9, Source 17132, added five states a person reached
+ * that it lacked: an ask held after its program left the app, a hand answer
+ * Siren applied after the program was deleted, an answer not yet applied
+ * while the app is off, an ask held with the app off and the feature
+ * archived, and a held tell whose feature nothing picks. Every request
  * state runs through the three views that name it, `siren apps requests`
  * (the list), `siren apps requests <id>` (the request view) and `siren
  * explain sale` (its Apps row), and each cell is the exact line that view
@@ -55,11 +59,24 @@ interface StateCase {
   feature?: 'active' | 'archived';
   /** Program 48 as Siren answers it, when it pays another way than through the app (review round 8, C8-2). */
   program?: Record<string, unknown>;
+  /** The sale's chain, when it isn't the one with Siren still deciding (review round 9). */
+  chain?: Record<string, unknown>;
 }
 
 /** Program 48 after it left the app for 10% of each sale, as program 58 did in round 8. */
 const PERCENT = { ...r6.program48, incentiveType: { id: 'saleTransactionPercentage', name: 'Percentage of Transaction' }, incentiveTypeArgs: { activeConversionTypes: '["sale"]', transactionPercent: '10' } };
 const ARCHIVED_NOTE = 'CLI review r6 pays is archived, so Siren stopped asking. Put it back in siren.app.json and run apps apply, then send this again.';
+/** Program 48 once it is deleted, as Siren keeps a deleted program (review round 9, C9-2). */
+const DELETED = { ...r6.program48, status: 'deleted' };
+/** Sale 7658's chain once Siren set the sale aside after a hand answer (review round 9, C9-2, as sale 7753 read). */
+const SET_ASIDE = structuredClone(r6.chain7658Deciding);
+SET_ASIDE.chains[0].paths[0].notCredited = 'app_set_aside';
+SET_ASIDE.chains[0].outcome = 'none';
+/** Sale 7658's chain with conversion 5697 approved, the conversion round 9's held tell 529036fb was about. */
+const CONVERTED = structuredClone(r6.chain7658Deciding);
+CONVERTED.chains[0].paths[0].conversions = [{ id: 5697, status: 'approved', type: 'sale', dateCreated: '2026-11-29T06:54:00+00:00' }];
+/** A tell to notify (app:73) about conversion 5697, held for a person while the app was off (review round 9, C9-n2). */
+const TELL = { feature: 'app:73', kind: 'postConversionAction', mode: 'tell', subject: { type: 'conversion', id: '5697' }, data: { conversion: { id: 5697 } } };
 
 const base = { ...r6.request7658, answer: null, answeredByUser: null, answeredBy: null, answeredAt: null, lastError: null };
 const CASES: StateCase[] = [
@@ -83,6 +100,17 @@ const CASES: StateCase[] = [
   // Review round 8, C8-2: the same ask once Siren refuses that answer, from PR 1188's 289fa1603d: it drops the ask with
   // AppWaitLimits' note and sets the sale aside.
   { name: 'an answer refused after the program left the app', feature: 'archived', program: PERCENT, request: { status: 'dropped', sendCount: 1, lastError: 'Dropped: its program no longer pays through the app, so Siren stopped waiting.', attempts: [failedOnce] } },
+  // Review round 9, C9-1: asks d5308966 and 068b2570, held while the app was off, in the minutes after program 63 moved
+  // to 10% of each sale and before Siren's pass dropped them.
+  { name: 'held for a person after the program left the app', app: 'inactive', program: PERCENT, request: { status: 'needs_attention', sendCount: 0, lastError: r7.turnedOff, attempts: [] } },
+  // Review round 9, C9-2: ask 2f353273, answered by hand after program 65 was deleted, which Siren took and then set the sale aside.
+  { name: 'answered by hand after the program was deleted, the sale set aside', app: 'inactive', program: DELETED, chain: SET_ASIDE, request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', lastError: r7.turnedOff, attempts: [failedOnce] } },
+  // Review round 9, C9-n3: ask 6c8170c9 in the second between a hand answer and Siren applying it, with the app off.
+  { name: 'answered by hand while the app is off, not applied yet', app: 'inactive', request: { status: 'answered', sendCount: 1, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', lastError: r7.turnedOff, attempts: [failedOnce] } },
+  // Review round 9, C9-n1: ask 02e1c2f1, held while the app was off, then pays archived.
+  { name: 'held while the app is off and its feature archived', app: 'inactive', feature: 'archived', request: { status: 'needs_attention', sendCount: 0, lastError: r7.turnedOff, attempts: [] } },
+  // Review round 9, C9-n2: tell 529036fb, held for notify while the app was off, after program 60 took notify off.
+  { name: 'a held tell whose feature no record picks', app: 'inactive', chain: CONVERTED, request: { ...TELL, status: 'needs_attention', sendCount: 0, lastError: r7.turnedOff, attempts: [] } },
 ];
 
 /**
@@ -170,6 +198,31 @@ const MATRIX: Record<string, [list: string, view: string, explain: string]> = {
     '  State     dropped',
     '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropped · about sale 7658',
   ],
+  'held for a person after the program left the app': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tdropping',
+    '  State     dropping: Program 48 pays another way now, so Siren drops this ask, and its sale earns nothing from the app.',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropping · about sale 7658',
+  ],
+  'answered by hand after the program was deleted, the sale set aside': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tapplied',
+    '  State     applied',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about sale 7658',
+  ],
+  'answered by hand while the app is off, not applied yet': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tanswered',
+    '  State     answered',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · answered · about sale 7658',
+  ],
+  'held while the app is off and its feature archived': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tneeds attention',
+    `  State     needs attention: ${r7.turnedOff}`,
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658',
+  ],
+  'a held tell whose feature no record picks': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tnotify\tconversion 5697\t0\tneeds attention',
+    `  State     needs attention: ${r7.turnedOff}`,
+    '  488bcfb6  cli-review-r6 · notify (app:73) · tell · needs attention · about conversion 5697',
+  ],
 };
 
 const json = (body: unknown): HttpResponse => reply(200, body);
@@ -202,7 +255,7 @@ function sirenFor(state: StateCase): (request: HttpRequest) => HttpResponse {
     }
     if (path === '/apps') return json(app === undefined ? [] : [app]);
     if (path === `/apps/${String(r6.app31.key)}/deliveries`) return json(deliveries);
-    if (path === '/notes/chain') return json(r6.chain7658Deciding);
+    if (path === '/notes/chain') return json(state.chain ?? r6.chain7658Deciding);
     if (path === '/registries/currencies') return json(REGISTRY);
     if (path === '/programs/48') return json(state.program ?? r6.program48);
     if (path === '/notes') return json({ items: [], total: 0 });
@@ -237,7 +290,7 @@ const words = ([list, view, explain]: readonly string[]): string[] => [list!.spl
 describe('the request state matrix: every state, in the list, the request view and explain', () => {
   it('has a row for each state, and three cells in each', () => {
     expect(CASES.map((state) => state.name)).toEqual(Object.keys(MATRIX));
-    expect(Object.values(MATRIX).flat()).toHaveLength(48);
+    expect(Object.values(MATRIX).flat()).toHaveLength(63);
   });
 
   for (const state of CASES) {
@@ -313,12 +366,53 @@ async function ruleLine(rule: RuleCase): Promise<string> {
 describe("the request state matrix: explain's rule line for an answered reward", () => {
   it('has a cell for each case', () => {
     expect(RULE_CASES.map((rule) => rule.name)).toEqual(Object.keys(RULES));
-    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length).toBe(54);
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length).toBe(69);
   });
 
   for (const rule of RULE_CASES) {
     it(rule.name, async () => {
       expect(await ruleLine(rule)).toBe(RULES[rule.name]);
+    });
+  }
+});
+
+/*
+ * Review round 9 (Source 17132): each state round 9 added runs into
+ * explain's summary and next steps too, since each round 9 finding was a
+ * summary or a step that told the admin to do what can't work. Each cell
+ * is the exact summary and the commands explain prints.
+ */
+const NEXT = (words: string) => `siren ${words} --base-url ${UAT} --live`;
+const ROUND_9: Record<string, { summary: string; next: string[] }> = {
+  'held for a person after the program left the app': {
+    summary: "CLI review r6 was to decide this sale's reward, but its program pays another way now, so Siren drops the request, and the sale earns nothing from the app.",
+    next: [],
+  },
+  'answered by hand after the program was deleted, the sale set aside': {
+    summary: 'This sale earned no reward. admin@siren-uat.local answered $2.50 USD by hand in request 488bcfb6, but CLI review r6 (program 48) is deleted, so Siren set the sale aside and paid nothing.',
+    next: [],
+  },
+  'answered by hand while the app is off, not applied yet': {
+    summary: "CLI review r6 decides this sale's reward. admin@siren-uat.local answered its request by hand, and Siren is applying the answer.",
+    next: [],
+  },
+  'held while the app is off and its feature archived': {
+    summary: "CLI review r6 decides this sale's reward, but it is off and its feature is archived, so Siren holds the request for you. Bring the feature back and turn the app on, then send the request again.",
+    next: [NEXT('apps apply'), NEXT('apps on cli-review-r6'), NEXT('apps resend 488bcfb6')],
+  },
+  // The tell is about conversion 5697, so the sale's summary is the one for a sale whose app is off and wasn't asked.
+  'a held tell whose feature no record picks': {
+    summary: "CLI review r6 decides this sale's reward, but it is off, so Siren hasn't asked it. The sale's wait is paused while it's off.",
+    next: [NEXT('apps on cli-review-r6')],
+  },
+};
+
+describe("the request state matrix: explain's summary and next steps for round 9's states", () => {
+  for (const [name, want] of Object.entries(ROUND_9)) {
+    it(name, async () => {
+      const state = CASES.find((one) => one.name === name)!;
+      const said = JSON.parse(await run(state, ['explain', 'sale', '7658', '--json'])) as { summary: string; next: string[] };
+      expect({ summary: said.summary, next: said.next }).toEqual(want);
     });
   }
 });
