@@ -31,9 +31,10 @@ import type { CliIo } from './io';
 import { CliRefusal, CliUsageError, LIVE_BASE_URL, commandLine, fixSentence, hostName, httpDetail, resolveTarget } from './targets';
 import { nearest } from './suggest';
 import { unknownCodeWords } from './refusal-fields';
+import { waitingOf, waitingRefusal } from './app-waits';
 import { Style, clean, hanging, styleFor, wrapWords } from './style';
 import { DEV_TOOLS_WORDS } from './sandboxes';
-import { ConnectionError, NotFoundError, SirenError } from '../errors';
+import { ConnectionError, NotFoundError, SirenError, appErrorCode } from '../errors';
 import { SANDBOX_BASE_URL } from '../http';
 import type { Target } from './targets';
 
@@ -1430,7 +1431,8 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       }
     };
     return await spec.run({ context, io, values: values as Record<string, string | boolean | undefined>, args, command, kept });
-  } catch (error) {
+  } catch (caught) {
+    let error = caught;
     const style = styleFor(io, 'stderr', { json: argv.includes('--json') });
     if (error instanceof CommandUnknown) {
       // Catalog mockup 5: the word in bold, the nearest command, and where help is. No usage block.
@@ -1470,6 +1472,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       const problems = error.parts.problems!.map((problem) => ({ at: problem.at, message: problem.message }));
       io.stderr(`${JSON.stringify({ error: { message: error.headline, status: null, code: null, fix, context: { problems } } }, null, 2)}\n`);
       return 1;
+    }
+    // Review round 11: a change Siren refused while open app requests wait on it names each request and what clears
+    // it, from the refusal's code and fields, on every command that can reach that refusal.
+    const waiting = waitingOf(error);
+    if (waiting !== undefined && contextInUse !== null && contextInUse !== undefined) {
+      const again = contextInUse.retry === '' ? undefined : contextInUse.command(contextInUse.retry);
+      error = await waitingRefusal(contextInUse, error as SirenError, waiting, again).catch(() => error);
     }
     io.stderr(style.error(tokenRefusal(error, login) ?? asRefusal(error, targetUrl, { name, args: typedArgs, command: hintCommand, org: orgInUse(), appKey: contextInUse?.appKey }), verbose));
     return 1;
@@ -1568,7 +1577,8 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: s
   }
   if (error.statusCode === 409) {
     // A code this SDK doesn't know, as a newer Siren sends, prints with the fields Siren sent beside it.
-    const unknown = unknownCodeWords(error.code, error.data);
+    // Review round 11, R11-n6: the code as the SDK reads it, from `code` and then `data.reason`.
+    const unknown = unknownCodeWords(appErrorCode(error), error.data);
     if (unknown !== undefined) return new CliRefusal(said, { why: `${host} refused it, so nothing more was sent. ${unknown}`, fixText: 'Fix what it names, then run the command again.', detail });
     return new CliRefusal(said, { why: `${host} refused it, so nothing more was sent.`, fixText: '--verbose shows the code.', detail });
   }

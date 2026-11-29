@@ -22,7 +22,9 @@ function valueText(value: unknown): string {
 /**
  * What a refusal whose code this SDK doesn't know says beside Siren's
  * message: the code, then each field Siren sent with it, such as a count
- * and the ids of the records that block the change. A newer Siren's code,
+ * and the ids of the records that block the change. A field that only
+ * repeats the code, such as `reason` or `type`, is left out (review round
+ * 11, R11-n5). A newer Siren's code,
  * such as one that names the open requests that hold a change back, reads
  * well before the tool knows it by name. Undefined for a known code and
  * for no code.
@@ -40,7 +42,8 @@ export function unknownCodeFields(code: string | undefined, data: unknown): stri
 }
 
 function sentWords(code: string, data: unknown): string | undefined {
-  const fields = typeof data === 'object' && data !== null && !Array.isArray(data) ? Object.entries(data as Record<string, unknown>).filter(([key, value]) => !(key === 'reason' && value === code) && value !== null && value !== undefined) : [];
+  // Review round 11, R11-n5: any field that only repeats the code is left out, such as a 400's `type`.
+  const fields = typeof data === 'object' && data !== null && !Array.isArray(data) ? Object.entries(data as Record<string, unknown>).filter(([, value]) => value !== code && value !== null && value !== undefined) : [];
   const shown = fields.slice(0, MOST).map(([key, value]) => `${clean(key)}: ${valueText(value)}`);
   const rest = fields.length > MOST ? `, and ${fields.length - MOST} more fields` : '';
   return shown.length === 0 ? undefined : `Siren sent ${shown.join(', ')}${rest}.`;

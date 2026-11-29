@@ -64,7 +64,9 @@ describe('apply and diff check scopes and events against the lists Siren serves'
     h.signedIn();
     h.write('siren.app.json', file({ scopes: ['records:programs:read', '*'], events: ['sale.created'] }));
     await h.run(['apps', 'diff']);
-    expect(h.paths()).toEqual([`GET /apps/${KEY}`]);
+    // Review round 11, R11-3: a plan that drops a feature Siren tells through reads the app's open requests, which is
+    // no scope or event list.
+    expect(h.paths().filter((path) => path !== 'GET /apps/requests')).toEqual([`GET /apps/${KEY}`]);
   });
 
   it('leaves the check to Siren when it cannot read a list, as with a token that may not', async () => {

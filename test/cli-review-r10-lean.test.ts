@@ -45,17 +45,23 @@ describe("review round 10, C10-2: a program delete with a held ask", () => {
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live']), h.err()).toBe(0);
     const all = flat(`${h.out()}${h.err()}`);
     expect(all).toContain('Deleted program 77 · CLI review r10 d.');
-    expect(all).toContain('Program 77 is in the trash, so Siren holds its ask 15872cf0 about sale 7794 and takes no answer for it. Restore the program and turn it on, then answer.');
+    // Review round 11: the line ends in what Siren's next code names for a held ask, restore_turn_on_answer, so the
+    // answer is its last step.
+    expect(all).toContain('Program 77 is in the trash, so Siren holds its ask 15872cf0 about sale 7794 and takes no answer for it. Restore the program and turn it on, then answer it.');
+    expect(all).toContain(`siren apps answer 15872cf0 --body '{"outcome":"none"}' --live then answers it with no reward.`);
     expect(all).toContain('siren programs bulk restore 77 --yes --live restores program 77.');
     expect(all).toContain('siren programs update 77 -d status=active --live then turns it on, since a restored program comes back off.');
     expect(all).toContain('siren apps requests 15872cf0 shows it.');
     expect(all).not.toMatch(/drops|earns nothing/);
   });
 
-  it('the purge, which Siren answers 204, keeps round 9\'s words', async () => {
+  // Review round 11: from PR 1188's 76a3212fa0 Siren refuses a purge while an ask waits, so a purge that goes through
+  // leaves no ask behind, and the tool says nothing of one.
+  it('the purge, which Siren answers 204, claims no dropped ask', async () => {
     const h = route(reply(204));
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live']), h.err()).toBe(0);
-    expect(flat(`${h.out()}${h.err()}`)).toContain('Siren drops its ask 15872cf0 about sale 7794 within five minutes, and the sale earns nothing from the app.');
+    expect(`${h.out()}${h.err()}`).not.toMatch(/drops|earns nothing|15872cf0/);
+    expect(h.paths().filter((path) => path === 'GET /apps/requests')).toHaveLength(0);
   });
 
   it('the restore command runs as printed', async () => {
@@ -74,9 +80,11 @@ describe("review round 10, C10-2: a program delete with a held ask", () => {
  * know yet. The record refusal keeps the code and the fields Siren sent.
  */
 describe("a record refusal whose code the SDK doesn't know keeps Siren's fields", () => {
-  it('programs delete answered 409 app_requests_waiting', async () => {
-    const h = route(reply(409, { error: { message: 'Open app requests wait on this program.', code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requestIds: ['apr_15872cf0'], sales: [7794] } } }));
+  // Review round 11: the SDK knows app_requests_waiting now (PR 1188, 76a3212fa0), and test/cli-review-r11-lean.test.ts
+  // covers it. This keeps the unknown-code path for any newer code, with a name the SDK doesn't know.
+  it('programs delete answered 409 with a code the SDK does not know', async () => {
+    const h = route(reply(409, { error: { message: 'Open app requests wait on this program.', code: 'app_requests_pending_review', context: { reason: 'app_requests_pending_review', count: 1, requestIds: ['apr_15872cf0'], sales: [7794] } } }));
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live'])).toBe(1);
-    expect(flat(h.err())).toContain('Siren answered 409 app_requests_waiting: Open app requests wait on this program. Siren sent count: 1, requestIds: apr_15872cf0, sales: 7794.');
+    expect(flat(h.err())).toContain('Siren answered 409 app_requests_pending_review: Open app requests wait on this program. Siren sent count: 1, requestIds: apr_15872cf0, sales: 7794.');
   });
 });
