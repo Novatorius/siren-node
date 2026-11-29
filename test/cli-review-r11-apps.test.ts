@@ -179,6 +179,44 @@ describe('review round 11, R11-3: the plan reads every open status, and says Sir
   });
 });
 
+/*
+ * PR 1188's bc8adf3bd3: both can't-pay codes carry `context.program`, `{id, name, status}`, the program that holds the
+ * sale up. In a group whose app program is in the trash, the award queue goes on to a fallback, and that program is the
+ * one to turn on, so the steps are for it, never the restore of the ask's own program.
+ */
+describe("review round 11: the program Siren's context names is the one the steps are for", () => {
+  const refused = (code: string, next: string, program: Record<string, unknown>, route = '/answer') => (request: HttpRequest, path: string) =>
+    request.method === 'POST' && path.endsWith(route) ? reply(409, { error: { message: 'Siren: The program is off.', code, context: { next, status: 'needs_attention', program } } }) : undefined;
+  const FALLBACK = { id: 88, name: 'Fallback', status: 'inactive' };
+
+  it('names the program by its id and name', async () => {
+    const h = live(siren(r10.app43, [r10.ask15872cf0], INACTIVE, refused('app_request_program_inactive', 'turn_on_answer', { id: 77, name: 'CLI review r10 d', status: 'inactive' })));
+    expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
+    expect(h.err()).toContain('siren: Program 77 · CLI review r10 d is off, so Siren took no answer and keeps the ask open. Turn the program on, then answer it.');
+    expect(h.err()).toContain(`${TURN_ON}\n`);
+  });
+
+  it("an answer in a group whose app program is in the trash turns the fallback on, and never restores the app's program", async () => {
+    const h = live(siren(r10.app43, [r10.ask15872cf0], TRASHED, refused('app_request_program_inactive', 'turn_on_answer', FALLBACK)));
+    expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
+    const err = h.err();
+    expect(err).toContain('siren: Program 77 is in the trash, so this sale goes on to program 88 · Fallback in its group, and that program is off, so Siren took no answer and keeps the ask open. Turn the program on, then answer it.');
+    expect(err).toContain(`${TURN_ON.replace('77', '88')}\n`);
+    expect(err).not.toMatch(/[Rr]estore/);
+    expect(err).toContain(`Then run siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.`);
+  });
+
+  it('a resend in that group turns the fallback on, then sends it again', async () => {
+    const h = live(siren(r10.app43, [r10.ask15872cf0], TRASHED, refused('app_request_program_inactive', 'turn_on_resend', FALLBACK, '/resend')));
+    expect(await h.run(['apps', 'resend', '15872cf0', '--base-url', UAT, '--live'])).toBe(1);
+    const err = h.err();
+    expect(err).toContain('Program 77 is in the trash, so this sale goes on to program 88 · Fallback in its group, and that program is off, so Siren sent nothing and keeps the ask open.');
+    expect(err).toContain(TURN_ON.replace('77', '88'));
+    expect(err).not.toMatch(/[Rr]estore/);
+    expect(err).toContain(`Then run siren apps resend 15872cf0${LIVE} to send it again.`);
+  });
+});
+
 describe("review round 11, R11-1 and R11-2: Siren's next code says what follows a program that can't pay", () => {
   const answerRefused = (code: string, next: string) => (request: HttpRequest, path: string) =>
     request.method === 'POST' && path.endsWith('/answer') ? reply(409, { error: { message: 'Siren: The program this sale waits on is off.', code, context: { next, status: 'needs_attention' } } }) : undefined;
