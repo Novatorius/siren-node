@@ -211,12 +211,21 @@ describe('review round 4, C4-3: explain says the app is off, or the sale waits b
     expect(out).not.toContain('sent no app');
   });
 
+  it('a sale behind another while the app is off says both, as sale 7633 did on the fix walk', async () => {
+    const h = await explainLive(7623, [reply(200, behindChain), reply(200, REGISTRY), reply(200, PROGRAM_37_AS_MADE), reply(200, NO_NOTES), reply(200, open7622), reply(200, [R4_APP('inactive')]), reply(200, { data: [{ id: 26, status: 'waiting', transactionId: 7623, programId: 37, behind: 7622, paused: { reason: 'off', appName: 'CLI review r4', featureName: 'CLI review r4 pays' } }] })]);
+    const out = flat(h.out());
+    expect(out).toContain("CLI review r4 decides this sale's reward, but it is off. Siren asks it once sale 7622 is settled, and the sale's wait is paused while it's off.");
+    expect(out).toContain('held while CLI review r4 is off, behind sale 7622');
+    expect(out).not.toContain("hasn't asked it");
+    neverBoth(h.out());
+  });
+
   it("7623 behind 7622 on a Siren without the route: reads the open ask on the same visit, and says the app is off when it is", async () => {
     const h = await explainLive(7623, [reply(200, behindChain), reply(200, REGISTRY), reply(200, PROGRAM_37_AS_MADE), reply(200, NO_NOTES), reply(200, open7622), reply(200, [R4_APP()]), reply(404, GONE)]);
     expect(flat(h.out())).toContain("Siren asks it once sale 7622 is settled.");
     neverBoth(h.out());
     const off = await explainLive(7623, [reply(200, behindChain), reply(200, REGISTRY), reply(200, PROGRAM_37_AS_MADE), reply(200, NO_NOTES), reply(200, open7622), reply(200, [R4_APP('inactive')]), reply(404, GONE)]);
-    expect(flat(off.out())).toContain("CLI review r4 decides this sale's reward, but it is off, so Siren hasn't asked it. The sale's wait is paused while it's off.");
+    expect(flat(off.out())).toContain("CLI review r4 decides this sale's reward, but it is off. Siren asks it once sale 7622 is settled, and the sale's wait is paused while it's off.");
     expect(off.out()).not.toContain('sent no app');
   });
 

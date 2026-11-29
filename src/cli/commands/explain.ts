@@ -158,6 +158,8 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
   const who = app ?? 'An app';
   switch (code) {
     case 'app_deciding':
+      // The live walk of round 4's fixes: sale 7633 waited behind 7632 while the app was off, and said only the second half.
+      if (wait?.held === 'off' && !wait.asked && wait.behind !== undefined) return `${who} decides this sale's reward, but it is off. Siren asks it once sale ${wait.behind} is settled, and the sale's wait is paused while it's off.`;
       if (wait?.held === 'off') return wait.asked ? `${who} decides this sale's reward, but it is off. Siren holds its request, and the sale's wait is paused while it's off.` : `${who} decides this sale's reward, but it is off, so Siren hasn't asked it. The sale's wait is paused while it's off.`;
       if (wait?.held === 'archived') return `${who} decides this sale's reward, but its feature is archived, so Siren holds the request. Bring the feature back, then send the request again.`;
       if (wait?.behind !== undefined) return `${who} decides this sale's reward. Siren asks it once sale ${wait.behind} is settled.`;
@@ -178,7 +180,7 @@ function appDecidedOutcome(code: AppDecided, app: string | undefined, wait?: App
   const who = app ?? 'the app';
   switch (code) {
     case 'app_deciding':
-      return wait?.held === 'off' ? `held while ${who} is off` : wait?.held === 'archived' ? 'held while its feature is archived' : wait?.behind !== undefined ? `waiting behind sale ${wait.behind}` : `its reward is up to ${who}`;
+      return wait?.held === 'off' ? `held while ${who} is off${!wait.asked && wait.behind !== undefined ? `, behind sale ${wait.behind}` : ''}` : wait?.held === 'archived' ? 'held while its feature is archived' : wait?.behind !== undefined ? `waiting behind sale ${wait.behind}` : `its reward is up to ${who}`;
     case 'app_gave_nothing':
       return `${who} gave it nothing`;
     case 'app_closed':
