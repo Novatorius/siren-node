@@ -1549,14 +1549,15 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
     const subject = asks[0]!.subject as Record<string, unknown>;
     const sale = awardSale({ type: String(subject.type), id: String(subject.id) })?.sale;
     const next = nextFor('trashed', String(asks[0]!.status));
-    run.aside(style, `Program ${id} is in the trash, so Siren holds its ask ${short} about sale ${String(sale)} and takes no answer for it. ${nextSays(next)}`);
+    run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren holds its ask ${short} about sale ${String(sale)} and takes no answer for it. ${nextSays(next)}`, ''));
     for (const one of nextSteps(next, Number(id), short, (words) => run.command(words))) run.aside(style, step(one));
     run.aside(style, style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`));
     return;
   }
   // Each ask's last step hangs on its status, so the program's steps print once, and the list shows each ask's own.
   const next = nextFor('trashed', 'needs_attention');
-  run.aside(style, `Program ${id} is in the trash, so Siren holds its ${asks.length} asks about its sales and takes no answer for them. Restore the program and turn it on, then answer each one that needs you.`);
+  // The fix walk: the line wraps at the terminal's width, as the steps under it do.
+  run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren holds its ${asks.length} asks about its sales and takes no answer for them. Restore the program and turn it on, then answer each one that needs you.`, ''));
   for (const one of programSteps(next, Number(id), (words) => run.command(words))) run.aside(style, step(one));
   run.aside(style, style.next(`${style.command(unbroken(run.command('apps requests --attention')))} lists the ones that need you.`));
 }

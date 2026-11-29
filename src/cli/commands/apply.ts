@@ -1964,13 +1964,14 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
   if (steps.length > 0) {
     // Review round 5, C5-4: a program that still pays through the app keeps it after the first line, so the delete
     // waits until that program pays another way, and "then" is said only when the lines before it are enough.
-    // Each record's line on its own, then the lines that end its open asks (review round 7, C7-2), then the delete,
+    // Each record's line on its own, and the lines that end its open asks (review round 7, C7-2), then the delete,
     // with turning it off as the other way. The delete's lead names the asks the close lines end.
     // Review round 8, C8-n1: with more open asks than close lines, the lead waits for every one, so the delete it prints runs.
+    // Review round 11: the requests come first, since Siren refuses to move a program off the app while one of its asks waits.
     const closed = ending.rest > 0 ? ' and every open ask is closed' : ending.closing.length === 0 ? '' : ` and ${ending.closing.length === 1 ? `${ending.closing[0]!} is` : `${listedWords(ending.closing)} are`} closed`;
     return new CliRefusal(headline, {
       why: why.join(' '),
-      steps: [...steps, ...ending.steps],
+      steps: listed === undefined ? [...steps, ...ending.steps] : [...ending.steps, ...steps],
       ...(paying.length === 0
         ? { fixLead: thenRun, fix: deleteAgain, fixWords: 'again' }
         : { fixLead: `Once ${paying.length === 1 ? `program ${paying[0]} pays` : `programs ${listedWords(paying)} pay`} another way${closed}, run`, fix: deleteAgain }),

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { HttpRequest, HttpResponse } from '../src/http';
+import { runCli } from '../src/cli/run';
 import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
 
@@ -129,6 +130,38 @@ describe("review round 11, R11-1: a program's trash names the steps Siren's next
     expect(all).toContain('Program 77 is in the trash, so Siren holds its 2 asks about its sales and takes no answer for them.');
     expect(all.match(/programs bulk restore 77/g)).toHaveLength(1);
     expect(all).toContain('siren apps requests --attention lists the ones that need you.');
+  });
+});
+
+/*
+ * The fix walk on PR 1188's db8c05ef47. A program's trash line printed whole at 155 columns in a terminal, and the
+ * app delete listed the program moves, which Siren refuses while an ask waits, before the requests that clear it.
+ */
+describe('review round 11, the fix walk', () => {
+  it('the trash line wraps at 80 columns in a terminal', async () => {
+    const h = live(siren((request, path) => (request.method === 'DELETE' && path === '/programs/77' ? reply(200, r10.program77Trashed) : undefined), r10.program77Trashed, [ask]));
+    const io = { ...h.io, stdoutTty: true, stderrTty: true, env: { ...h.io.env, TERM: 'xterm-256color', TZ: 'UTC' } };
+    expect(await runCli(['programs', 'delete', '77', '--yes', '--live'], io), h.err()).toBe(0);
+    const text = `${h.out()}${h.err()}`.replace(/\u001b\[[\d;?]*[A-Za-z]/g, '');
+    expect(text).toContain('Program 77 is in the trash');
+    for (const line of text.split('\n')) expect([...line].length, line).toBeLessThanOrEqual(80);
+  });
+
+  it("apps delete lists the requests' lines before the records' moves", async () => {
+    const app = { ...r10.app43, status: 'active', features: r10.app43.features.map((item: Record<string, unknown>) => ({ ...item, uses: 2, openRequests: 1, usedBy: [{ record: 'program', id: 77, name: 'CLI review r10 d' }] })) };
+    const refused = { error: { message: 'The app is in use.', code: 'app_in_use', context: { reason: 'app_in_use', uses: { 'app:95': 2 }, openRequests: 1, requests: [ASK_ROW] } } };
+    const h = live((request, path, query) => {
+      if (request.method === 'DELETE' && path === '/apps/cli-review-r10') return reply(409, refused);
+      if (path === '/apps/cli-review-r10') return reply(200, app);
+      return siren(() => undefined)(request, path, query);
+    });
+    expect(await h.run(['apps', 'delete', 'cli-review-r10', '--yes', '--live'])).toBe(1);
+    const err = h.err();
+    const close = err.indexOf('siren apps close 15872cf0 --yes --live');
+    const move = err.indexOf('Program 77 still pays through app:95');
+    expect(close).toBeGreaterThan(-1);
+    expect(move).toBeGreaterThan(-1);
+    expect(close).toBeLessThan(move);
   });
 });
 
