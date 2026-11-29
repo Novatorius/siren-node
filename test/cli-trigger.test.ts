@@ -168,6 +168,22 @@ describe('siren trigger <event>', () => {
     expect(bodyOf(own.http.requests[1])).toEqual({ event: 'sale', amount: '19.62' });
   });
 
+  it("prints a reward in points as the organization draws them, never as a currency named by its code", async () => {
+    const points = { id: 2211, collaboratorId: 42, collaboratorName: 'Sam Lee', programId: 4, value: 150, units: 'DTS', status: 'pending', holdReason: null };
+    const h = harness([
+      reply(201, sale({ obligations: [...sale().obligations, points] })),
+      reply(200, []),
+      reply(200, [{ code: 'DTS', label: 'DTS', name: 'Dev points', symbol: 'pts', symbolPosition: 'after', scale: 0, decimalPlaces: 0, type: 'internal', isDefault: false }]),
+    ]);
+    h.signedIn();
+    expect(await h.run(['trigger', 'sale', '--amount', '4999', '--currency', 'USD']), h.err()).toBe(0);
+    // The currencies are read only because a reward is in points.
+    expect(h.paths()).toEqual(['POST /test-activity', 'GET /apps', 'GET /registries/currencies']);
+    expect(h.out()).toMatch(/Sam Lee\s+150 pts\s+pending/);
+    expect(h.out()).toMatch(/Sam Lee\s+\$7\.50 USD\s+pending/);
+    expect(h.out()).not.toContain('DTS 1.50');
+  });
+
   it('prints the last body and nothing else with --json', async () => {
     const h = harness([reply(201, sale())]);
     h.signedIn();

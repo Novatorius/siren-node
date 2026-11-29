@@ -10,7 +10,7 @@ import { appTells, isApproved } from './trigger-tells';
 import { appKeyArgument } from './apply';
 import type { ActivityBody, ActivityResult } from './trigger-client';
 import { withMoneyText } from '../money';
-import { TestActivityClient, activityBody, amountIn, amountText, activityReport, askAndWait, askReport, assertSandbox, confirmLiveAsk, openWaits, requestLabel, triggerAndWait, waitSeconds } from './trigger-client';
+import { TestActivityClient, withOwnMoney, activityBody, amountIn, amountText, activityReport, askAndWait, askReport, assertSandbox, confirmLiveAsk, openWaits, requestLabel, triggerAndWait, waitSeconds } from './trigger-client';
 
 /*
  * `siren trigger <sale|refund|visit|event-slug>` and `siren trigger ask
@@ -75,7 +75,8 @@ export async function trigger(input: CommandInput): Promise<number> {
   const style = styleFor(io, 'stdout', {});
   const label = await requestLabel(run, openWaits(result)[0]?.requestKey);
   const apps = await appTells(style, input, run, client, result);
-  io.stdout(activityReport(style, input, run, result, label, apps));
+  // Points print in the organization's own words, as "150 pts".
+  io.stdout(activityReport(style, input, run, await withOwnMoney(client, result), label, apps));
   return 0;
 }
 
