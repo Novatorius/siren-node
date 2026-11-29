@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SANDBOX_BASE_URL } from '../src/http';
+import { LIVE_BASE_URL } from '../src/cli/targets';
 import { RESERVED_APP_KEYS } from '../src/resources/apps';
 import { appChanges } from '../src/cli/app-changes';
 import { appFileTemplate, parseAppFile } from '../src/cli/app-file';
@@ -197,13 +198,14 @@ describe('Apps screen review, round 2: the plan and the file', () => {
     expect(bad.err()).not.toMatch(/siren\.app\.json:\d/);
     expect(bad.printed()).not.toContain('http://acme.example');
 
-    const misplaced = harness([]);
-    misplaced.signedIn();
+    // A live organization, which needs an address, as every Siren Cloud organization is.
+    const misplaced = harness([], { edition: 'production' });
+    misplaced.signedIn({ [LIVE_BASE_URL]: session({ edition: 'production' }) });
     misplaced.write('.env.live', 'SIREN_API_KEY=x\nSIREN_APP_URL=https://acme.example/siren\n');
     misplaced.write('siren.app.json', fileWith({ 'notify-crm': { kind: 'postConversionAction', name: 'Tell the CRM' } }));
-    expect(await misplaced.run(['apps', 'apply', '--yes'])).toBe(1);
+    expect(await misplaced.run(['apps', 'apply', '--yes', '--live'])).toBe(1);
     expect(misplaced.err().replace(/\s+/g, ' ')).toContain(
-      "SIREN_APP_URL is in .env.live, which holds the key and secret, and apply reads the app file's variables only from your shell and .env. Set SIREN_APP_URL in .env, then run siren apps apply again.",
+      "SIREN_APP_URL is in .env.live, which holds the key and secret, and apply reads the app file's variables only from your shell and .env. Set SIREN_APP_URL in .env, then run siren apps apply --live again.",
     );
     expect(misplaced.http.requests).toHaveLength(0);
   });
