@@ -66,7 +66,7 @@ describe('review round 9, C9-1: the archive plan says Siren drops the open asks 
     // Review round 9, C9-n5: the programs in the trash are counted apart, with what they cost.
     expect(out).toContain('  - archives feature pays (incentiveType): 1 record selects it, and 2 in the trash do too. Siren stops asking CLI review r9.');
     // Review round 10, C10-2: a restore brings a trashed program back, so the line claims nothing it earns.
-    expect(out).toContain('    Programs 61 and 62 are in the trash, and keep pays archived until you purge them or give each another incentiveType.');
+    expect(out).toContain('    Programs 61 and 62 are in the trash, and keep pays archived until you give each another incentiveType.');
   });
 
   it('--json splits the open asks between a person and the drop', async () => {
@@ -88,7 +88,7 @@ describe('review round 9, C9-1: the archive plan says Siren drops the open asks 
   });
 
   // Review round 10, C10-2: from PR 1188's 4ceacdc60d Siren holds a trashed program's ask until a restore or a purge.
-  it("a trashed program's ask is said to be held until a restore or a purge, and the trashed program is no record that keeps its asks waiting", async () => {
+  it("a trashed program's ask is said to be held until a restore, and the trashed program is no record that keeps its asks waiting", async () => {
     const app = { ...r9.app40Two, features: r9.app40Two.features.map((item: Record<string, unknown>) => (item.key === 'pays' ? { ...item, uses: 2, openRequests: 1, usedBy: [{ record: 'program', id: 65, name: 'CLI review r9 f', trashed: true }] } : item)) };
     const ask = { ...r9.held068b2570, id: r9.request2f353273.id, subject: r9.request2f353273.subject };
     const h = live(siren(app, [ask]));
@@ -96,7 +96,7 @@ describe('review round 9, C9-1: the archive plan says Siren drops the open asks 
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
     const out = flat(h.out());
     expect(out).toContain('archives feature pays (incentiveType): only a record in the trash selects it, so Siren keeps it:');
-    expect(out).toContain('Program 65 is in the trash, so Siren holds its open ask until the program is restored or purged. A purge drops it, and that sale earns nothing from the app.');
+    expect(out).toContain('Program 65 is in the trash, so Siren holds its open ask and takes no answer for it until the program is restored and on.');
     expect(out).not.toContain('Siren drops its open ask');
     expect(out).not.toContain('wait on a person');
     expect(out).not.toContain('waits on a person');
