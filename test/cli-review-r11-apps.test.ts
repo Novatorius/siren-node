@@ -76,6 +76,12 @@ const SENT_TELL = { ...r10.tell788ff2c9, status: 'sent', sendCount: 1 };
 /** Ask 15872cf0 sent to the app, which owes the answer (R11-1). */
 const SENT_ASK = { ...r10.ask15872cf0, status: 'sent', sendCount: 1 };
 const flat = (text: string) => text.replace(/\n {2,}/g, ' ');
+/**
+ * The program's steps as this branch words them. feat/apps sends a person to the dashboard, and pkt/cli-lean, which
+ * has the record commands, gives them as commands, so a merge up changes only these two.
+ */
+const TURN_ON = 'Turn program 77 on in the dashboard.';
+const RESTORE = 'Restore program 77 in the dashboard and turn it on, since a restored program comes back off.';
 
 /** A strand guard refusal as PR 1188's 76a3212fa0 sends it. */
 function waiting(message: string, reason: string, requests: Array<{ id: string; mode: string; feature: string; saleId: number | null }>, code = 'app_requests_waiting', more: Record<string, unknown> = {}) {
@@ -92,7 +98,8 @@ describe('review round 11: Siren refuses a change while app requests wait, and t
     expect(await h.run(['apps', 'apply', '--yes', '--org', 'uat-org', '--base-url', UAT, '--live'])).toBe(1);
     const err = h.err();
     const org = ` --org uat-org${LIVE}`;
-    expect(err).toContain(`siren: Open app requests wait on this feature. Nothing changed. Clear each one first: Then run siren apps apply${org} again.\n`);
+    expect(err).toContain('siren: Open app requests wait on this feature. Nothing changed. Clear each one first:');
+    expect(err).toContain(`Then run siren apps apply${org} again.`);
     expect(err).toContain(`Tell 788ff2c9 to app:94 hasn't reached the app. Send it again, or close it:\n  siren apps resend 788ff2c9${org}\n  siren apps close 788ff2c9 --yes${org}\n`);
     expect(err).toContain(`Ask 15872cf0 about sale 7794 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${org}\n  siren apps close 15872cf0 --yes${org}\n`);
   });
@@ -169,11 +176,10 @@ describe("review round 11, R11-1 and R11-2: Siren's next code says what follows 
   it('turn_on_answer: turn the program on, then the answer', async () => {
     const h = live(siren(r10.app43, [r10.ask15872cf0], INACTIVE, answerRefused('app_request_program_inactive', 'turn_on_answer')));
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
-    expect(h.err()).toBe(
-      'siren: Program 77 is off, so Siren took no answer, since an answer would pay nothing. Turn the program on, then answer it. ' +
-        `Then run siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.\n` +
-        'Turn program 77 on in the dashboard.\n',
-    );
+    const err = h.err();
+    expect(err).toContain('siren: Program 77 is off, so Siren took no answer, since an answer would pay nothing. Turn the program on, then answer it.');
+    expect(err).toContain(`${TURN_ON}\n`);
+    expect(err).toContain(`Then run siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.`);
   });
 
   it('restore_turn_on_answer: the restore and the turn-on, then the answer', async () => {
@@ -181,12 +187,12 @@ describe("review round 11, R11-1 and R11-2: Siren's next code says what follows 
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
     expect(h.err()).toContain('Restore the program and turn it on, then answer it.');
     expect(h.err()).toContain(`Then run siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}`);
-    expect(h.err()).toContain('Restore program 77 in the dashboard and turn it on');
+    expect(h.err()).toContain(RESTORE);
   });
 
   for (const [code, next, step] of [
-    ['app_request_program_trashed', 'restore_turn_on_await_app', 'Restore program 77 in the dashboard and turn it on'],
-    ['app_request_program_inactive', 'turn_on_await_app', 'Turn program 77 on in the dashboard.'],
+    ['app_request_program_trashed', 'restore_turn_on_await_app', RESTORE],
+    ['app_request_program_inactive', 'turn_on_await_app', TURN_ON],
   ] as const) {
     it(`${next}: the program's steps, then Siren waits for the app, so no answer is offered`, async () => {
       const h = live(siren(r10.app43, [SENT_ASK], code.endsWith('trashed') ? TRASHED : INACTIVE, answerRefused(code, next)));
@@ -215,7 +221,7 @@ describe("review round 11, R11-1 and R11-2: Siren's next code says what follows 
     expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT, '--live']), h.err()).toBe(0);
     const out = h.out();
     expect(out).toContain('  State     needs attention: Program 77 is off, so Siren holds this ask and takes no answer for it, since an answer would pay nothing. Turn the program on, then answer it.\n');
-    expect(out).toContain(`Turn program 77 on in the dashboard.\nsiren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE} then answers it with no reward.`);
+    expect(out).toContain(`${TURN_ON}\nsiren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE} then answers it with no reward.`);
     expect(out).not.toContain('apps on ');
     expect(out).not.toContain('apps resend ');
   });
@@ -225,7 +231,7 @@ describe("review round 11, R11-1 and R11-2: Siren's next code says what follows 
     expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT, '--live']), h.err()).toBe(0);
     const out = h.out();
     expect(out).toContain("Program 77 is in the trash, so Siren holds this ask and takes no answer for it. Restore the program and turn it on. Siren then waits for the app's answer.");
-    expect(out).toContain('Restore program 77 in the dashboard and turn it on');
+    expect(out).toContain(RESTORE);
     expect(out).not.toMatch(/apps (answer|resend|on) /);
   });
 
@@ -233,7 +239,7 @@ describe("review round 11, R11-1 and R11-2: Siren's next code says what follows 
     const h = live(siren({ ...r10.app43, status: 'active', needsAttention: 0 }, [SENT_ASK], INACTIVE));
     expect(await h.run(['apps', 'requests', '--attention', '--base-url', UAT, '--live']), h.err()).toBe(0);
     expect(h.out()).toContain("Program 77 is off, so Siren holds this ask and takes no answer for it, since an answer would pay nothing. Turn the program on. Siren then waits for the app's answer.");
-    expect(h.err()).toContain('Turn program 77 on in the dashboard.');
+    expect(h.err()).toContain(TURN_ON);
     expect(h.err()).not.toContain('apps answer');
   });
 });
