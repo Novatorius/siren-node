@@ -54,7 +54,8 @@ export function defaultColumns(keys: readonly string[], ids = true): string[] {
   // on a tab, where "Ana Ferreira (174)" would need a pattern to read. A terminal shows the first related
   // name alone, so the date still fits in 80 columns, and the record's own id leads to the rest.
   const names = keys.filter((key) => /[a-z]Name$/.test(key) && key !== named);
-  const related = (ids ? names : names.slice(0, 1)).flatMap((key) => {
+  // Review round 4, C4-n18: a terminal lists every related name too, and {@link columns} leaves out what doesn't fit.
+  const related = names.flatMap((key) => {
     const idKey = key.replace(/Name$/, 'Id');
     return ids && keys.includes(idKey) ? [idKey, key] : [key];
   });
@@ -67,7 +68,7 @@ export function defaultColumns(keys: readonly string[], ids = true): string[] {
  * The columns a list shows: {@link defaultColumns} of the fields every row
  * holds as a scalar, dropped from the right until they fit in `width`.
  */
-export function columns(rows: readonly Record<string, unknown>[], width: number = WIDTH, ids = true): string[] {
+export function columns(rows: readonly Record<string, unknown>[], width: number = WIDTH, ids = true, shown: (value: unknown) => string = cell): string[] {
   if (rows.length === 0) return [];
   const keys = Object.keys(rows[0]!).filter((key) => rows.every((row) => scalar(row[key])));
   // An amount left as Siren stores it, with no registry to draw it, keeps its currency beside it, so 1840 never shows without a unit.
@@ -78,8 +79,14 @@ export function columns(rows: readonly Record<string, unknown>[], width: number 
   const chosen: string[] = [];
   let used = 2;
   for (const key of ordered) {
-    const wide = Math.min(COLUMN, Math.max(key.length, ...rows.map((row) => cell(row[key]).length)));
-    if (chosen.length > 0 && used + wide > width) break;
+    // Each column is as wide as it prints, so a time that prints as "Nov 29 00:41" counts 12, not its ISO form's 25.
+    const wide = Math.min(COLUMN, Math.max(key.length, ...rows.map((row) => shown(row[key]).length)));
+    // A column that doesn't fit is left out and a narrower one after it may still fit. A currency goes only beside its amount.
+    if (chosen.length > 0 && used + wide > width) continue;
+    if (CURRENCY_KEYS.includes(key) || key === 'orderCurrency') {
+      const money = ordered[ordered.indexOf(key) - 1];
+      if (money !== undefined && MONEY_KEYS.includes(money) && !chosen.includes(money)) continue;
+    }
     chosen.push(key);
     used += wide + 2;
   }
@@ -147,7 +154,7 @@ function tableCell(value: unknown, options: TableOptions, rich: boolean): string
 /** A list as an aligned table, the header dim, indented two spaces unless told otherwise. */
 export function table(style: Style, rows: readonly Record<string, unknown>[], options: TableOptions = {}): string[] {
   const width = style.rich ? style.width : Number.POSITIVE_INFINITY;
-  const keys = options.keys ?? columns(rows, width, !style.rich);
+  const keys = options.keys ?? columns(rows, width, !style.rich, (value) => tableCell(value, options, style.rich));
   if (keys.length === 0) return [];
   const indent = options.indent ?? true;
   const lines = style.table(

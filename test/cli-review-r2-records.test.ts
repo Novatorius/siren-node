@@ -241,8 +241,10 @@ describe('a terminal shows related records by name alone (C2-3)', () => {
     const h = signedIn([reply(200, envelope([row])), reply(200, USD)]);
     expect(await runCli(['conversions', 'list'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TZ: 'UTC' } })).toBe(0);
     const shown = h.out().replace(/\u001b\[[\d;]*m/g, '');
-    expect(shown).toMatch(/ID +STATUS +REWARD +COLLABORATOR +CREATED \(UTC\)/);
+    // Review round 4, C4-n18: the program shows too, since each column counts as wide as it prints.
+    expect(shown).toMatch(/ID +STATUS +REWARD +COLLABORATOR +PROGRAM +CREATED \(UTC\)/);
     expect(shown).not.toContain('COLLABORATOR ID');
+    for (const line of shown.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
   });
 });
 

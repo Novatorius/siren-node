@@ -119,6 +119,16 @@ const TYPE_WORDS: Readonly<Record<string, string>> = { array: 'a list', object: 
  * bad key, keys the schema allows among them, and repeats that at the top,
  * so a list with no unknown key in it is dropped.
  */
+/** True when the value at `segments` in `recipe` is an empty object or an empty list. */
+function isEmptyAt(recipe: unknown, segments: readonly string[]): boolean {
+  let at: unknown = recipe;
+  for (const segment of segments) {
+    if (typeof at !== 'object' || at === null) return false;
+    at = (at as Record<string, unknown>)[segment];
+  }
+  return typeof at === 'object' && at !== null && Object.keys(at).length === 0;
+}
+
 export function schemaProblem(recipe: unknown, path: string, message: string): string | null | undefined {
   const segments = path.split('.').filter((segment) => segment !== '');
   const where = segments.length === 0 ? 'The recipe' : segments.at(-1)!;
@@ -134,6 +144,10 @@ export function schemaProblem(recipe: unknown, path: string, message: string): s
   }
   const typed = /^The data \((\w+)\) must match the type: (\w+)/.exec(message);
   if (typed !== null) {
+    // Review round 4, C4-n11: Siren decodes an empty {} as a list, so "and this is a list" contradicted the file.
+    if (typed[1] === 'array' && typed[2] === 'object' && isEmptyAt(recipe, segments)) {
+      return `${where} is empty, and Siren reads an empty {} as a list. Leave ${where} out, or give it a setting.`;
+    }
     const wanted = TYPE_WORDS[typed[2]!] ?? typed[2]!;
     return `${where} takes ${wanted}, such as ${sample(nodeAt(segments))}, and this is ${TYPE_WORDS[typed[1]!] ?? typed[1]!}.`;
   }

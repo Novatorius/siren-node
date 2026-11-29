@@ -176,7 +176,8 @@ export const DEV_TOOLS_WORDS = {
   /** What makes them available, as a sentence. */
   ships: 'They come in a later Siren release.',
   /** The note under DEVELOPER TOOLS in siren --help. */
-  helpTools: "listen, trigger, fixtures and logs tail need Siren's developer tools, which come in a later Siren release.",
+  // Review round 4, C4-n12: simulate needs them too, as its refusal says.
+  helpTools: "listen, trigger, fixtures, logs tail and simulate need Siren's developer tools, which come in a later Siren release.",
   /** The note under SANDBOX in siren --help. */
   helpSandbox: 'sandbox create, sandbox reset and seed need them too.',
 } as const;

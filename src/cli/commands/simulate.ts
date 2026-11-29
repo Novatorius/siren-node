@@ -9,6 +9,7 @@ import type { CurrencyDefinition } from '../money';
 import { clean, styleFor, wrapWords } from '../style';
 import { CliRefusal, CliUsageError } from '../targets';
 import { readJsonObject } from './condition-sets';
+import { DEV_TOOLS_WORDS } from '../sandboxes';
 import { TestActivityClient, orgLabel, simulationReport } from './trigger-client';
 
 /*
@@ -26,6 +27,13 @@ import { TestActivityClient, orgLabel, simulationReport } from './trigger-client
  * for a referred sale written from flags, and a clear refusal for anything
  * else.
  */
+
+
+/**
+ * What a Siren that can't simulate needs. No Siren has the developer tools
+ * today, so it sends no one to another Siren (review round 4, C4-n12).
+ */
+const SIMULATE_FIX = `siren simulate needs ${DEV_TOOLS_WORDS.name}. ${DEV_TOOLS_WORDS.ships}`;
 
 /** One `--line`: the fields Siren's sale_triggered takes for a line item. */
 interface LineItem {
@@ -283,9 +291,10 @@ export async function simulate(input: CommandInput): Promise<number> {
     if (missing && written?.plainSale !== undefined) return olderSale(input, run, written.plainSale, async () => resolveCurrencyDefinition(null, await registry()));
     if (missing) {
       // Review round 3, C3-8: the tool can't tell from here whether the older route is there, so it promises neither.
-      throw new CliRefusal("This Siren doesn't have scenario simulation.", {
-        why: 'It answers no /simulations/scenario route, so it takes no file, coupon or close. Nothing was sent past that.',
-        fixText: 'A referred sale from --referred-by and --line tries its older sale simulation, which says whether this Siren has one.',
+      // Review round 4, C4-n12: the older sale simulation already had its turn above, so the refusal sends no one to it.
+      throw new CliRefusal("This Siren can't simulate sales.", {
+        why: 'It answers no /simulations/scenario route, so nothing ran.',
+        fixText: SIMULATE_FIX,
       });
     }
     if (error instanceof SirenError && error.statusCode !== undefined) {
@@ -335,7 +344,7 @@ async function olderSale(input: CommandInput, run: CommandContext, sale: NonNull
     if (error instanceof NotFoundError) {
       throw new CliRefusal("This Siren can't simulate sales.", {
         why: 'It answers neither /simulations/scenario nor the older /simulations/sale, so nothing ran.',
-        fixText: 'siren simulate needs a Siren with its developer tools. --base-url points the tool at one.',
+        fixText: SIMULATE_FIX,
       });
     }
     throw error;

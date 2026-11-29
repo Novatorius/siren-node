@@ -214,10 +214,7 @@ async function copiesOf(run: CommandContext, recipe: Recipe): Promise<Copies[]> 
       many: kind.many,
       ids,
       list: kind.list,
-      line:
-        count === 1
-          ? `1 ${kind.one} here already has this name. Applying makes a copy, so apply needs --copy.`
-          : `${count} ${kind.many} here already have ${matched.length === 1 ? 'this name' : 'these names'}. Applying makes copies, so apply needs --copy.`,
+      line: count === 1 ? `1 ${kind.one} here already has this name.` : `${count} ${kind.many} here already have ${matched.length === 1 ? 'this name' : 'these names'}.`,
     });
   }
   return found;
@@ -275,15 +272,17 @@ export async function recipesPreview(input: CommandInput): Promise<number> {
   if (input.values.quiet === true) return 0;
   const out = styleFor(input.io, 'stdout', input.values);
   const copies = await copiesOf(run, read.recipe);
-  const apply = { text: out.command(run.command(`recipes apply ${given}`)), aside: 'apply it, after asking' };
+  // Review round 4, C4-6: with no terminal to ask in, the step carries --yes, so it runs as printed.
+  const yes = input.io.interactive ? '' : ' --yes';
+  const apply = { text: out.command(run.command(`recipes apply ${given}${yes}`)), aside: yes === '' ? 'apply it, after asking' : 'apply it' };
   // The warning comes first, where it can't be missed under the sections and Next.
-  for (const copy of copies) run.print(out.warning(copy.line));
+  for (const copy of copies) run.print(out.warning(`${copy.line} Applying makes ${copy.count === 1 ? 'a copy' : 'copies'}, so apply needs --copy.`));
   printReport(run, input, out, {
     headline: `${out.bold(read.shown)} would make ${preview.sections.some((section) => section.count > 0) ? 'these' : 'nothing'} in ${orgNamed(run.current())}.`,
     mark: false,
     rows: [...sectionRows(preview), ...preview.variables.map((variable) => [`Needs`, `${say(variable.name)} (a ${say(variable.type)}, --var ${say(variable.key)}=<id>)`] as [string, string])],
     // A recipe that copies records leads with changing the one here, then making copies on purpose.
-    next: copies.length > 0 ? copySteps(run, out, given, copies) : [apply],
+    next: copies.length > 0 ? copySteps(run, out, given, copies, yes) : [apply],
   });
   return 0;
 }
@@ -356,17 +355,19 @@ export async function recipesApply(input: CommandInput): Promise<number> {
     throw new CliRefusal(`Applying ${read.shown}${values.again === true ? ' again' : ''} would copy ${named} this organization has.`, {
       why: "Siren makes a recipe's programs, groups and distributors anew on every apply, so it can't update them in place. Nothing was sent.",
       fixLead: 'Rename it in the recipe, or run',
-      fix: run.command(`recipes apply ${given}${values.again === true ? ' --again' : ''} --copy${values.yes === true ? ' --yes' : ''}`),
+      fix: run.command(`recipes apply ${given}${values.again === true ? ' --again' : ''} --copy${values.yes === true || !io.interactive ? ' --yes' : ''}`),
       fixWords: 'to make the copies anyway',
     });
   }
   if (!json) {
-    for (const copy of copies) run.print(out.warning(copy.line));
+    // Review round 4, C4-7: --copy was asked for, so the line says what it does, not that it's needed.
+    for (const copy of copies) run.print(out.warning(`${copy.line} --copy makes ${copy.count === 1 ? 'a copy' : 'copies'}.`));
     run.print(out.report({ headline: `${out.bold(read.shown)} would make ${preview.sections.some((section) => section.count > 0) ? 'these' : 'nothing'}.`, mark: false, rows: sectionRows(preview) }).replace(/\n$/, ''));
   }
   if (values.yes !== true) {
     if (!io.interactive) {
-      const yes = run.command(`recipes apply ${given} --yes`);
+      // Review round 4, C4-6: the line keeps --again and --copy, which the person typed.
+      const yes = run.command(`recipes apply ${given}${values.again === true ? ' --again' : ''}${values.copy === true ? ' --copy' : ''} --yes`);
       io.stderr(
         err.rich
           ? `${err.warning("Nothing sent: there's no terminal to ask in.")}\n${err.next(`${err.command(yes)} applies it without asking.`)}\n`

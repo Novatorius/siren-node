@@ -70,7 +70,7 @@ describe('siren --help on the developer tools', () => {
     const h = harness([]);
     expect(await h.run(['--help'])).toBe(0);
     const text = h.out().replace(/\s+/g, ' ');
-    expect(text).toContain("listen, trigger, fixtures and logs tail need Siren's developer tools, which come in a later Siren release.");
+    expect(text).toContain("listen, trigger, fixtures, logs tail and simulate need Siren's developer tools, which come in a later Siren release.");
     expect(text).toContain('sandbox create, sandbox reset and seed need them too.');
   });
 });

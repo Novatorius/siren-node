@@ -15,10 +15,11 @@ import { recordLink } from '../links';
 import { kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
 import { askOrg, findOrg, membershipsOf, orgList } from '../org';
-import { paysNoConversionType, pickingRecords, pickingWords, recordsPicking, unpickLine, unpickedSummary } from '../feature-picks';
+import { paysNoConversionType, pickingRecords, pickingWords, recordsPicking, unpickLines, unpickedSummary } from '../feature-picks';
 import type { PickingRecord } from '../feature-picks';
 import { clean, printReport, styleFor, unbroken, visibleLength, wrapWords } from '../style';
 import { DEV_TOOLS_WORDS } from '../sandboxes';
+import { SANDBOX_BASE_URL } from '../../http';
 import { isoTime, withIsoTimes } from '../times';
 import type { Style } from '../style';
 import type { CommandContext, CommandInput } from '../context';
@@ -590,7 +591,12 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   const withoutUrl = parsed.file === null ? parseAppFile(text, variables, { urlMayBeUnset: true }) : undefined;
   // The edition the target reports, so a file problem shows before anyone is asked to sign in (review of PR 94).
   // Review round 3, C3-n1: --live names a live Siren, where an app needs its url, so the file problem shows with nothing sent.
-  if (withoutUrl?.file && !run.target.live && (await run.targetEdition()) !== 'production') parsed = withoutUrl;
+  // Review round 4, C4-n1: a Siren that can't be reached names no edition, and the file problem shows, as a live
+  // Siren's would, in place of "Can't reach". The sandbox's own address needs no read.
+  if (withoutUrl?.file && !run.target.live) {
+    const edition = run.target.baseUrl === SANDBOX_BASE_URL ? 'sandbox' : await run.targetEdition().catch(() => undefined);
+    if (edition !== undefined && edition !== 'production') parsed = withoutUrl;
+  }
   if (parsed.file === null) {
     // Apps screen review, round 2, item 5: a value that came from .env is fixed there, so the problem names .env and its line.
     const envFile = shortPath(io.cwd, join(folder, '.env'));
@@ -1673,7 +1679,7 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
     why.splice(0, 1, ...groups.map(({ use, features }) => `${upperFirst(clean(pickingWords(use))).replace(/, deleted$/, ', though deleted,')} still selects ${listedWords(features.map((feature) => feature.ref))}.`));
     const http = createHttpTransport({ accessToken: new CallbackAccessTokenSource(() => run.accessToken(), () => run.refresh()), httpClient: run.io.httpClient, baseUrl: run.target.baseUrl });
     const read = (path: string, query: Record<string, string>) => http.requestData<unknown>({ method: 'GET', path, query, retriable: true });
-    for (const line of await Promise.all(groups.map(({ use, features }) => unpickLine(use, features, (words) => unbroken(run.command(words)), read)))) if (line !== undefined) steps.push(line);
+    for (const lines of await Promise.all(groups.map(({ use, features }) => unpickLines(use, features, (words) => unbroken(run.command(words)), read)))) if (lines !== undefined) steps.push(...lines);
   }
   const deleteAgain = run.command(`apps delete ${key} --yes`);
   if (steps.length > 0) {

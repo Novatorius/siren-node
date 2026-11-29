@@ -34,7 +34,7 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     expect(flat(h.err())).toContain('Program 26 · CLI review r2, though deleted, still selects app:11.');
     expect(h.err()).not.toContain('app:11 (1)');
     // pkt/cli-lean has the record commands, so the refusal names the line that takes app:11 off and keeps the program's other pick.
-    expect(flat(h.err())).toContain(`To take app:11 off program 26, run siren programs update 26 --data '{"postConversionActions":[{"type":"app:3"}]}'.`);
+    expect(flat(h.err())).toContain(`To take app:11 off program 26, run siren programs update 26 -d 'postConversionActions=[{"type":"app:3"}]'`);
   });
 
   it('names no line when the record cannot be read, so it never guesses at the other picks', async () => {
@@ -46,7 +46,7 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
   });
 
   // Apps screen review, round 2 (Source 17022), item 4: the field that picks a feature follows its kind.
-  it('apps delete names another way to pay for an incentive structure, and never offers to edit post-conversion actions for it', async () => {
+  it('apps delete leaves the way to pay to the person for an incentive structure, and never offers to edit post-conversion actions for it', async () => {
     const record = appRecord();
     const [notify, ledger] = record.features as Array<Record<string, unknown>>;
     const pays = appRecord({
@@ -58,10 +58,12 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
     // It reads no list of picks, since an incentive structure is the program's one way to pay.
     expect(h.paths()).toEqual([`DELETE /apps/${APP_KEY}`, `GET /apps/${APP_KEY}`, 'GET /programs/26']);
+    // Review round 4, C4-5: the tool never picks a rate nobody chose, so it names where the choices are.
     expect(flat(h.err())).toContain(
-      `To take app:11 off program 26, run siren programs update 26 --data '{"incentiveType":"saleTransactionPercentage","incentiveTypeArgs":{"transactionPercent":10}}', which also pays the program another way. siren get /incentives/types lists the others.`,
+      'Program 26 still pays through app:11, so Siren keeps the app until you pick another way to pay. siren get /incentives/types lists them, and siren programs update --help shows incentiveType and incentiveTypeArgs.',
     );
     expect(h.err()).not.toContain('postConversionActions');
+    expect(h.err()).not.toContain('transactionPercent');
   });
 
   // The brief for round 2's fixes: a test runs the hint as printed, so a hint that edits the wrong field, or can't run, fails here.
@@ -73,8 +75,8 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     const cases = [
       {
         app: appRecord({ status: 'inactive', features: [{ ...notify, kind: 'incentiveType', key: 'acme-pay', uses: 1, openRequests: 0, usedBy: [{ record: 'program', id: 26 }] }, { ...ledger, uses: 0, openRequests: 0, usedBy: [] }] }),
-        reads: [reply(200, { id: 26, name: 'Spring partners' })],
-        sent: { incentiveType: 'saleTransactionPercentage', incentiveTypeArgs: { transactionPercent: 10 } },
+        reads: [reply(200, { id: 26, name: 'Spring partners', status: 'active' })],
+        sent: { status: 'inactive' },
       },
       {
         app: pickedBy([{ record: 'program', id: 26 }]),
@@ -86,7 +88,7 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
       const refused = harness([reply(409, IN_USE), reply(200, app), ...reads]);
       refused.signedIn();
       expect(await refused.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
-      const printed = /(siren programs update 26 --data '[^']*')/.exec(flat(refused.err()))?.[1];
+      const printed = /(siren programs update 26 (?:-d (?:'[^']*'|\S+) ?)+)/.exec(flat(refused.err()))?.[1]?.trim();
       expect(printed, refused.err()).toBeDefined();
       const argv = words(printed!).slice(1);
       const run = harness([reply(200, { id: 26, name: 'Spring partners', status: 'active' })]);

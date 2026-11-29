@@ -38,8 +38,8 @@ DEVELOPER TOOLS
   fixtures            Run a file of trigger steps
   apps test           Send the app's address a test delivery
 
-  listen, trigger, fixtures and logs tail need Siren's developer tools, which
-  come in a later Siren release.
+  listen, trigger, fixtures, logs tail and simulate need Siren's developer
+  tools, which come in a later Siren release.
 
 SANDBOX
   sandbox create      Copy a live setup into a sandbox

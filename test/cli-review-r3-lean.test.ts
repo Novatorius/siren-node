@@ -15,7 +15,7 @@ const LIVE = 'https://uat.example.com/siren/v1';
 const IN_USE = { error: { message: 'Records still select items of "Acme".', code: 'app_in_use', context: { reason: 'app_in_use', uses: { 'app:43': 1, 'app:44': 1, 'app:47': 1 }, openRequests: 0 } } };
 
 describe('review round 3, C3-3: apps delete gives one line per record, which takes every feature of the app off at once', () => {
-  it("drops the app's actions and moves the program to another way to pay in one --data, keeping other apps' picks", async () => {
+  it("drops the app's actions in one line, keeping other apps' picks, and leaves the way to pay to the person", async () => {
     const base = appRecord().features as Array<Record<string, unknown>>;
     const used = [{ record: 'program', id: 31 }];
     const app = appRecord({
@@ -33,13 +33,12 @@ describe('review round 3, C3-3: apps delete gives one line per record, which tak
     expect(h.paths()).toEqual([`DELETE /apps/${APP_KEY}`, `GET /apps/${APP_KEY}`, 'GET /programs/31', 'GET /programs/31']);
     const said = h.err();
     expect(flat(said)).toContain('Program 31 · CLI review r3 still selects app:43, app:44 and app:47.');
-    const data = { postConversionActions: [{ type: 'app:3' }], incentiveType: 'saleTransactionPercentage', incentiveTypeArgs: { transactionPercent: 10 } };
-    // One line, with its command whole on it, so it pastes as printed.
+    // One line, with its command whole on it, so it pastes as printed. Review round 4, C4-5: it sets no rate nobody chose.
     const step = said.split('\n').find((line) => line.startsWith('To take '));
-    expect(step).toBe(
-      `To take app:43, app:44 and app:47 off program 31, run siren programs update 31 --data '${JSON.stringify({ incentiveType: data.incentiveType, incentiveTypeArgs: data.incentiveTypeArgs, postConversionActions: data.postConversionActions })}', which also pays the program another way. siren get /incentives/types lists the others.`,
-    );
+    expect(step).toBe(`To take app:43 and app:44 off program 31, run siren programs update 31 -d 'postConversionActions=[{"type":"app:3"}]'`);
     expect(said.split('\n').filter((line) => line.startsWith('To take '))).toHaveLength(1);
+    expect(flat(said)).toContain('Program 31 still pays through app:47, so Siren keeps the app until you pick another way to pay.');
+    expect(said).not.toContain('transactionPercent');
     expect(flat(said)).toContain(`Then run siren apps delete ${APP_KEY} --yes again.`);
     // Through a pipe the delete comes after the line that unpicks, in the order they run (found on the live walk).
     const lines = said.split('\n');
@@ -92,11 +91,15 @@ describe('review round 3, C3-10 and C3-12: a delete answers in one line, named f
     expect(h.out()).toBe('Deleted feature app:59.\n');
   });
 
-  it('names a feature, not an app, when the generic post adds one', async () => {
+  it('names the route, not an app, when the generic post adds a feature, in a few rows', async () => {
     const h = harness([reply(201, { id: 59, ref: 'app:59', key: 'cli-fix-r3-dash3', kind: 'postConversionAction', name: 'CLI fix r3 dash3', status: 'active' })]);
     h.signedIn();
     expect(await h.run(['post', `/apps/${APP_KEY}/features`, '--data', '{"kind":"postConversionAction","name":"CLI fix r3 dash3"}']), h.err()).toBe(0);
-    expect(h.out()).toMatch(/^feature 59 saved/);
+    // Review round 4, C4-7 and C4-n5: a route no record command has prints what it sent and a few rows.
+    expect(h.out()).toMatch(/^POST \/apps\/acme-payouts\/features answered 201 in /);
+    expect(h.out()).toContain('ref      app:59');
+    expect(h.out()).not.toMatch(/\bapp 59\b/);
+    expect(h.out().trim().split('\n').length).toBeLessThanOrEqual(8);
   });
 
   it('names a deleted record by its type, id and name, and prints nothing more', async () => {

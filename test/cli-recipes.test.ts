@@ -39,7 +39,8 @@ describe('siren recipes preview', () => {
     expect(h.out()).toContain('1: Gold partners');
     // Review round 2, C2-17 (Source 16956): through a pipe the Next block goes to standard error, as the lists' does.
     expect(h.out()).not.toContain('Next');
-    expect(h.err()).toBe(`\nNext\n  siren recipes apply ${FILE}   apply it, after asking\n`);
+    // Review round 4, C4-6: with no terminal to ask in, the step carries --yes, so it runs as printed.
+    expect(h.err()).toBe(`\nNext\n  siren recipes apply ${FILE} --yes   apply it\n`);
   });
 
   it('keeps Next under the report in a terminal', async () => {
@@ -525,7 +526,8 @@ describe('siren recipes preview of a recipe whose records this organization alre
     copy.write('setup.json', JSON.stringify(recorded.exported));
     expect(await copy.run(['recipes', 'apply', 'setup.json', '--copy'])).toBe(1);
     // Two programs here share the one name, and both count.
-    expect(copy.out()).toContain('2 programs here already have this name. Applying makes copies, so apply needs --copy.');
+    // Review round 4, C4-7: --copy was typed, so the line says what it does.
+    expect(copy.out()).toContain('2 programs here already have this name. --copy makes copies.');
     expect(copy.prompts).toHaveLength(1);
   });
 });
