@@ -12,7 +12,12 @@ import { reply } from './http-fakes';
  * that it lacked: an ask held after its program left the app, a hand answer
  * Siren applied after the program was deleted, an answer not yet applied
  * while the app is off, an ask held with the app off and the feature
- * archived, and a held tell whose feature nothing picks. Every request
+ * archived, and a held tell whose feature nothing picks. Round 10, Source
+ * 17146, added five more: an open ask whose program is in the trash, which
+ * Siren holds from PR 1188's 4ceacdc60d, one whose program Siren purged,
+ * an ask dropped with the dropReason program_deleted, a held tell whose
+ * feature Siren deleted, and a hand answer Siren took on a restored
+ * program, which comes back inactive and pays nothing. Every request
  * state runs through the three views that name it, `siren apps requests`
  * (the list), `siren apps requests <id>` (the request view) and `siren
  * explain sale` (its Apps row), and each cell is the exact line that view
@@ -61,6 +66,10 @@ interface StateCase {
   program?: Record<string, unknown>;
   /** The sale's chain, when it isn't the one with Siren still deciding (review round 9). */
   chain?: Record<string, unknown>;
+  /** Program 48 purged, so Siren answers 404 for it (review round 10, C10-2). */
+  purged?: boolean;
+  /** A feature Siren deleted, left out of the app's features (review round 10, C10-1). */
+  deletedFeature?: string;
 }
 
 /** Program 48 after it left the app for 10% of each sale, as program 58 did in round 8. */
@@ -76,6 +85,13 @@ SET_ASIDE.chains[0].outcome = 'none';
 const CONVERTED = structuredClone(r6.chain7658Deciding);
 CONVERTED.chains[0].paths[0].conversions = [{ id: 5697, status: 'approved', type: 'sale', dateCreated: '2026-11-29T06:54:00+00:00' }];
 /** A tell to notify (app:73) about conversion 5697, held for a person while the app was off (review round 9, C9-n2). */
+/** Sale 7658's chain once a hand answer was applied on a restored, inactive program, as sale 7794 read: the engagement lost. */
+const LOST = structuredClone(r6.chain7658Deciding);
+delete LOST.chains[0].paths[0].notCredited;
+LOST.chains[0].paths[0].state = 'lost';
+LOST.chains[0].outcome = 'none';
+/** Program 48 once restored from the trash, which Siren brings back inactive (review round 10, C10-n12, as program 77 read). */
+const RESTORED = { ...r6.program48, status: 'inactive' };
 const TELL = { feature: 'app:73', kind: 'postConversionAction', mode: 'tell', subject: { type: 'conversion', id: '5697' }, data: { conversion: { id: 5697 } } };
 
 const base = { ...r6.request7658, answer: null, answeredByUser: null, answeredBy: null, answeredAt: null, lastError: null };
@@ -111,6 +127,16 @@ const CASES: StateCase[] = [
   { name: 'held while the app is off and its feature archived', app: 'inactive', feature: 'archived', request: { status: 'needs_attention', sendCount: 0, lastError: r7.turnedOff, attempts: [] } },
   // Review round 9, C9-n2: tell 529036fb, held for notify while the app was off, after program 60 took notify off.
   { name: 'a held tell whose feature no record picks', app: 'inactive', chain: CONVERTED, request: { ...TELL, status: 'needs_attention', sendCount: 0, lastError: r7.turnedOff, attempts: [] } },
+  // Review round 10, C10-2: ask 15872cf0, held while the app was off, after program 77 went to the trash on 4ceacdc60d.
+  { name: 'held while its program is in the trash', app: 'inactive', program: DELETED, request: { status: 'needs_attention', sendCount: 0, lastError: r7.turnedOff, attempts: [] } },
+  // Review round 10, C10-n4: ask d83eacfb, open after program 78's purge, which Siren answers 404 for, before the drop.
+  { name: 'held after its program was purged', app: 'inactive', purged: true, request: { status: 'needs_attention', sendCount: 0, lastError: r7.turnedOff, attempts: [] } },
+  // Review round 10: ask d83eacfb once Siren dropped it after the purge, with the dropReason it gave.
+  { name: 'dropped after its program was purged', app: 'inactive', purged: true, chain: SET_ASIDE, request: { status: 'dropped', sendCount: 0, dropReason: 'program_deleted', lastError: 'Dropped: its program was deleted.', attempts: [] } },
+  // Review round 10, C10-1: tell 788ff2c9, held for notify after the apply deleted notify, with the app on again.
+  { name: 'a held tell whose feature Siren deleted', deletedFeature: 'app:73', chain: CONVERTED, request: { ...TELL, status: 'needs_attention', sendCount: 0, lastError: r7.turnedOff, attempts: [] } },
+  // Review round 10, C10-2 and C10-n12: ask 15872cf0 answered by hand right after program 77's restore, which paid nothing.
+  { name: 'answered by hand on a restored, inactive program', program: RESTORED, chain: LOST, request: { status: 'applied', sendCount: 0, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', attempts: [] } },
 ];
 
 /**
@@ -223,6 +249,31 @@ const MATRIX: Record<string, [list: string, view: string, explain: string]> = {
     `  State     needs attention: ${r7.turnedOff}`,
     '  488bcfb6  cli-review-r6 · notify (app:73) · tell · needs attention · about conversion 5697',
   ],
+  'held while its program is in the trash': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tneeds attention',
+    '  State     needs attention: Program 48 is in the trash, so Siren holds this ask and takes no answer for it. Restore the program and turn it on, then answer it.',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658',
+  ],
+  'held after its program was purged': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tdropping',
+    '  State     dropping: Program 48 is deleted, so Siren drops this ask, and its sale earns nothing from the app.',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropping · about sale 7658',
+  ],
+  'dropped after its program was purged': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tdropped',
+    '  State     dropped',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropped · about sale 7658',
+  ],
+  'a held tell whose feature Siren deleted': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tapp:73\tconversion 5697\t0\tneeds attention',
+    "  State     needs attention: Its feature is gone from the app, so Siren can't send it again. Close it to clear it.",
+    '  488bcfb6  cli-review-r6 · app:73 · tell · needs attention · about conversion 5697',
+  ],
+  'answered by hand on a restored, inactive program': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tapplied',
+    '  State     applied',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about sale 7658',
+  ],
 };
 
 const json = (body: unknown): HttpResponse => reply(200, body);
@@ -231,7 +282,10 @@ const json = (body: unknown): HttpResponse => reply(200, body);
 function sirenFor(state: StateCase): (request: HttpRequest) => HttpResponse {
   const detail = { ...base, ...state.request };
   const { data: _data, answer: _answer, answeredByUser: _user, attempts, ...row } = detail as Record<string, unknown>;
-  const app = state.app === null ? undefined : { ...r6.app31, status: state.app ?? 'active', features: (r6.app31.features as Array<Record<string, unknown>>).map((item) => (item.ref === 'app:74' ? { ...item, status: state.feature ?? 'active' } : item)) };
+  const app =
+    state.app === null
+      ? undefined
+      : { ...r6.app31, status: state.app ?? 'active', features: (r6.app31.features as Array<Record<string, unknown>>).filter((item) => item.ref !== state.deletedFeature).map((item) => (item.ref === 'app:74' ? { ...item, status: state.feature ?? 'active' } : item)) };
   const deliveries = (attempts as Array<Record<string, unknown>>).map((send) => ({
     id: 900 + Number(send.send),
     eventId: `${ID}.${String(send.send)}`,
@@ -257,7 +311,7 @@ function sirenFor(state: StateCase): (request: HttpRequest) => HttpResponse {
     if (path === `/apps/${String(r6.app31.key)}/deliveries`) return json(deliveries);
     if (path === '/notes/chain') return json(state.chain ?? r6.chain7658Deciding);
     if (path === '/registries/currencies') return json(REGISTRY);
-    if (path === '/programs/48') return json(state.program ?? r6.program48);
+    if (path === '/programs/48') return state.purged === true ? reply(404, { error: 'No record found with that ID.' }) : json(state.program ?? r6.program48);
     if (path === '/notes') return json({ items: [], total: 0 });
     if (path === '/apps/award-waits') return json({ data: [] });
     return reply(404, { error: { message: `The matrix's Siren has no ${request.method} ${path}.` } });
@@ -290,7 +344,7 @@ const words = ([list, view, explain]: readonly string[]): string[] => [list!.spl
 describe('the request state matrix: every state, in the list, the request view and explain', () => {
   it('has a row for each state, and three cells in each', () => {
     expect(CASES.map((state) => state.name)).toEqual(Object.keys(MATRIX));
-    expect(Object.values(MATRIX).flat()).toHaveLength(63);
+    expect(Object.values(MATRIX).flat()).toHaveLength(78);
   });
 
   for (const state of CASES) {
@@ -366,7 +420,7 @@ async function ruleLine(rule: RuleCase): Promise<string> {
 describe("the request state matrix: explain's rule line for an answered reward", () => {
   it('has a cell for each case', () => {
     expect(RULE_CASES.map((rule) => rule.name)).toEqual(Object.keys(RULES));
-    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length).toBe(69);
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length).toBe(84);
   });
 
   for (const rule of RULE_CASES) {
@@ -434,5 +488,63 @@ describe('the request state matrix: apps show for a held tell whose feature no r
     const all = `${h.out()}${h.err()}`.replace(/\n {2,}/g, ' ');
     expect(all).not.toMatch(/Nothing picks [^.]*notify/);
     expect(all).toContain(`No record picks notify now, and Siren holds its tell 488bcfb6 for you, which goes to the app if it's sent again. siren apps requests 488bcfb6 --base-url ${UAT} shows it.`);
+  });
+});
+
+/*
+ * Review round 10 (Source 17146): explain's summary and next steps for
+ * the states round 10 added. A trashed program's ask is held, and the steps
+ * restore the program and turn it on, since a restored program comes back
+ * inactive and an answer then pays nothing (C10-n12). A purged program's
+ * ask keeps round 9's drop words.
+ */
+const ROUND_10: Record<string, { summary: string; next: string[] }> = {
+  'held while its program is in the trash': {
+    summary: "CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is in the trash, so Siren holds the request and takes no answer for it. Restore the program and turn it on, then answer the request.",
+    next: [NEXT('programs bulk restore 48 --yes'), NEXT('programs update 48 -d status=active'), `siren apps requests 488bcfb6 --base-url ${UAT}`],
+  },
+  'held after its program was purged': {
+    summary: "CLI review r6 was to decide this sale's reward, but CLI review r6 (program 48) is deleted, so Siren drops the request, and the sale earns nothing from the app.",
+    next: [],
+  },
+  'dropped after its program was purged': {
+    summary: 'This sale earned no reward. Siren dropped request 488bcfb6 when CLI review r6 (program 48) was deleted, so it set the sale aside.',
+    next: [],
+  },
+  'answered by hand on a restored, inactive program': {
+    summary: 'This sale earned no reward, since no engagement won it.',
+    next: [],
+  },
+};
+
+describe("the request state matrix: explain's summary and next steps for round 10's states", () => {
+  for (const [name, want] of Object.entries(ROUND_10)) {
+    it(name, async () => {
+      const state = CASES.find((one) => one.name === name)!;
+      const said = JSON.parse(await run(state, ['explain', 'sale', '7658', '--json'])) as { summary: string; next: string[] };
+      expect({ summary: said.summary, next: said.next }).toEqual(want);
+    });
+  }
+});
+
+/*
+ * Review round 10, C10-1 and C10-2: the request view's steps for two of
+ * round 10's states, since each finding was a step that can't work. A tell
+ * whose feature Siren deleted gets the close and no resend, and a trashed
+ * program's ask gets the restore and the turn-on before the usual steps.
+ */
+describe("the request state matrix: the request view's steps for round 10's states", () => {
+  const steps = async (name: string) => (await run(CASES.find((one) => one.name === name)!, ['apps', 'requests', ID])).split('\n').filter((line) => line.startsWith('siren ') || line.startsWith('› '));
+
+  it('a held tell whose feature Siren deleted', async () => {
+    expect(await steps('a held tell whose feature Siren deleted')).toEqual([`siren apps close 488bcfb6 --yes --base-url ${UAT} --live closes it.`]);
+  });
+
+  it('held while its program is in the trash', async () => {
+    const lines = await steps('held while its program is in the trash');
+    expect(lines.slice(0, 2)).toEqual([
+      `siren programs bulk restore 48 --yes --base-url ${UAT} --live restores program 48.`,
+      `siren programs update 48 -d status=active --base-url ${UAT} --live then turns it on, since a restored program comes back off.`,
+    ]);
   });
 });
