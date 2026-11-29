@@ -215,10 +215,14 @@ const LIST_FIELDS: Readonly<Record<string, readonly string[]>> = {
   transactions: ['id', 'status', 'totalValue', 'currency', 'dateCreated'],
   // collaboratorId, which Siren leaves out by default, so a row and --json name the person by id (review round 2, C2-3).
   conversions: ['id', 'engagementId', 'transactionId', 'obligationId', 'collaboratorId', 'collaboratorName', 'amount', 'obligationAwardType', 'isTest', 'status', 'type', 'programId', 'programName', 'dateCreated', 'dateModified'],
-  obligations: ['id', 'collaboratorId', 'collaboratorName', 'status', 'awardType', 'value', 'payoutId', 'dateCreated', 'dateModified'],
+  // programId and programName, which round 2's fixes named and the list left out (review round 3, C3-n24).
+  obligations: ['id', 'collaboratorId', 'collaboratorName', 'programId', 'programName', 'status', 'awardType', 'value', 'payoutId', 'dateCreated', 'dateModified'],
   collaborators: ['id', 'status', 'fullName', 'nickname', 'email', 'createdDate', 'modifiedDate'],
   programs: ['id', 'name', 'description', 'status', 'units', 'incentiveType', 'incentiveResolverType', 'createdDate', 'modifiedDate'],
 };
+
+/** What `programs get` asks for: Siren's default fields for one program, with its incentive's settings and the actions it picks. */
+const PROGRAM_FIELDS = ['id', 'name', 'description', 'status', 'units', 'incentiveType', 'incentiveTypeArgs', 'incentiveResolverType', 'postConversionActions', 'createdDate', 'modifiedDate'];
 
 /**
  * Header words one list uses in place of the field's, where the field says
@@ -416,6 +420,25 @@ function typesFor(resource: ResourceCommand, route: ResourceRoute): Readonly<Rec
 /** A write's body fields: openapi's, or for an open body the ones {@link OPEN_BODY_FIELDS} names. */
 function bodyFields(resource: ResourceCommand, route: ResourceRoute): readonly string[] {
   return route.fields ?? OPEN_BODY_FIELDS[`${resource.name} ${route.method}`]?.map(([name]) => name) ?? [];
+}
+
+/**
+ * A dim note on standard error for each field of the body the route takes
+ * no field by, with the one it most likely meant, before anything is sent
+ * (review round 3, C3-n14). Siren drops a field it doesn't know, and said
+ * nothing, so `-d name=...` on a collaborator left it nameless. A route
+ * whose fields openapi leaves open is left alone.
+ */
+function warnUnknownFields(input: CommandInput, resource: ResourceCommand, route: ResourceRoute, words: string, body: unknown): void {
+  const known = bodyFields(resource, route);
+  if (known.length === 0 || typeof body !== 'object' || body === null || Array.isArray(body)) return;
+  const top = new Set(known.map((field) => field.split('.')[0]!));
+  for (const field of Object.keys(body)) {
+    if (top.has(field)) continue;
+    const meant = nearest(field, [...top]);
+    const note = `siren: ${clean(field)} isn't a field ${words} takes, so Siren may drop it.${meant === undefined ? ` siren ${words} --help lists the fields.` : ` Did you mean ${meant}?`}`;
+    input.io.stderr(`${styleFor(input.io, 'stderr', {}).dim(note)}\n`);
+  }
 }
 
 /** The body fields Siren requires on a write. */
@@ -675,9 +698,12 @@ async function sendResource(input: CommandInput, resource: ResourceCommand, op: 
     Object.assign(base, filterQuery(input, route, resource));
     Object.assign(base, listDefaults(input, resource, route, base, fields));
   }
+  // Review round 3, C3-9: one read names the program's post-conversion actions too, which Siren's default fields leave out.
+  if (resource.name === 'programs' && op === 'get' && input.values.fields === undefined) base.fields = PROGRAM_FIELDS.join(',');
   if (route.method !== 'GET' && route.method !== 'DELETE') checkFieldValues(input, resource, route, `${resource.name} ${op}`);
   const sent = await outgoingOf(input, route.method, path, base, typesFor(resource, route));
   if (op === 'create') refuseMissing(resource, route, sent.body ?? {});
+  if (op === 'create' || op === 'update') warnUnknownFields(input, resource, route, `${resource.name} ${op}`, sent.body);
   const paged = op === 'list' ? PAGED_BY_PAGE[resource.name] : undefined;
   const outgoing = paged === undefined ? sent : { ...sent, query: byPage(sent.query, paged.most) };
   return send(input, {
@@ -1003,6 +1029,7 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     // In --json each amount sits beside its currency and its text, a program's payouts too, and a time is ISO 8601 with its offset (review round 2, C2-5, C2-11 and C2-29).
     const money = !plan.ids && (holdsMoney(body) || holdsPayouts(body));
     const defined = money ? await definitions() : undefined;
+    body = await withPicks(plan, body, async (path, query) => parseJsonBody(await transport.request({ method: 'GET', path, query, retriable: true })));
     let shown = !money ? body : plan.json ? withMoneyText(body, defined) : withMoney(payoutsAsMoney(body, defined), defined);
     if (plan.json && !plan.ids) shown = withIsoTimes(pairedForJson(shown, defined));
     // A record read names its page in Siren's app: the last line of the view, and `url` in --json.
@@ -1020,6 +1047,34 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     // Siren's context goes through untouched, so a script sees each failed field (failedValidations) and any other detail.
     input.io.stderr(`${JSON.stringify({ error: { message: error.message.replace(/^Siren: /, ''), status: error.statusCode, code: error.code ?? null, fix, context: error.data ?? null } }, null, 2)}\n`);
     return 1;
+  }
+}
+
+/**
+ * A program as `programs get`, `create` and `update` answer it, with the
+ * post-conversion actions it picks, which Siren's default fields leave out
+ * (review round 3, C3-9). In a view each is named, as `Acme CRM: Tell the
+ * CRM (app:1)`, from GET /programs/post-conversion-action-types. --json
+ * keeps Siren's list. A read that fails leaves the record as it came.
+ */
+async function withPicks(plan: Plan, body: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<unknown> {
+  if (plan.resource?.name !== 'programs' || !['programs get', 'programs create', 'programs update'].includes(plan.words) || plan.ids === true) return body;
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return body;
+  const record = body as Record<string, unknown>;
+  if (typeof record.id !== 'number' && typeof record.id !== 'string') return body;
+  try {
+    // A get asked for them in its one request. A write's answer holds Siren's default fields, so the picks take one read more.
+    if (record.postConversionActions === undefined && plan.words === 'programs get') return body;
+    const picks = record.postConversionActions ?? ((await read(`/programs/${encodeURIComponent(String(record.id))}`, { fields: 'postConversionActions' })) as Record<string, unknown> | null)?.postConversionActions;
+    if (!Array.isArray(picks)) return body;
+    if (plan.json) return { ...record, postConversionActions: picks };
+    const types = picks.map((pick) => (typeof pick === 'string' ? pick : typeof pick === 'object' && pick !== null ? String((pick as { type?: unknown }).type ?? '') : '')).filter((type) => type !== '');
+    if (types.length === 0) return { ...record, postConversionActions: 'none' };
+    const options = ((await read('/programs/post-conversion-action-types', {}).catch(() => null)) as { options?: Array<{ id?: unknown; name?: unknown }> } | null)?.options ?? [];
+    const named = new Map(options.map((option) => [String(option.id), typeof option.name === 'string' ? option.name : undefined]));
+    return { ...record, postConversionActions: types.map((type) => (named.get(type) === undefined ? type : `${named.get(type)!} (${type})`)).join(', ') };
+  } catch {
+    return body;
   }
 }
 
@@ -1145,7 +1200,10 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     const records = rows.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && !Array.isArray(row));
     const paged = isEnvelope(body) && body.totalPages !== undefined && body.totalPages > 1;
     const page = paged ? style.dim(`  page ${(body as Envelope).page ?? 1} of ${(body as Envelope).totalPages}`) : '';
-    const headline = style.success(`${style.bold(`${rows.length} ${rows.length === 1 ? singular(name) : name}`)}${page}`);
+    // Review round 3, C3-n24: a page of a longer list says how many there are, so "3 conversions" never reads as the whole.
+    const total = isEnvelope(body) && typeof body.total === 'number' && body.total > rows.length ? body.total : undefined;
+    const counted = total === undefined ? `${rows.length} ${rows.length === 1 ? singular(name) : name}` : `${rows.length} of ${total} ${name}`;
+    const headline = style.success(`${style.bold(counted)}${page}`);
     const own = LIST_WORDS[name];
     const dated = { zone: input.io.env.TZ, now: input.io.now(), ...(plan.fields === undefined ? {} : { keys: plan.fields }), ...(own === undefined ? {} : { words: own }) };
     const firstId = records[0]?.id;
@@ -1154,18 +1212,19 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
       const next = plan.resource?.ops.get ? `${name} get ${cell(firstId)}` : `get ${plan.outgoing.path}/${cell(firstId)}`;
       hints.push('', style.bold('Next'), `  ${style.command(input.command(next))}`);
     }
-    const tip = `--json prints the answer as JSON.${paged ? ' --all reads every page.' : ''} --ids prints the ids alone. --fields picks the columns.`;
+    // Review round 3, C3-12: the flags a list takes are in its --help, so the list names only --all, and only when there are more pages.
+    const more = paged ? ['', '--all reads every page.'] : [];
     if (!style.rich) {
-      // Through a pipe, standard output carries the table alone, and the count, Next and tip go to standard error (lean output, section 5).
+      // Through a pipe, standard output carries the table alone, and the count and Next go to standard error (lean output, section 5).
       const shown = records.length === rows.length ? table(style, records, { ...dated, indent: false }) : rows.map((row) => cell(row));
       if (shown.length > 0) out(shown.join('\n'));
-      input.io.stderr(`${[headline, ...hints, '', tip].join('\n')}\n`);
+      input.io.stderr(`${[headline, ...hints, ...more].join('\n')}\n`);
       return;
     }
     const lines = [headline];
     const shown = records.length === rows.length ? table(style, records, dated) : rows.map((row) => style.fold(`  ${cell(row)}`));
     if (shown.length > 0) lines.push('', ...shown);
-    lines.push(...hints, '', style.next(style.dim(tip)));
+    lines.push(...hints, ...more.map((line) => (line === '' ? line : style.next(style.dim(line)))));
     out(lines.join('\n'));
     return;
   }
@@ -1174,6 +1233,10 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     const record = body as Record<string, unknown>;
     const id = record.id;
     const viewOptions = { what: singular(name), words: name, zone: input.io.env.TZ, iso: !style.rich, resources: RESOURCE_COMMANDS.filter((resource) => resource.ops.get !== undefined).map((resource) => resource.name) };
+    if (plan.outgoing.method === 'DELETE') {
+      out(style.success(deletedWords(record, singular(name), id)));
+      return;
+    }
     if (plan.outgoing.method !== 'GET') {
       // A write's answer reads as the record view does, with labels and each time's zone, under what was done (review round 2, C2-19 and C2-11).
       const written = recordView(style, record, { ...viewOptions, nameRow: true });
@@ -1194,7 +1257,38 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     return;
   }
 
+  // Review round 3, C3-n15: a write whose answer is no record still says what it did to which record, as every other write does.
+  const written = plan.resource !== undefined && plan.outgoing.method !== 'GET' ? /\/(\d+)$/.exec(plan.outgoing.path)?.[1] : undefined;
+  if (written !== undefined && (body === null || body === undefined || body === true || body === '')) {
+    out(style.success(`${style.bold(`${singular(name)} ${written}`)} ${pastTense(plan.outgoing.method)}${org === undefined ? '' : ` in ${org}`}.`));
+    return;
+  }
   out(style.report({ headline: `${plan.outgoing.method} ${plan.outgoing.path} answered ${status}${org === undefined ? '' : ` in ${org}`}.`, ...(body !== undefined && body !== null ? { rows: [['answer', cell(body)]] } : {}) }));
+}
+
+/**
+ * What a delete did, in one line, named from Siren's answer (review round
+ * 3, C3-10 and C3-12): `Deleted program 31 · Spring.`, and for an app's
+ * feature that records still select, which Siren archives, `Archived
+ * feature notify-crm (app:44). Program 31 still selects it.`
+ */
+function deletedWords(record: Record<string, unknown>, what: string, id: unknown): string {
+  const feature = isObject(record.feature) ? record.feature : undefined;
+  if (feature !== undefined) {
+    const named = `feature ${clean(String(feature.key ?? feature.id ?? ''))}${typeof feature.ref === 'string' ? ` (${clean(feature.ref)})` : ''}`;
+    if (record.archived !== true && feature.status !== 'archived') return `Deleted ${named}.`;
+    const users = Array.isArray(feature.usedBy) ? (feature.usedBy as unknown[]).filter(isObject) : [];
+    const records = users.map((use) => `${clean(String(use.record ?? 'record'))} ${clean(String(use.id ?? ''))}`.trim());
+    const listed = records.length === 0 ? '' : ` ${upperFirst(records.length === 1 ? records[0]! : `${records.slice(0, -1).join(', ')} and ${records.at(-1)!}`)} still ${records.length === 1 ? 'selects' : 'select'} it.`;
+    return `Archived ${named}.${listed}`;
+  }
+  const nameKey = ['name', 'fullName', 'nickname', 'email', 'key'].find((key) => typeof record[key] === 'string' && record[key] !== '');
+  const shownId = id === undefined || id === null ? '' : ` ${clean(String(id))}`;
+  return `Deleted ${what}${shownId}${nameKey === undefined ? '' : ` · ${clean(String(record[nameKey]))}`}.`;
+}
+
+function upperFirst(text: string): string {
+  return text === '' ? text : `${text[0]!.toUpperCase()}${text.slice(1)}`;
 }
 
 function pastTense(method: HttpMethod): string {

@@ -141,6 +141,8 @@ export class FetchHttpClient implements HttpClient {
       try {
         response = await fetchFn(request.url, init);
       } catch (cause) {
+        // Review round 3, C3-n20: the timer's abort is a timeout, and the words say so, never "This operation was aborted".
+        if (controller.signal.aborted) throw new HttpClientError(timedOut(request.timeout), { cause });
         throw clientError('Request failed', cause);
       }
 
@@ -148,6 +150,7 @@ export class FetchHttpClient implements HttpClient {
       try {
         body = await response.text();
       } catch (cause) {
+        if (controller.signal.aborted) throw new HttpClientError(timedOut(request.timeout), { cause });
         throw clientError('Reading the response body failed', cause);
       }
 
@@ -167,6 +170,12 @@ export class FetchHttpClient implements HttpClient {
  * Wraps a fetch failure in {@link HttpClientError}. The message names what
  * failed and fetch's own message, never the request's headers.
  */
+/** The words for a send that ran out of time, such as `No answer within 90 seconds`. */
+function timedOut(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  return `No answer within ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
+}
+
 function clientError(what: string, cause: unknown): HttpClientError {
   const detail = cause instanceof Error ? cause.message : String(cause);
   return new HttpClientError(`${what}: ${detail}`, { cause });

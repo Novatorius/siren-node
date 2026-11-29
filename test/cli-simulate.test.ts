@@ -292,8 +292,19 @@ describe('siren simulate on a Siren without scenario simulation', () => {
     const h = signedIn([reply(404, { error: { message: 'Not found.' } })]);
     h.write('flow.json', JSON.stringify({ actions: [] }));
     expect(await h.run(['simulate', 'flow.json'])).toBe(1);
-    expect(h.err()).toContain("This Siren doesn't have scenario simulation yet.");
+    expect(h.err()).toContain("This Siren doesn't have scenario simulation.");
+    // Review round 3, C3-8: it names no newer Siren it can't point to.
+    expect(h.err()).not.toContain('newer Siren');
     expect(posts(h)).toHaveLength(1);
+  });
+
+  // Review round 3 (Source 17073), C3-8: Siren PR 1188's preview answers 404 on both routes, since both live on open pull requests.
+  it('says in one line that this Siren cannot simulate sales when the older route is missing too', async () => {
+    const h = signedIn([notEnrolled(), registry(), reply(404, { error: { message: 'Not found.' } }), reply(404, { error: { message: 'Not found.' } })]);
+    expect(await h.run(['simulate', '--referred-by', '39', '--line', 'name=Mug qty=5 price=2500'])).toBe(1);
+    expect(h.err()).toMatch(/^siren: This Siren can't simulate sales\. It answers neither \/simulations\/scenario nor the older \/simulations\/sale, so nothing ran\./);
+    expect(h.err()).not.toContain('older sale simulation: one total');
+    expect(h.err()).not.toContain('Fix what it names');
   });
 
   it("says where Siren can't undo writes, in Siren's words", async () => {

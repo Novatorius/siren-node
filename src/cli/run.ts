@@ -292,7 +292,7 @@ const SPECS: Record<Command, CommandSpec> = {
     run: apply.appsApply,
   },
   'apps pull': {
-    usage: 'apps pull <key> [file] [flags]',
+    usage: 'apps pull [key] [file] [flags]',
     summary: 'Write siren.app.json from an app on Siren, so apply and diff can manage it from this folder.',
     group: 'Apps',
     short: 'Write siren.app.json from an app on Siren',
@@ -303,7 +303,7 @@ const SPECS: Record<Command, CommandSpec> = {
       json: ['--json', 'Print where it wrote and the file as JSON'],
     },
     examples: ['siren apps pull acme-payouts', 'siren apps pull acme-payouts --url-env'],
-    positionals: [1, 2],
+    positionals: [0, 2],
     readsOnly: true,
     run: apply.appsPull,
   },
@@ -413,69 +413,69 @@ const SPECS: Record<Command, CommandSpec> = {
     run: requests.appsResend,
   },
   'apps rotate-key': {
-    usage: 'apps rotate-key <key> [flags]',
+    usage: 'apps rotate-key [key] [flags]',
     summary: 'Give the app a new key, revoke the old one, and save it where apply saved the first.',
     group: 'Apps',
     short: 'Replace the app\'s key and revoke the old one',
     options: { 'app-file': { type: 'string' }, yes: { type: 'boolean' } },
     flags: { 'app-file': APP_FILE_FLAG, yes: YES_FLAG },
     examples: ['siren apps rotate-key acme-payouts'],
-    positionals: [1, 1],
+    positionals: [0, 1],
     run: apply.appsRotateKey,
   },
   'apps rotate-secret': {
-    usage: 'apps rotate-secret <key> [flags]',
+    usage: 'apps rotate-secret [key] [flags]',
     summary: "Give the app's address a new signing secret, and save it where apply saved the first.",
     group: 'Apps',
     short: 'Replace the address\'s signing secret',
     options: { 'app-file': { type: 'string' }, yes: { type: 'boolean' } },
     flags: { 'app-file': APP_FILE_FLAG, yes: YES_FLAG },
     examples: ['siren apps rotate-secret acme-payouts'],
-    positionals: [1, 1],
+    positionals: [0, 1],
     run: apply.appsRotateSecret,
   },
   'apps add-key': {
-    usage: 'apps add-key <key> [flags]',
+    usage: 'apps add-key [key] [flags]',
     summary: 'Make a key for an app that holds none, and save it where apply saved the first.',
     group: 'Apps',
     short: 'Make a key for an app that has none',
     options: { 'app-file': { type: 'string' } },
     flags: { 'app-file': APP_FILE_FLAG },
     examples: ['siren apps add-key acme-payouts'],
-    positionals: [1, 1],
+    positionals: [0, 1],
     run: apply.appsAddKey,
   },
   'apps on': {
-    usage: 'apps on <key>',
+    usage: 'apps on [key]',
     summary: 'Turn the app on.',
     group: 'Apps',
     short: 'Turn the app on',
     options: {},
     flags: {},
     examples: ['siren apps on acme-payouts'],
-    positionals: [1, 1],
+    positionals: [0, 1],
     run: apply.appsOn,
   },
   'apps off': {
-    usage: 'apps off <key>',
-    summary: 'Turn the app off. Siren stops calling it.',
+    usage: 'apps off [key] [--yes]',
+    summary: 'Turn the app off. Siren stops calling it, and says what waits on it.',
     group: 'Apps',
     short: 'Turn the app off',
-    options: {},
-    flags: {},
-    examples: ['siren apps off acme-payouts'],
-    positionals: [1, 1],
+    options: { yes: { type: 'boolean' } },
+    flags: { yes: ['--yes', 'Skip the question a live organization asks. Needed with no terminal'] },
+    examples: ['siren apps off acme-payouts', 'siren apps off acme-payouts --live --yes'],
+    positionals: [0, 1],
     run: apply.appsOff,
   },
   'apps delete': {
-    usage: 'apps delete <key> --yes',
+    usage: 'apps delete [key] --yes [--live]',
     summary: 'Delete the app and revoke its key. It cannot be undone.',
     group: 'Apps',
     short: 'Delete the app and revoke its key',
     options: { yes: { type: 'boolean' } },
     flags: { yes: ['--yes', 'Say you mean it. The command refuses without it.'] },
-    examples: ['siren apps delete acme-payouts --yes'],
-    positionals: [1, 1],
+    examples: ['siren apps delete acme-payouts --yes', 'siren apps delete acme-payouts --live --yes'],
+    positionals: [0, 1],
     run: apply.appsDelete,
   },
   listen: {
@@ -706,7 +706,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'recipes apply': {
     usage: 'recipes apply <file|-> [flags]',
-    summary: "Preview a recipe, ask, apply it, and follow the import to its end, then list each record it made by id. Siren applies the same recipe once, so a retry never imports it twice. Siren makes a recipe's programs, groups and distributors anew on each apply, so --again stops before it would copy one this organization has, unless --copy. Needs siren login: an API key can't apply recipes yet.",
+    summary: "Preview a recipe, ask, apply it, and follow the import to its end, then list each record it made by id. Siren applies the same recipe once, so a retry never imports it twice. Siren makes a recipe's programs, groups and distributors anew on each apply, so it stops before it would copy one this organization has, unless --copy. Needs siren login: an API key can't apply recipes yet.",
     group: 'Recipes',
     short: 'Preview, ask, then apply a recipe',
     options: {
@@ -722,8 +722,8 @@ const SPECS: Record<Command, CommandSpec> = {
     flags: {
       yes: YES_FLAG,
       var: ['--var <key=id,…>', 'The record each of its variables uses, by id'],
-      again: ['--again', 'Apply it again though it was applied before. Stops when that would copy a record here'],
-      copy: ['--copy', 'With --again, make the copies anyway'],
+      again: ['--again', 'Apply it again though it was applied before'],
+      copy: ['--copy', 'Make the copies anyway, where a record here has the name of one it makes'],
       'configuration-only': ['--configuration-only', 'Leave out the people, mappings and group members'],
       paused: ['--paused', 'Make every program and distributor inactive'],
       'no-wait': ['--no-wait', 'Print the import id and stop, without following it'],
@@ -1154,10 +1154,8 @@ function commandHelp(style: Style, spec: CommandSpec): string {
     ...(own.length > 0 ? section(style, 'Flags', columns(own, 22, (text) => text, style.width)) : []),
     // Review round 1, C20: a write lists the fields -d takes, with their values.
     ...(spec.fields !== undefined && spec.fields.length > 0 ? section(style, 'Fields', columns(spec.fields.map(([name, text]) => [`${name}=`, text] as const), 22, (text) => text, style.width)) : []),
-    // CLI pass 3: the global flags once by name, since siren --help explains each.
-    ...section(style, 'Global flags', wrap(`${globalFlagNames()} work with every command. siren --help explains them.`, style.width - 2).map((line) => `  ${line}`)),
+    // Review round 3, C3-12: siren --help names the global flags and the guide once, so a command's help leaves them out.
     ...section(style, 'Examples', spec.examples.flatMap((example) => exampleLines(style, example))),
-    ...section(style, 'Learn more', learnMore(style, false)),
   ].join('\n');
 }
 
@@ -1290,6 +1288,16 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   let hintCommand = (words: string) => `siren ${words}`;
   // The Siren a failed command was talking to, for the line --verbose adds.
   let targetUrl: string | undefined;
+  let contextInUse: CommandContext | null = null;
+  // The organization the command acted in, as `Acme (acme)`, once it signed in, for a refusal that should name it.
+  const orgInUse = (): string | undefined => {
+    try {
+      const session = contextInUse?.current();
+      return session === undefined ? undefined : `${clean(session.orgName)} (${session.orgSlug === undefined ? session.orgId : clean(session.orgSlug)})`;
+    } catch {
+      return undefined;
+    }
+  };
   // Stills the first-run welcome when the command ends, if no output stilled it first.
   let settle = async () => undefined as void;
   try {
@@ -1364,6 +1372,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       ? null
       : new CommandContext(io, resolveTarget(flags, io.env, await remembered(io)), spec.readsOnly === true, spec.sessionOnly === true ? name : undefined, typedLine(argv, name));
     if (context !== null) context.orgFlag = typeof values.org === 'string' ? values.org : undefined;
+    contextInUse = context;
     targetUrl = context?.target.baseUrl;
     // A command that sends nothing names the Siren the next command would reach, the one logged in to included,
     // so init's Next keeps --live after a live login (CLI pass 3, should-fix 11). A target it can't settle keeps the flags as typed.
@@ -1422,7 +1431,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       return 2;
     }
     const verbose = argv.includes('--verbose') || io.env.SIREN_DEBUG === '1';
-    io.stderr(style.error(tokenRefusal(error, login) ?? asRefusal(error, targetUrl, { name, args: typedArgs, command: hintCommand }), verbose));
+    io.stderr(style.error(tokenRefusal(error, login) ?? asRefusal(error, targetUrl, { name, args: typedArgs, command: hintCommand, org: orgInUse() }), verbose));
     return 1;
   } finally {
     await settle();
@@ -1461,12 +1470,18 @@ function typedLine(argv: readonly string[], name: string): string {
  * an error from Siren with its message as the headline and its status and
  * code as detail, and anything else by its message.
  */
-function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: string | undefined; args: readonly string[]; command: (words: string) => string }): CliRefusal {
+function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: string | undefined; args: readonly string[]; command: (words: string) => string; org?: string }): CliRefusal {
   if (error instanceof CliRefusal) return error;
   const message = (error instanceof Error ? error.message : String(error)).replace(/^Siren: /, '');
   const host = baseUrl === undefined ? 'Siren' : hostName(baseUrl);
   if (error instanceof ConnectionError) {
-    return new CliRefusal(`Lost the connection to ${host}.`, { why: message, fixText: 'Try again. --verbose shows the request.', detail: httpDetail(error, baseUrl) });
+    // Review round 3, C3-n20: a timeout is no lost connection, and the why is one sentence, ending in a full stop.
+    const waited = /No answer within (\d+ seconds?)/.exec(message);
+    if (waited !== null) {
+      return new CliRefusal(`${host} didn't answer within ${waited[1]}.`, { why: 'The tool stopped waiting, so Siren may still finish the work.', fixText: 'Try again in a minute. --verbose shows the request.', detail: httpDetail(error, baseUrl) });
+    }
+    const said = message.replace(/ failed: Request failed: /, ' failed: ').trim();
+    return new CliRefusal(`Lost the connection to ${host}.`, { why: /[.!?]$/.test(said) ? said : `${said}.`, fixText: 'Try again. --verbose shows the request.', detail: httpDetail(error, baseUrl) });
   }
   if (!(error instanceof SirenError)) {
     // --verbose adds the stack, which is what support needs from a fault inside the tool.
@@ -1491,7 +1506,9 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: s
     if (/^apr_/.test(first) || error.code === 'app_request_not_found') {
       return new CliRefusal(`This organization has no request ${first}.`, { why: 'Siren found none with that id.', fix: typed.command('apps requests'), fixWords: 'to list the latest', detail });
     }
-    return new CliRefusal(`This organization has no app ${first}.`, { why: 'Siren found none with that key.', fix: typed.command('apps list'), fixWords: 'to list the apps', detail });
+    // Review round 3, C3-n23: the organization and the host, which show a session used by mistake.
+    const where = typed.org === undefined ? 'This organization' : `${typed.org} on ${host}`;
+    return new CliRefusal(`${where} has no app ${first}.`, { why: 'Siren found none with that key.', fix: typed.command('apps list'), fixWords: 'to list the apps', detail });
   }
   if (error.statusCode !== undefined && error.statusCode >= 500) {
     // Review round 2, C2-28: the why is a whole sentence, and --verbose promises only what it shows, the status and the host.
@@ -1499,7 +1516,13 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: s
     const why = /[.!?]$/.test(message.trim()) ? message.trim() : `${message.trim()}.`;
     return new CliRefusal(`${host} had a problem answering.`, { why, fixText: 'Try again in a minute. --verbose shows the status Siren answered with.', detail });
   }
-  return new CliRefusal(message, { why: `${host} refused it, so nothing more was sent.`, fixText: 'Fix what it names, then run the command again. --verbose shows the code.', detail });
+  // Review round 3, C3-n19: an answer that names nothing to fix, such as "Not found.", gets no line that says to fix what it names.
+  const names = message.replace(/^siren: /i, '').trim().split(/\s+/).length > 3;
+  return new CliRefusal(message, {
+    why: `${host} refused it, so nothing more was sent.`,
+    fixText: names ? 'Fix what it names, then run the command again. --verbose shows the code.' : 'Check the command and the Siren it went to. --verbose shows the status and the host.',
+    detail,
+  });
 }
 
 /** A command name the tool does not know, with the group it was typed in and the nearest real commands. */

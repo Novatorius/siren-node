@@ -29,6 +29,8 @@ export interface Target {
   addressFlag: string;
   /** True when the address is the Siren the person last logged out of, which no flag or variable named (CLI review round 2, C2-9). */
   signedOut?: boolean;
+  /** True when `SIREN_BASE_URL` chose the address, which a hint must say before it offers to log in there (CLI review round 3, C3-11). */
+  fromEnv?: boolean;
 }
 
 /**
@@ -83,7 +85,7 @@ export function resolveTarget(flags: TargetFlags, env: Readonly<Record<string, s
   const baseUrl = checkedAddress(chosen, source);
   const addressFlag = flags.baseUrl !== undefined ? ` --base-url ${baseUrl}` : flags.sandbox ? ' --sandbox' : '';
   const signedOut = remembered?.signedOut === true && chosen === remembered.baseUrl && source.startsWith('The Siren you last');
-  return { baseUrl, live: flags.live === true, addressFlag, ...(signedOut ? { signedOut: true } : {}) };
+  return { baseUrl, live: flags.live === true, addressFlag, ...(signedOut ? { signedOut: true } : {}), ...(source === 'SIREN_BASE_URL' ? { fromEnv: true } : {}) };
 }
 
 /** The origins of Siren Cloud's own deployments, live and sandbox. */
@@ -324,6 +326,12 @@ export type RefusalParts = {
    * its own line. Piped, both are one `place: message` line each.
    */
   problemsAs?: 'rows';
+  /**
+   * Lines a person runs in turn, each a sentence that holds its command,
+   * printed under the why, one to a line, so no command hides inside a
+   * paragraph (review round 3, C3-3). Piped, each is one line too.
+   */
+  steps?: readonly string[];
   note?: string;
   detail?: readonly string[];
 } & (

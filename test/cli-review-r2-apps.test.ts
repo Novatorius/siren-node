@@ -30,7 +30,8 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
     expect(h.paths()).toEqual([`DELETE /apps/${APP_KEY}`, `GET /apps/${APP_KEY}`, 'GET /programs/26', 'GET /programs/26']);
     expect(new URL(h.http.requests[3]!.url).searchParams.get('fields')).toBe('postConversionActions');
-    expect(flat(h.err())).toContain('Records still select its features: app:11 by program 26 · CLI review r2, deleted.');
+    // Review round 3, C3-3: one sentence per record, which names every feature it still selects.
+    expect(flat(h.err())).toContain('Program 26 · CLI review r2, though deleted, still selects app:11.');
     expect(h.err()).not.toContain('app:11 (1)');
     // pkt/cli-lean has the record commands, so the refusal names the line that takes app:11 off and keeps the program's other pick.
     expect(flat(h.err())).toContain(`To take app:11 off program 26, run siren programs update 26 --data '{"postConversionActions":[{"type":"app:3"}]}'.`);
@@ -41,7 +42,7 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     h.signedIn();
     expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
     expect(h.err()).not.toContain('programs update');
-    expect(flat(h.err())).toContain('Records still select its features: app:11 by program 26 · CLI review r2.');
+    expect(flat(h.err())).toContain('Program 26 · CLI review r2 still selects app:11.');
   });
 
   // Apps screen review, round 2 (Source 17022), item 4: the field that picks a feature follows its kind.
@@ -58,7 +59,7 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     // It reads no list of picks, since an incentive structure is the program's one way to pay.
     expect(h.paths()).toEqual([`DELETE /apps/${APP_KEY}`, `GET /apps/${APP_KEY}`, 'GET /programs/26']);
     expect(flat(h.err())).toContain(
-      `To take app:11 off program 26, pick another way to pay on it, such as with siren programs update 26 --data '{"incentiveType":"saleTransactionPercentage","incentiveTypeArgs":{"transactionPercent":10}}'. siren get /incentives/types lists the others.`,
+      `To take app:11 off program 26, run siren programs update 26 --data '{"incentiveType":"saleTransactionPercentage","incentiveTypeArgs":{"transactionPercent":10}}', which also pays the program another way. siren get /incentives/types lists the others.`,
     );
     expect(h.err()).not.toContain('postConversionActions');
   });
@@ -109,14 +110,14 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     h.signedIn();
     expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
     expect(h.err()).not.toContain('programs update');
-    expect(flat(h.err())).toContain('Records still select its features: app:11 by program 26 · Spring partners.');
+    expect(flat(h.err())).toContain('Program 26 · Spring partners still selects app:11.');
   });
 
   it('still refuses in words when the names cannot be read', async () => {
     const h = harness([reply(409, IN_USE), reply(200, pickedBy([{ record: 'program', id: 26 }])), reply(404, { error: { message: 'No record found with that ID.' } })]);
     h.signedIn();
     expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
-    expect(flat(h.err())).toContain('Records still select its features: app:11 by program 26.');
+    expect(flat(h.err())).toContain('Program 26 still selects app:11.');
   });
 });
 
@@ -189,9 +190,10 @@ describe('review round 2, C2-12: a folder with no key for an app Siren has', () 
     const h = harness([reply(200, appRecord()), reply(200, appRecord()), reply(200, appRecord())], { env: { SIREN_APP_URL: 'https://acme.example/siren' } });
     h.signedIn();
     expect(await h.run(['apps', 'pull', APP_KEY]), h.err()).toBe(0);
-    const tip = `.env.sandbox holds no key for ${APP_KEY}, which is fine when your service has one. siren apps rotate-key ${APP_KEY} would save a new one here and revoke the one in use.`;
+    // Review round 3, C3-12: what is missing, and the one command that fills it.
+    const tip = `.env.sandbox holds no key for ${APP_KEY}. If this folder needs one, siren apps rotate-key ${APP_KEY} saves a new one here and revokes the one in use.`;
     expect(flat(h.err())).toContain(tip);
-    expect(flat(h.err())).toContain(`siren apps rotate-secret ${APP_KEY} would save a new signing secret here, and every other copy would then need it.`);
+    expect(flat(h.err())).not.toContain('rotate-secret');
     const before = h.err().length;
     expect(await h.run(['apps', 'apply']), h.err()).toBe(0);
     expect(h.out()).toContain('already matches siren.app.json. Nothing to send.');

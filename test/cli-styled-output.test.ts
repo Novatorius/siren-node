@@ -80,12 +80,10 @@ describe('siren apps init: the success output', () => {
     expect(h.err()).toBe(
       [
         'Next',
-        // Review round 2, C2-2 (Source 16956): siren listen runs on no Siren today, so init names the address, which works on every Siren.
-        '  1  Set SIREN_APP_URL to your https address   in .env',
-        '  2  siren apps apply',
+        '  siren apps apply   once SIREN_APP_URL is set',
         '',
         // Review round 2, C2-8: through a pipe a tip stays on one line.
-        "Siren sends requests only to https, so run your handler on an https address. On a sandbox with Siren's developer tools, the listen command can forward them to your machine instead, and apply says whether this one has them.",
+        "Set SIREN_APP_URL in .env to the https address of your handler. On a sandbox with Siren's developer tools, the listen command can forward requests to your machine instead, and apply says whether this one has them.",
         'Add features in siren.app.json. Your editor completes them.',
         '',
       ].join('\n'),
@@ -158,8 +156,8 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
         '',
         // Review round 1, C3 and C24: what picks each new feature, and the env file, with no server file init never wrote.
         // Review round 2, C2-8: through a pipe each tip stays one whole line.
-        'No program picks notify-crm yet, so Siren never sends it. Pick it on a program in the dashboard, or in a recipe with "postConversionActions":[{"type":"app:11"}].',
-        'No autofulfiller picks acme-ledger yet, so Siren never sends it. Pick it on an autofulfiller in the dashboard, or in a recipe with "method":"app:12".',
+        // Review round 3, C3-12: one line for every feature nothing picks.
+        'Nothing picks notify-crm and acme-ledger yet, so Siren never calls them. Pick notify-crm on a program and acme-ledger on an autofulfiller in the dashboard.',
         'Your handler reads its key and secret from .env.sandbox. With Node, start it with --env-file=.env.sandbox.',
         '',
       ].join('\n'),
@@ -224,9 +222,9 @@ describe('siren apps list and show: tables (catalog mockup 2)', () => {
         '  Address   https://acme.example/siren',
         '  Key       sk_test_0a0a0a0a…',
         '',
-        'ID\tKEY\tKIND\tNAME',
-        'app:11\tnotify-crm\tPost-conversion action (postConversionAction)\tTell the CRM · archived',
-        'app:12\tacme-ledger\tPayout method (payoutMethod)\tAcme ledger',
+        'ID\tKEY\tKIND\tSTATE\tNAME',
+        'app:11\tnotify-crm\tPost-conversion action (postConversionAction)\tarchived\tTell the CRM',
+        'app:12\tacme-ledger\tPayout method (payoutMethod)\tactive\tAcme ledger',
         '',
       ].join('\n'),
     );

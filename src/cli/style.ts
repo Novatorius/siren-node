@@ -298,8 +298,9 @@ export class Style {
     const parts = refusal.parts;
     const extra = [...(parts.note === undefined ? [] : [parts.note]), ...(verbose ? (parts.detail ?? []) : [])];
     const problems = parts.problems ?? [];
+    const steps = parts.steps ?? [];
     if (!this.rich) {
-      return `siren: ${refusal.message}\n${[...problems.map((problem) => `${problem.at}: ${problem.message}`), ...extra].map((line) => `${line}\n`).join('')}`;
+      return `siren: ${refusal.message}\n${[...problems.map((problem) => `${problem.at}: ${problem.message}`), ...steps.map((step) => step.replace(/\u00a0/g, ' ')), ...extra].map((line) => `${line}\n`).join('')}`;
     }
     const lines = [this.failure(refusal.headline), this.wrap('  ', parts.why)];
     if (parts.problemsAs === 'rows') {
@@ -311,6 +312,8 @@ export class Style {
     } else {
       for (const problem of problems) lines.push(`  ${this.dim(problem.at)}`, this.wrap('    ', problem.message, '    '));
     }
+    // A step's command may be kept whole with unbroken(), and prints with plain spaces, so it pastes as typed.
+    for (const step of steps) lines.push(this.wrap('  ', step, '    ').replace(/\u00a0/g, ' '));
     const fix =
       parts.fix === undefined
         ? parts.fixText

@@ -41,13 +41,14 @@ describe('cli pass 1, finding 2: the tool remembers the Siren you signed in to',
     expect(await h.run(['orgs', '--sandbox'])).toBe(1);
     // Alex after the demo: "Not logged in." in plain words, the API address only where it helps.
     expect(h.err()).toContain('siren: Not logged in.');
-    expect(h.err()).toContain("You're logged in to acme on uat.example.com, which --base-url uat.example.com --live uses.");
+    expect(h.err()).toContain("You're logged in to acme on uat.example.com. Add --base-url uat.example.com --live to use it.");
 
     const other = harness([], { env: { SIREN_BASE_URL: 'https://other.example.com/siren/v1' } });
     other.signedIn({ [UAT]: session({ baseUrl: UAT, edition: 'production' }) });
     expect(await other.run(['whoami'])).toBe(1);
     expect(other.err()).toContain('siren: Not logged in.');
-    expect(other.err()).toContain('The tool keeps no session for other.example.com.');
+    // Review round 3, C3-11: the variable chose the host, so the hint says so and offers the session first.
+    expect(other.err()).toContain('SIREN_BASE_URL names other.example.com, where you have no session. Unset it to use Acme on uat.example.com.');
   });
 
   it('reads a live organization without --live, and still asks for --live before a write', async () => {
@@ -166,8 +167,11 @@ describe('cli pass 1, finding 7: each command explains its options and shows an 
       const text = h.out();
       expect(text, command).toContain(`USAGE\n  siren ${command}`);
       expect(text, command).toContain('EXAMPLES\n  $ siren ');
-      for (const flag of ['--sandbox', '--live', '--base-url', '--quiet']) expect(text, `${command} ${flag}`).toContain(flag);
     }
+    // Review round 3, C3-12: the shared flags are explained once, in siren --help, and a command's help leaves them out.
+    const top = harness([]);
+    expect(await top.run(['--help'])).toBe(0);
+    for (const flag of ['--sandbox', '--live', '--base-url', '--quiet']) expect(top.out(), flag).toContain(flag);
     const login = harness([]);
     await login.run(['login', '--help']);
     expect(login.out()).toMatch(/--password\s+\S/);
@@ -212,7 +216,7 @@ describe('cli pass 1, finding 5: apps init writes a first app a newcomer can app
     // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error.
     expect(h.err()).toContain('.env');
     expect(h.err()).toContain('Your editor completes them.');
-    expect(h.err()).toContain('run your handler on an https address');
+    expect(h.err()).toContain('Set SIREN_APP_URL in .env to the https address of your handler.');
     // Review round 2, C2-2: siren listen runs on no Siren today, so init no longer offers it as a next step.
     expect(h.err()).not.toContain('siren listen --forward-to');
   });
@@ -265,7 +269,7 @@ describe('cli pass 1, finding 6: the first apply says what comes next', () => {
     expect(h.err()).toContain('siren apps requests --follow');
     expect(h.out()).toMatch(/\n  notify-crm +app:\d+ · /);
     // Review round 1, C3: a feature no record picks yet says so, and how to pick it.
-    expect(h.err().replace(/\s+/g, ' ')).toContain('No program picks notify-crm yet, so Siren never sends it.');
+    expect(h.err().replace(/\s+/g, ' ')).toContain('Nothing picks notify-crm and acme-ledger yet, so Siren never calls them.');
   });
 });
 

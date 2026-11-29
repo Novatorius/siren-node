@@ -167,6 +167,11 @@ function reference(value: Record<string, unknown>): string | undefined {
   return `${clean(value.name)} (${clean(String(value.id))})`;
 }
 
+/** True for an object whose every value is null or empty text, such as a draft's `{id: '', name: null}`. */
+function blank(value: Record<string, unknown>): boolean {
+  return Object.values(value).every((inner) => inner === null || inner === '');
+}
+
 /** Each scalar in a nested object as dotted rows, deeper objects folded into the key. */
 function dotted(prefix: string, value: Record<string, unknown>, zone: string | undefined, iso = false): Array<[string, string]> {
   const rows: Array<[string, string]> = [];
@@ -176,7 +181,7 @@ function dotted(prefix: string, value: Record<string, unknown>, zone: string | u
     else if (isObject(inner)) {
       const named = reference(inner);
       if (named !== undefined) rows.push([label, named]);
-      else if (Object.keys(inner).length === 0) rows.push([label, 'none']);
+      else if (Object.keys(inner).length === 0 || blank(inner)) rows.push([label, 'none']);
       else rows.push(...dotted(label, inner, zone, iso));
     } else if (Array.isArray(inner)) rows.push([label, inner.length === 0 ? 'none' : inner.every(isScalar) ? inner.map((item) => scalarText(item, zone, iso)).join(', ') : `${inner.length} items`]);
   }
@@ -224,7 +229,8 @@ export function recordView(style: Style, record: Record<string, unknown>, option
     else if (isObject(value)) {
       const named = reference(value);
       if (named !== undefined) rows.push([label, named]);
-      else if (Object.keys(value).length === 0) rows.push([label, 'none']);
+      // Review round 3, C3-9: a draft's empty incentiveType prints one line, not an empty id and a dash.
+      else if (Object.keys(value).length === 0 || blank(value)) rows.push([label, 'none']);
       else rows.push(...dotted(clean(key), value, zone, iso));
     } else if (Array.isArray(value)) {
       if (value.length === 0) rows.push([label, 'none']);

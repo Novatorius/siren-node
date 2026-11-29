@@ -38,7 +38,8 @@ describe('Apps screen review, round 1: what Siren refuses, refused before the up
       const h = harness([]);
       h.signedIn();
       expect(await h.run(['apps', 'init', '--key', reserved])).toBe(2);
-      expect(h.err()).toContain('never requests, events, scopes, kinds, new, award-waits or attention');
+      // Review round 3, C3-n4: init names the rule the key breaks.
+      expect(h.err()).toContain(`--key ${reserved} won't do: "${reserved}" names one of Siren's own routes, so no app can take it.`);
       expect(() => h.file('siren.app.json')).toThrow();
       expect(h.http.requests).toHaveLength(0);
     }
@@ -79,14 +80,14 @@ describe('Apps screen review, round 2: the plan and the file', () => {
       ],
     } as never);
     expect(changes.dropped.map(({ item }) => item.key)).not.toContain('from-dashboard');
-    expect(changes.kept).toEqual(['keeps feature from-dashboard, Post-conversion action (postConversionAction), made in the dashboard. siren apps pull adds it to the file.']);
+    expect(changes.kept).toEqual([`keeps feature from-dashboard, Post-conversion action (postConversionAction), made in the dashboard. siren apps pull ${KEY} --yes adds it to the file.`]);
 
     const h = harness([reply(200, have)], { env: URL_ENV });
     h.signedIn();
     h.write('siren.app.json', file);
     expect(await h.run(['apps', 'diff']), h.err()).toBe(0);
     expect(h.out()).toBe(
-      `${KEY} already matches siren.app.json. Nothing to send.\n  = keeps feature from-dashboard, Post-conversion action (postConversionAction), made in the dashboard. siren apps pull adds it to the file.\n`,
+      `${KEY} already matches siren.app.json. Nothing to send.\n  = keeps feature from-dashboard, Post-conversion action (postConversionAction), made in the dashboard. siren apps pull ${KEY} --yes adds it to the file.\n`,
     );
   });
 
@@ -125,7 +126,7 @@ describe('Apps screen review, round 2: the plan and the file', () => {
     const file = fileWith({ 'notify-crm': { kind: 'postConversionAction', name: 'Tell the CRM' }, 'acme-ledger': { kind: 'payoutMethod', name: 'Acme ledger', currencies: ['USD'], answerWindowMinutes: 1 } });
     const link = (id: number) => recordLink(SANDBOX_BASE_URL, {}, 'acme', 'program', id);
     const expected = [
-      '  - removes feature acme-pay, Incentive structure (incentiveType): 3 records select it, so Siren archives it. Siren stops asking Acme. These programs earn no reward from it until you pick another way to pay on each:',
+      '  - archives feature acme-pay, Incentive structure (incentiveType): 3 records select it. Siren stops asking Acme. These programs earn no reward from it until you pick another way to pay on each:',
       `      program 26 · Spring partners ${link(26)}`,
       `      program 27 · Old partners, in the trash ${link(27)}`,
       '      and 1 more',

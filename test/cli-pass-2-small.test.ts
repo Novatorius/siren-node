@@ -93,7 +93,7 @@ describe('finding 9: no app:id note on every apply', () => {
     expect(h.out()).toContain('app:11');
     expect(h.printed()).not.toMatch(/stores/);
     // Review round 1, C3: what picks a new feature is said, since one nothing picks never fires.
-    expect(h.err()).toContain('No autofulfiller picks acme-ledger yet');
+    expect(h.err()).toContain('acme-ledger on an autofulfiller in the dashboard');
   });
 });
 

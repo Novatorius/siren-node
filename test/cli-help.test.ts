@@ -91,7 +91,10 @@ describe('help: siren <command> --help', () => {
       const text = await helpOf([...command.split(' '), '--help']);
       const own = sections(text);
       expect(own[0], command).toBe('USAGE');
-      expect(own.slice(-3), command).toEqual(['GLOBAL FLAGS', 'EXAMPLES', 'LEARN MORE']);
+      // Review round 3, C3-12: siren --help names the global flags and the guide once, so a command's help ends with its examples.
+      expect(own.at(-1), command).toBe('EXAMPLES');
+      expect(own, command).not.toContain('GLOBAL FLAGS');
+      expect(own, command).not.toContain('LEARN MORE');
       expect(text, command).toContain(`  siren ${command}`);
       const examples = text.slice(text.indexOf('EXAMPLES\n')).split('\n').filter((line) => line.startsWith('  $ siren '));
       expect(examples.length, command).toBeGreaterThanOrEqual(1);

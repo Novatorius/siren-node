@@ -22,7 +22,7 @@ import { reply } from './http-fakes';
 const exampleFile = readFileSync(new URL('../examples/apps/acme/siren.app.json', import.meta.url), 'utf8');
 const appEnv = { SIREN_APP_URL: 'https://acme.example/siren' };
 const DROPPED = 'apps-declare-200-dropped-selected-item';
-const ARCHIVED_LINE = /^app:1\tnotify-crm\tPost-conversion action \(postConversionAction\)\tTell the CRM · archived$/m;
+const ARCHIVED_LINE = /^app:1\tnotify-crm\tPost-conversion action \(postConversionAction\)\tarchived\tTell the CRM$/m;
 
 describe('apps-sdk-followups-1: an archived item', () => {
   it('apply marks the archived item beside it, and says once what archiving means and how to bring it back', async () => {
