@@ -305,11 +305,18 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     }
     label = await idLabelFor(run, rows.at(-1)!.id);
     if (label === whole) columns[0]!.cap = APP_REQUEST_ID_LENGTH;
-    const count = `${rows.length} ${rows.length === 1 ? 'request' : 'requests'}${appKey === undefined ? '' : ` for ${appKey}`}`;
-    run.aside(out, attention ? `${out.bold(count)} ${out.amber(rows.length === 1 ? 'needs you' : 'need you')} in ${org}` : `${out.bold(count)} in ${org}`);
-    if (out.rich) run.print('');
     // A terminal shows the newest TERMINAL_ROWS. Piped and --json, the list is whole.
     const listed = out.rich ? newestFirst.slice(0, TERMINAL_ROWS) : newestFirst;
+    standings = await askStandingsOf(run, listed.slice(0, TERMINAL_ROWS));
+    // Review round 9, C9-1: an ask Siren drops needs no one, so the attention count leaves it out and says so.
+    const dropping = attention ? listed.filter((row) => standings.get(row.id)?.standing === 'moved').length : 0;
+    const needing = rows.length - dropping;
+    const counted = (n: number) => `${n} ${n === 1 ? 'request' : 'requests'}${appKey === undefined ? '' : ` for ${appKey}`}`;
+    if (!attention) run.aside(out, `${out.bold(counted(rows.length))} in ${org}`);
+    else if (dropping === 0) run.aside(out, `${out.bold(counted(rows.length))} ${out.amber(rows.length === 1 ? 'needs you' : 'need you')} in ${org}`);
+    else if (needing === 0) run.aside(out, `Siren drops ${dropping === 1 ? 'the' : `the ${dropping}`} ${out.bold(counted(dropping).replace(/^\d+ /, ''))} in ${org}, and none needs you`);
+    else run.aside(out, `${out.bold(counted(needing))} ${out.amber(needing === 1 ? 'needs you' : 'need you')} in ${org}, and Siren drops ${dropping} more`);
+    if (out.rich) run.print('');
     // Review round 6, C6-2, and round 7: an open request's word comes from its sends, which only the request read
     // whole lists. An ask Siren sent reads "waiting" only once a send reached the app, so its sends are read. A tell
     // whose latest try failed is read too, so it says "send failed" in the list, the view and explain alike.
@@ -322,7 +329,6 @@ export async function appsRequests(input: CommandInput): Promise<number> {
           if (reach !== undefined) reaches.set(row.id, reach);
         }),
     );
-    standings = await askStandingsOf(run, listed.slice(0, TERMINAL_ROWS));
     const shown = fitting(columns, listed, width, false);
     for (const line of out.table(shown.map((column) => column.header), listed.map((row) => shown.map((column) => column.cell(row))), width)) run.print(line);
     const newest = label(rows.at(-1)!.id);
