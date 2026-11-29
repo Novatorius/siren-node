@@ -76,12 +76,10 @@ describe('review round 12, R12-3: the raw app delete lists the records that sele
     expect(err).toContain('Once program 77 pays another way and 15872cf0 is cleared, run siren delete /apps/cli-review-r10 --yes --live.');
     expect(err).not.toContain('Nothing changed. Clear it first:');
     expect(err).not.toContain('again.');
-  });
-
-  it('--json keeps Siren\'s error as it came', async () => {
-    const h = live(route(siren(() => undefined)));
-    expect(await h.run(['delete', '/apps/cli-review-r10', '--yes', '--json', '--live'])).toBe(1);
-    expect((JSON.parse(h.err()) as { error: Record<string, any> }).error).toMatchObject({ status: 409, code: 'app_in_use', context: { uses: { 'app:95': 2 } } });
+    // --json keeps Siren's error as it came.
+    const j = live(route(siren(() => undefined)));
+    expect(await j.run(['delete', '/apps/cli-review-r10', '--yes', '--json', '--live'])).toBe(1);
+    expect((JSON.parse(j.err()) as { error: Record<string, any> }).error).toMatchObject({ status: 409, code: 'app_in_use', context: { uses: { 'app:95': 2 } } });
   });
 });
 
