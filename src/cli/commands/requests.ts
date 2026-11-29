@@ -1231,6 +1231,12 @@ async function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenErr
   if (programId === undefined) return new CliRefusal(headline, { why: nextSays(next), ...see });
   // The program's steps print one to a line, and the answer or the send Siren then takes is the last line.
   const steps = programSteps(next, programId, (words) => run.command(words)).map((step) => (step.command === undefined ? step.words : `${unbroken(step.command)} ${step.words}`));
+  // Review round 12, S12-2: a resend that would ask an app that is off gets `*_app_on_resend` from PR 1188's
+  // b01ac33a3c, so the app's turn-on comes before the send.
+  if (next.endsWith('_app_on_resend')) {
+    const app = request === undefined ? undefined : (await run.siren().apps.list().catch(() => [] as App[])).find((one) => one.id === request.appId);
+    steps.push(app === undefined ? 'Then turn the app on.' : `${unbroken(run.command(`apps on ${app.key}`))} then turns ${clean(app.key)} on.`);
+  }
   if (next.endsWith('_answer')) return new CliRefusal(headline, { why: nextSays(next), steps, fixLead: 'Then run', fix: run.command(`apps answer ${short} --body '{"outcome":"none"}'`), fixWords: 'to answer it with no reward, or put the award in --body' });
   if (next.endsWith('_resend')) return new CliRefusal(headline, { why: nextSays(next), steps, fixLead: 'Then run', fix: run.command(`apps resend ${short}`), fixWords: 'to send it again' });
   return new CliRefusal(headline, { why: nextSays(next), steps, ...see });

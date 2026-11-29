@@ -225,3 +225,54 @@ describe('review round 12, R12-n1: an ask whose program is in a group and in the
     }
   });
 });
+
+/*
+ * PR 1188's b01ac33a3c (S12-1 and S12-2): each request a strand refusal lists carries `status` and `next`, Siren's code
+ * for how a person clears it, and a resend that would ask an app that is off gets `*_app_on_resend`.
+ */
+describe("review round 12: Siren's code for each listed request", () => {
+  const NO_PAYS = JSON.stringify({ version: 1, apps: { [KEY]: { name: 'CLI review r10', description: '', url: 'https://cli-review-r10.example.com/siren', features: { notify: { kind: 'postConversionAction', name: 'Approved conversions' } } } } }, null, 2);
+  const archive = (rows: Array<Record<string, unknown>>) => (request: HttpRequest, path: string) => (request.method === 'PUT' && path === `/apps/${KEY}` ? reply(409, waiting('Open app requests wait on this feature.', 'archive_feature', rows as never)) : undefined);
+  const GROUPED_TRASHED = { '/programs/77': { ...r10.program77Trashed, programGroupId: 10 } };
+  const apply = async (app: Record<string, any>, requests: Array<Record<string, any>>, programs: Record<string, unknown>, rows: Array<Record<string, unknown>>) => {
+    const h = live(siren(app, requests, programs, archive(rows)));
+    h.write('siren.app.json', NO_PAYS);
+    expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
+    return h.err();
+  };
+
+  it('a grouped ask Siren says to answer gets its answer, since the program its group pays at is on (R12-n1)', async () => {
+    const err = await apply(ON_APP, [r10.ask15872cf0], GROUPED_TRASHED, [{ ...ASK_ROW, status: 'needs_attention', next: 'answer' }]);
+    expect(err).toContain(`Ask 15872cf0 about sale 7794 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\n`);
+  });
+
+  it("a grouped ask with a program's code gets the group's words and the close, and no answer (R12-n1)", async () => {
+    const err = await apply(ON_APP, [r10.ask15872cf0], GROUPED_TRASHED, [{ ...ASK_ROW, status: 'needs_attention', next: 'turn_on_answer' }]);
+    expect(err).toContain('Ask 15872cf0 about sale 7794: Program 77 is in the trash, so Siren pays the sale at another program in program group 10, and that program is off too. Siren takes no answer for it until that program is on, and an answer it refuses names that program.');
+    expect(err).toContain(`  siren apps close 15872cf0 --yes${LIVE}\n`);
+    expect(err).not.toMatch(/apps answer|apps resend|wait for the app/);
+  });
+
+  it("a tell Siren says to turn the app on for gets the turn-on, whatever the app list read (R12-1)", async () => {
+    const err = await apply(ON_APP, [SENT_TELL], ACTIVE, [{ ...TELL_ROW, status: 'sent', next: 'app_on_resend' }]);
+    expect(err).toContain(`Tell 788ff2c9 to app:94 hasn't reached the app, and ${KEY} is off. Turn it on and send the tell again, or close it:\n  siren apps on ${KEY}${LIVE}\n  siren apps resend 788ff2c9${LIVE}\n`);
+  });
+
+  it('an ask that holds an answer on an off program gets the turn-on before its send (R12-2)', async () => {
+    const holding = { ...r10.ask15872cf0, answeredBy: 'user:1' };
+    const err = await apply(ON_APP, [holding], INACTIVE, [{ ...ASK_ROW, status: 'needs_attention', next: 'turn_on_resend' }]);
+    expect(err).toContain(`Ask 15872cf0 about sale 7794 waits on program 77, which is off, so Siren takes no answer for it yet. Turn the program on, then send it again:\n${GUARD_TURN_ON}\n  siren apps resend 15872cf0${LIVE}\n`);
+    expect(err).not.toContain('Send it again to apply it:');
+  });
+
+  it("a resend Siren refuses with turn_on_app_on_resend turns the program on, then the app, then sends (S12-2)", async () => {
+    const refusal = (request: HttpRequest, path: string) =>
+      request.method === 'POST' && path.endsWith('/resend') ? reply(409, { error: { message: 'Siren: Turn the program on, turn the app on, then send this again.', code: 'app_request_program_inactive', context: { next: 'turn_on_app_on_resend', status: 'needs_attention', program: { id: 77, name: 'CLI review r10 d', status: 'inactive' } } } }) : undefined;
+    const h = live(siren(OFF_APP, [r10.ask15872cf0], INACTIVE, refusal));
+    expect(await h.run(['apps', 'resend', '15872cf0', '--base-url', UAT, '--live'])).toBe(1);
+    const err = h.err();
+    expect(err).toContain('Turn the program on, turn the app on, then send it again.');
+    expect(err).toContain(`${TURN_ON}\nsiren apps on ${KEY}${LIVE} then turns ${KEY} on.\n`);
+    expect(err).toContain(`Then run siren apps resend 15872cf0${LIVE} to send it again.`);
+  });
+});
