@@ -192,3 +192,14 @@ describe('review round 6, C6-n10: the token refusal never claims a session', () 
     expect(h.http.requests).toHaveLength(0);
   });
 });
+
+describe('review round 6 fix walk: a resend reads as the new send stands', () => {
+  it('a resend of 47442239, whose first send failed, reads "sending", though Siren keeps the old error until the new try ends', async () => {
+    const resent = row({ sendCount: 2 });
+    const h = harness([reply(200, { requests: [resent] }), reply(200, resent), reply(200, { requests: [resent] })]);
+    h.signedIn();
+    expect(await h.run(['apps', 'resend', SHORT]), h.err()).toBe(0);
+    expect(h.out()).toContain('State   sending');
+    expect(h.out()).not.toContain('send failed');
+  });
+});
