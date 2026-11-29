@@ -301,7 +301,7 @@ export interface Step {
  */
 export function restoreSteps(programId: number, command: (words: string) => string): Step[] {
   return [
-    { command: unbroken(command(`programs bulk restore ${programId} --yes`)), words: `restores program ${programId}.` },
-    { command: unbroken(command(`programs update ${programId} -d status=active`)), words: 'then turns it on, since a restored program comes back off.' },
+    { command: command(`programs bulk restore ${programId} --yes`), words: `restores program ${programId}.` },
+    { command: command(`programs update ${programId} -d status=active`), words: 'then turns it on, since a restored program comes back off.' },
   ];
 }
