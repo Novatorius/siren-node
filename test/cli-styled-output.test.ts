@@ -137,7 +137,7 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
         'Plan  acme-payouts → Acme (3), sandbox',
         '',
         '  + makes the app with a key, an address and 1 feature',
-        '  + adds feature notify, Post-conversion action (postConversionAction), named Tell my service about each approved conversion',
+        '  + adds feature notify, Post-conversion action (postConversionAction), named Approved conversions',
         // Review round 2, C2-15: the whole address, path and all.
         '  → sends its requests to https://acme.example/siren',
         '',

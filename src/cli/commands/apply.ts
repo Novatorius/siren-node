@@ -5,11 +5,13 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { CallbackAccessTokenSource } from '../../auth/callback-access-token-source';
 import { createHttpTransport } from '../../client';
 import { ConflictError, NotFoundError, appErrorCode } from '../../errors';
-import { RESERVED_APP_KEYS } from '../../resources/apps';
+import { RESERVED_APP_KEYS, RESERVED_APP_KEY_WORDS } from '../../resources/apps';
 import type { App, AppFeature, AppFeatureDeclaration } from '../../record-types';
 import { FeatureKind } from '../../taxonomy';
 import { APP_FILE_NAME, APP_FILE_SCHEMA_PATH, RECIPE_NOTE, appFileTemplate, declarationFor, parseAppFile } from '../app-file';
-import { appChanges, droppedLine, storedScopes } from '../app-changes';
+import { appChanges, droppedLine, droppedRecordWords, droppedRecords, storedScopes } from '../app-changes';
+import type { DroppedRecord } from '../app-changes';
+import { recordLink } from '../links';
 import { kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
 import { askOrg, findOrg, membershipsOf, orgList } from '../org';
@@ -51,7 +53,7 @@ const APP_KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export function appKeyArgument(key: string): string {
   if (!isAppKey(key)) {
     throw new CliUsageError(
-      `An app key is lowercase letters and digits joined by single dashes, at most 64 characters and never requests, events, scopes or kinds, and ${JSON.stringify(key)} is not one.`,
+      `An app key is lowercase letters and digits joined by single dashes, at most 64 characters and never ${RESERVED_APP_KEY_WORDS}, and ${JSON.stringify(key)} is not one.`,
     );
   }
   return key;
@@ -78,7 +80,7 @@ export async function appsInit(input: CommandInput): Promise<number> {
   const key = typeof values.key === 'string' ? values.key : keyFromFolder(io.cwd);
   if (!isAppKey(key)) {
     throw new CliUsageError(
-      '--key takes lowercase letters and digits joined by single dashes, at most 64 characters and never requests, events, scopes or kinds, such as acme-payouts.',
+      `--key takes lowercase letters and digits joined by single dashes, at most 64 characters and never ${RESERVED_APP_KEY_WORDS}, such as acme-payouts.`,
     );
   }
   const name = typeof values.name === 'string' && values.name.trim() !== '' ? values.name.trim() : key;
@@ -363,6 +365,7 @@ export async function appsApply(input: CommandInput): Promise<number> {
     if (json) run.print(JSON.stringify({ plan: planData(plan), applied: false }, null, 2));
     else {
       run.print(out.success(`${out.bold(key)} already matches ${shown}. Nothing to send.`));
+      keptLines(run, out, plan);
       offNote(run, out, plan);
       // Review round 2, C2-12: a fresh checkout matches Siren but holds no key, since the env file stays out of git.
       const current = plan.current;
@@ -471,6 +474,8 @@ interface Plan {
   /** The app as Siren held it before, with each feature's `usedBy`, or undefined for a new app. */
   current?: App;
   lines: string[];
+  /** Under each line, the records it names: for a dropped feature, each record that selects it, and how many more `usedBy` left out. */
+  details: Array<{ records: DroppedRecord[]; more: number }>;
   envPath: string;
   /** False when Siren holds the app and it is off, true when it is on, undefined for a new app. */
   on: boolean | undefined;
@@ -510,13 +515,13 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
       // CLI pass 2, finding 11: a message that already starts with its path, or a shorter part of it, names its place once.
       const segments = problem.path.split('.');
       const named = segments.some((_, at) => problem.message.startsWith(segments.slice(0, at + 1).join('.')));
-      return { at: `${shown}:${problem.line}:${problem.column}`, message: `${problem.path === '' || named ? '' : `${problem.path}: `}${problem.message}` };
+      return { at: `${shown}:${problem.line}:${problem.column}`, message: `${problem.path === '' || named ? '' : `${problem.path}: `}${problem.message}`, variables: problem.variables };
     });
     throw new CliRefusal(`${shown} has ${problems.length === 1 ? 'a problem' : `${problems.length} problems`}.`, {
       why: 'The tool checks the file before it sends anything, so nothing was sent.',
       problems,
       // Pass 3 re-check, should-fix 9: a variable that isn't set is fixed in .env, and the file is fine.
-      fixLead: unsetVariables(problems) ?? `Fix ${problems.length === 1 ? 'it' : 'them'} in ${shown}, then run`,
+      fixLead: unsetVariables(problems) ?? badVariables(problems, shell) ?? `Fix ${problems.length === 1 ? 'it' : 'them'} in ${shown}, then run`,
       fix: run.command(mode === 'apply' ? 'apps apply' : 'apps diff'),
       fixWords: 'again',
     });
@@ -573,9 +578,37 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   // so apply reads no feature route, which a personal access token cannot reach.
   const uses = changes.dropped.map(({ item }) => (typeof item.uses === 'number' ? item.uses : undefined));
   changes.dropped.forEach(({ item }, at) => refuseKindChange(item, uses[at], params.features ?? [], shown));
-  const removals = changes.dropped.map(({ item }, at) => droppedLine(item, uses[at]));
+  // Apps screen review, round 2, item 2: each record that selects a dropped feature, named and linked, with what it loses.
+  const org = session.orgSlug;
+  const pages: Readonly<Record<string, string>> = { program: 'program', distributor: 'distributor', programGroup: 'program_group', collaboratorGroup: 'collaborator_group' };
+  const linked = (record: string, id: number | string) => (org === undefined || org === '' || pages[record] === undefined ? undefined : recordLink(run.target.baseUrl, io.env, org, pages[record]!, id));
+  const removals = changes.dropped.map(({ item }, at) =>
+    droppedLine(
+      item,
+      uses[at],
+      clean(current?.name ?? key),
+      droppedRecords(item).map((use) => {
+        const url = linked(use.record, use.id);
+        return { ...use, ...(use.name === undefined ? {} : { name: clean(use.name) }), ...(url === undefined ? {} : { url }) };
+      }),
+    ),
+  );
   const on = current === undefined ? undefined : current.status === 'active';
-  return { shown, path, parsed: parsed as Plan['parsed'], shell, session, key, params, changes, lines: [...changes.lines, ...removals], envPath, on, current };
+  return {
+    shown,
+    path,
+    parsed: parsed as Plan['parsed'],
+    shell,
+    session,
+    key,
+    params,
+    changes,
+    lines: [...changes.lines, ...removals.map(({ line }) => line)],
+    details: [...changes.lines.map(() => ({ records: [], more: 0 })), ...removals.map(({ records, more }) => ({ records, more }))],
+    envPath,
+    on,
+    current,
+  };
 }
 
 /**
@@ -627,16 +660,36 @@ async function checkNames(run: CommandContext, input: CommandInput, shown: strin
 function printPlan(run: CommandContext, out: Style, plan: Plan): void {
   run.print(`${out.bold('Plan')}  ${out.bold(plan.key)} → ${orgNamed(plan.session)}`);
   run.print('');
-  for (const line of plan.lines) {
+  for (const [at, line] of plan.lines.entries()) {
     // A terminal gets lines that fit it. A pipe gets each change on one line, for a script to read.
     const [first = '', ...rest] = out.rich ? wrapWords(line, out.width - 4) : [line];
     run.print(`  ${planMarker(out, line)} ${first}`);
     for (const more of rest) run.print(`    ${more}`);
+    const detail = plan.details[at] ?? { records: [], more: 0 };
+    for (const record of [...detail.records.map(droppedRecordWords), ...(detail.more > 0 ? [`and ${detail.more} more`] : [])]) {
+      const [head = '', ...tail] = out.rich ? wrapWords(record, out.width - 8) : [record];
+      run.print(`      ${head}`);
+      for (const more of tail) run.print(`        ${more}`);
+    }
   }
+  keptLines(run, out, plan);
   const address = plan.params.url == null ? undefined : shownUrl(plan.params.url);
   if (plan.changes.isNew && address !== undefined) run.print(`  ${out.dim('→')} sends its requests to ${address}`);
   run.print('');
   offNote(run, out, plan);
+}
+
+/**
+ * The features made in the dashboard that the file leaves out, which apply
+ * keeps as they are (Apps screen review, round 2, item 1). They are no
+ * change, so they print as a note, and through a pipe each is one line.
+ */
+function keptLines(run: CommandContext, out: Style, plan: Plan): void {
+  for (const line of plan.changes.kept) {
+    const [first = '', ...rest] = out.rich ? wrapWords(line, out.width - 4) : [line];
+    run.print(`  ${out.dim('=')} ${first}`);
+    for (const more of rest) run.print(`    ${more}`);
+  }
 }
 
 /**
@@ -657,7 +710,12 @@ function planData(plan: Plan): Record<string, unknown> {
     org: { id: plan.session.orgId, name: plan.session.orgName, slug: plan.session.orgSlug ?? null },
     new: plan.changes.isNew,
     matches: plan.lines.length === 0,
-    changes: plan.lines.map((text) => ({ op: /^(adds|makes) /.test(text) ? 'add' : /^removes /.test(text) ? 'remove' : 'change', text })),
+    changes: plan.lines.map((text, at) => ({
+      op: /^(adds|makes) /.test(text) ? 'add' : /^removes /.test(text) ? 'remove' : 'change',
+      text,
+      ...((plan.details[at]?.records.length ?? 0) > 0 ? { records: plan.details[at]!.records, moreRecords: plan.details[at]!.more } : {}),
+    })),
+    kept: plan.changes.kept,
     sendsTo: plan.changes.isNew ? origin : null,
     on: plan.on ?? null,
   };
@@ -682,6 +740,7 @@ export async function appsDiff(input: CommandInput): Promise<number> {
   const out = styleFor(input.io, 'stdout', input.values);
   if (plan.lines.length === 0) {
     run.print(out.success(`${out.bold(plan.key)} already matches ${plan.shown}. Nothing to send.`));
+    keptLines(run, out, plan);
     offNote(run, out, plan);
     return 0;
   }
@@ -848,6 +907,22 @@ function unsetVariables(problems: ReadonlyArray<{ message: string }>): string | 
   return `Set ${unique.length === 1 ? unique[0] : `${unique.slice(0, -1).join(', ')} and ${unique.at(-1)}`} in .env, then run`;
 }
 
+/**
+ * "Fix SIREN_APP_URL in .env, then run" when every problem is about a value
+ * a variable filled, named where that variable is set: the shell, which wins,
+ * or the .env file beside the app file (Apps screen review, round 2, item 5).
+ * Undefined when any problem sits in the file itself.
+ */
+function badVariables(problems: ReadonlyArray<{ variables?: string[] }>, shell: (name: string) => boolean): string | undefined {
+  if (problems.some((problem) => problem.variables === undefined || problem.variables.length === 0)) return undefined;
+  const names = [...new Set(problems.flatMap((problem) => problem.variables!))];
+  const listed = (list: string[]) => (list.length === 1 ? list[0]! : `${list.slice(0, -1).join(', ')} and ${list.at(-1)!}`);
+  const inShell = names.filter(shell);
+  const inFile = names.filter((name) => !shell(name));
+  const places = [...(inFile.length > 0 ? [`${listed(inFile)} in .env`] : []), ...(inShell.length > 0 ? [`${listed(inShell)} in your shell`] : [])];
+  return `Fix ${places.join(' and ')}, then run`;
+}
+
 export async function appKeyInFolder(path: string): Promise<string | undefined> {
   try {
     const parsed = JSON.parse(await readFile(path, 'utf8')) as { apps?: unknown };
@@ -964,8 +1039,9 @@ async function namedPicks(run: CommandContext, uses: readonly PickingRecord[]): 
   const readers: Record<string, ((id: number) => Promise<{ name?: unknown; status?: unknown }>) | undefined> = {
     program: (id) => siren.programs.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
     distributor: (id) => siren.distributors.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
-    program_group: (id) => siren.programGroups.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
-    collaborator_group: (id) => siren.collaboratorGroups.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
+    // GET /apps/{key} names these programGroup and collaboratorGroup (AppService::usedBy()).
+    programGroup: (id) => siren.programGroups.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
+    collaboratorGroup: (id) => siren.collaboratorGroups.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
   };
   const unique = [...new Map(uses.map((use) => [`${use.record} ${String(use.id)}`, use])).values()];
   const named = await Promise.all(
@@ -1344,14 +1420,14 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
     .apps.retrieve(key)
     .catch(() => undefined);
   const status = app?.status;
-  const picks = (app?.features ?? []).flatMap((item) => pickingRecords(item).map((use) => ({ use, ref: item.ref })));
+  const picks = (app?.features ?? []).flatMap((item) => pickingRecords(item).map((use) => ({ use, ref: item.ref, kind: item.kind })));
   if (picks.length > 0) {
     const names = await namedPicks(run, picks.map(({ use }) => use));
-    const named = picks.map(({ use, ref }) => ({ use: names.get(`${use.record} ${String(use.id)}`) ?? use, ref }));
+    const named = picks.map(({ use, ref, kind }) => ({ use: names.get(`${use.record} ${String(use.id)}`) ?? use, ref, kind }));
     why.splice(0, 1, `Records still select its features: ${named.map(({ use, ref }) => `${ref} by ${clean(pickingWords(use))}`).join(', ')}.`);
     const http = createHttpTransport({ accessToken: new CallbackAccessTokenSource(() => run.accessToken(), () => run.refresh()), httpClient: run.io.httpClient, baseUrl: run.target.baseUrl });
     const read = (path: string, query: Record<string, string>) => http.requestData<unknown>({ method: 'GET', path, query, retriable: true });
-    const unpicks = (await Promise.all(named.map(({ use, ref }) => unpickLine(use, ref, (words) => run.command(words), read)))).filter((line): line is string => line !== undefined);
+    const unpicks = (await Promise.all(named.map(({ use, ref, kind }) => unpickLine(use, { ref, kind }, (words) => run.command(words), read)))).filter((line): line is string => line !== undefined);
     if (unpicks.length > 0) why.push(...unpicks);
   }
   const change = 'change each record that selects those features to another choice, then run';
