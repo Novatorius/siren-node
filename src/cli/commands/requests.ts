@@ -1229,8 +1229,9 @@ async function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenErr
   else if (own === undefined || own === holder.id) headline = `P${holder.label.slice(1)} is ${holder.status === 'trashed' ? 'in the trash' : 'off'}, so Siren ${took} and keeps the ask open.`;
   else {
     // The ask's own program is passed by, so the words say why the sale is paid at another one.
-    const ownStanding = request === undefined ? undefined : (await askStandingsOf(run, [request]).catch(() => new Map<string, { program: number; standing: AskStanding }>())).get(request.id)?.standing;
-    const passed = ownStanding === 'trashed' ? `Program ${own} is in the trash, so this sale goes on to ${holder.label} in its group` : `Program ${own}'s group pays this sale at ${holder.label}`;
+    // Its own program's status, read whole, since a grouped program's standing reads as unknown.
+    const ownRow = (await askProgramsOf(run, [own]).catch(() => new Map<number, AskProgramRead | null>())).get(own);
+    const passed = ownRow?.status === 'deleted' ? `Program ${own} is in the trash, so this sale goes on to ${holder.label} in its group` : `Program ${own}'s group pays this sale at ${holder.label}`;
     headline = `${passed}, and that program is ${holder.status === 'trashed' ? 'in the trash' : 'off'}, so Siren ${took} and keeps the ask open.`;
   }
   const short = shortId(id);
