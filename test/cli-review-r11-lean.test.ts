@@ -77,7 +77,8 @@ describe("review round 11: the record commands show Siren's strand guard", () =>
     const h = live(siren((request, path) => (request.method === 'DELETE' && path === '/programs/77' ? guard('purge_program', [TELL_ROW, ASK_ROW], { blockers: { appRequestsWaiting: { code: 'app_requests_waiting', count: 2 } } }) : undefined), r10.program77Trashed));
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live'])).toBe(1);
     const err = h.err();
-    expect(err).toContain(`Tell 788ff2c9 to app:94 hasn't reached the app. Send it again, or close it:\n  siren apps resend 788ff2c9 --live\n  siren apps close 788ff2c9 --yes --live\n`);
+    // Review round 13, R13-n2: this fake lists no apps and the guard gives no code, so the tool can't tell whether the app is on.
+    expect(err).toContain(`Tell 788ff2c9 to app:94 hasn't reached the app. If its app is off, turn it on first. Send it again, or close it:\n  siren apps resend 788ff2c9 --live\n  siren apps close 788ff2c9 --yes --live\n`);
     // A trashed program's ask takes no answer. Review round 12, R12-2: the restore, the turn-on and the answer come
     // first, and the close, which gives up the sale, is the other way.
     expect(err).toContain(

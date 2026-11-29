@@ -110,7 +110,10 @@ describe('review round 3, C3-10 and C3-12: a delete answers in one line, named f
     const h = harness([reply(200, { id: 31, name: 'CLI review r3', status: 'deleted', units: 'USD', description: 'Long words.' })]);
     h.signedIn();
     expect(await h.run(['programs', 'delete', '31', '--yes']), h.err()).toBe(0);
-    expect(h.out()).toBe('Deleted program 31 · CLI review r3.\n');
+    // Review round 13, R13-1: Siren's answer is the program in the trash, so the line says so, and the same delete again
+    // removes it for good.
+    expect(h.out()).toBe("Moved program 31 · CLI review r3 to the trash. It isn't deleted for good yet.\n");
+    expect(h.err()).toBe('siren programs delete 31 --yes again deletes it for good.\n');
   });
 });
 

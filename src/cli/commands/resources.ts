@@ -1107,7 +1107,12 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     const asideOut = styleFor(input.io, 'stdout', {});
     for (const line of after) run.aside(asideOut, asideOut.rich ? line.rich : line.plain);
     if (plan.words === 'test-sales create' && !plan.json) await realSaleLine(input, run, outgoing.body, body, readBack, definitions);
-    if (outgoing.method === 'DELETE' && !plan.json) await deletedProgramAsks(input, run, outgoing.path, body, readBack);
+    const held = outgoing.method === 'DELETE' && !plan.json ? await deletedProgramAsks(input, run, outgoing.path, body, readBack) : false;
+    // Review round 13, R13-1: a record a delete moved to the trash is removed for good by the same delete again, which
+    // Siren refuses while a program's asks wait, so the lines above come first then.
+    if (outgoing.method === 'DELETE' && !plan.json && !held && isObject(body) && inTrash(body)) {
+      run.aside(asideOut, asideOut.next(`${asideOut.command(unbroken(run.command(typedLine(input, plan.words))))} again deletes it for good.`));
+    }
     return 0;
   } catch (error) {
     if (!(error instanceof SirenError) || error.statusCode === undefined) throw error;
@@ -1544,15 +1549,15 @@ function registryRows(record: Record<string, unknown>): Array<Record<string, unk
  * ask waits, so a purge leaves none to name. Only a program whose answer
  * names an app's incentive is read, so other deletes cost no more reads.
  */
-async function deletedProgramAsks(input: CommandInput, run: CommandContext, path: string, answer: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<void> {
+async function deletedProgramAsks(input: CommandInput, run: CommandContext, path: string, answer: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<boolean> {
   const id = /^\/programs\/(\d+)\/?$/.exec(path)?.[1];
   // Siren answers a program's first delete with the program, and only one that paid through an app's incentive has asks.
-  if (id === undefined || !isObject(answer) || appIncentiveRef(answer.incentiveType) === undefined) return;
+  if (id === undefined || !isObject(answer) || appIncentiveRef(answer.incentiveType) === undefined) return false;
   const pages = await Promise.all(['pending', 'sent', 'needs_attention'].map((status) => read('/apps/requests', { status, limit: '100' }).catch(() => undefined)));
   const asks = pages
     .flatMap((page) => (isObject(page) && Array.isArray(page.requests) ? page.requests.filter(isObject) : []))
     .filter((row) => row.kind === 'incentiveType' && isObject(row.subject) && awardSale({ type: String(row.subject.type), id: String(row.subject.id) })?.program === Number(id));
-  if (asks.length === 0) return;
+  if (asks.length === 0) return false;
   const style = styleFor(input.io, 'stdout', {});
   const step = (one: { command?: string; words: string }) => style.next(one.command === undefined ? one.words : `${style.command(unbroken(one.command))} ${one.words}`);
   // A program in a group may not be the one that pays its asks' sales: the award queue goes on at the program its group
@@ -1562,7 +1567,7 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
     const which = asks.length === 1 ? `its ask ${shortId(String(asks[0]!.id))}'s sale` : `its ${asks.length} asks' sales`;
     run.aside(style, style.wrap('', `Program ${id} is in the trash, and it sits in program group ${group}, so Siren may pay ${which} at another program in that group. An answer or a send that can't pay names the program to turn on.`, ''));
     run.aside(style, style.next(`${style.command(unbroken(run.command(asks.length === 1 ? `apps requests ${shortId(String(asks[0]!.id))}` : 'apps requests --attention')))} ${asks.length === 1 ? 'shows it' : 'lists the ones that need you'}.`));
-    return;
+    return true;
   }
   if (asks.length === 1) {
     const short = shortId(String(asks[0]!.id));
@@ -1572,7 +1577,7 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
     run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren holds its ask ${short} about sale ${String(sale)} and takes no answer for it. ${nextSays(next)}`, ''));
     for (const one of nextSteps(next, Number(id), short, (words) => run.command(words))) run.aside(style, step(one));
     run.aside(style, style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`));
-    return;
+    return true;
   }
   // Each ask's last step hangs on its status, so the program's steps print once, and the list shows each ask's own.
   const next = nextFor('trashed', 'needs_attention');
@@ -1580,6 +1585,7 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
   run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren holds its ${asks.length} asks about its sales and takes no answer for them. Restore the program and turn it on, then answer each one that needs you.`, ''));
   for (const one of programSteps(next, Number(id), (words) => run.command(words))) run.aside(style, step(one));
   run.aside(style, style.next(`${style.command(unbroken(run.command('apps requests --attention')))} lists the ones that need you.`));
+  return true;
 }
 
 /**
@@ -1642,7 +1648,16 @@ function deletedWords(record: Record<string, unknown>, what: string, id: unknown
   }
   const nameKey = ['name', 'fullName', 'nickname', 'email', 'key'].find((key) => typeof record[key] === 'string' && record[key] !== '');
   const shownId = id === undefined || id === null ? '' : ` ${clean(String(id))}`;
-  return `Deleted ${what}${shownId}${nameKey === undefined ? '' : ` · ${clean(String(record[nameKey]))}`}.`;
+  const named = `${what}${shownId}${nameKey === undefined ? '' : ` · ${clean(String(record[nameKey]))}`}`;
+  // Review round 13, R13-1: Siren answers a first delete with the record, now in the trash, and only a second delete
+  // removes it for good, so the line says which this was.
+  if (inTrash(record)) return `Moved ${named} to the trash. It isn't deleted for good yet.`;
+  return `Deleted ${named}.`;
+}
+
+/** True for a record Siren answered a delete with that sits in the trash, which it serves with the status `deleted`. */
+function inTrash(record: Record<string, unknown>): boolean {
+  return record.status === 'deleted';
 }
 
 function upperFirst(text: string): string {
