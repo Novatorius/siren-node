@@ -33,12 +33,12 @@ describe('review round 3, C3-1: explain on a sale an app decides', () => {
   it('7610: says the app decides the reward and Siren waits, names the app, and lists the ask about the sale', async () => {
     const replies = () => [reply(200, real.chain7610), reply(200, REGISTRY), reply(200, { ...program(29, 'Apps review r4 program'), incentiveType: { id: 'app:38', name: 'Your apps' } }), reply(200, NO_NOTES), reply(200, real.requests), reply(200, real.apps)];
     const h = await run(7610, replies());
-    expect(h.paths()).toEqual(['GET /notes/chain', 'GET /registries/currencies', 'GET /programs/29', 'GET /notes', 'GET /apps/requests', 'GET /apps']);
+    expect(h.paths()).toEqual(['GET /notes/chain', 'GET /registries/currencies', 'GET /programs/29', 'GET /notes', 'GET /apps/requests', 'GET /apps', 'GET /apps/award-waits']);
     const out = h.out();
     expect(out).toContain("  Apps review r4 decides this sale's reward. Siren asked it and waits for its answer.\n");
     expect(out).toContain('  Apps review r4 program (program 29) pays what Apps review r4 decides, through feature pay (app:38).\n');
-    expect(out).toContain('engagement 41628  apps-review-r4@example.com (collaborator 482) on Apps review r4 program (program 29), waiting for Apps review r4 to decide its reward');
-    expect(out).toContain('707ed9e0  apps-review-r4 · pay (app:38) · asks the reward · waiting · about sale 7610');
+    expect(out).toContain('engagement 41628  apps-review-r4@example.com (collaborator 482) on Apps review r4 program (program 29), its reward is up to Apps review r4');
+    expect(out).toContain('707ed9e0  apps-review-r4 · pay (app:38) · ask · waiting · about sale 7610');
     expect(out).not.toContain('sent no app');
     expect(out).not.toContain('no engagement won it');
     expect(out).not.toContain(', lost');
@@ -50,24 +50,26 @@ describe('review round 3, C3-1: explain on a sale an app decides', () => {
   it('7582: says the app gave the sale nothing, in its generic words when the app is gone', async () => {
     const h = await run(7582, [reply(200, real.chain7582), reply(200, REGISTRY), reply(404, { error: { message: 'No record found with that ID.' } }), reply(200, NO_NOTES), reply(200, real.requests), reply(200, real.apps)]);
     expect(h.out()).toContain("  This sale earned no reward. The app that decides this program's rewards gave it nothing.\n");
-    expect(h.out()).toContain('7d3e9277  a deleted app · app:25 · asks the reward · applied · about sale 7582');
+    expect(h.out()).toContain('7d3e9277  a deleted app · app:25 · ask · applied · about sale 7582');
     expect(h.out()).not.toContain('sent no app');
   });
 
   it('7578 and 7599: say Siren stopped waiting for the app and set the sale aside', async () => {
     for (const sale of [7578, 7599] as const) {
       const h = await run(sale, [reply(200, real[`chain${sale}`]), reply(200, REGISTRY), reply(404, { error: { message: 'No record found with that ID.' } }), reply(200, NO_NOTES), reply(200, real.requests), reply(200, real.apps)]);
-      expect(h.out(), String(sale)).toContain("  This sale earned no reward. Siren stopped waiting for the app that decides this program's rewards, so it set the sale aside.\n");
-      expect(h.out(), String(sale)).toMatch(new RegExp(`· asks the reward · (applied|dropped) · about sale ${sale}`));
+      // Review round 4, C4-2: the ask for 7599 was closed by a person, which its note says, so it reads apart from a timeout.
+      expect(h.out(), String(sale)).toContain(sale === 7599 ? "  This sale earned no reward. admin@siren-uat.local closed the app's request, so Siren set the sale aside.\n" : "  This sale earned no reward. Siren stopped waiting for the app that decides this program's rewards, so it set the sale aside.\n");
+      expect(h.out(), String(sale)).toMatch(new RegExp(`· ask · (applied|dropped) · about sale ${sale}`));
       expect(h.out(), String(sale)).not.toContain('sent no app');
     }
   });
 
   it('7605: after the app paid, names the app on the rule line and lists the ask that set the reward', async () => {
     const h = await run(7605, [reply(200, real.chain7605), reply(200, REGISTRY), reply(200, program(31, 'CLI review r3')), reply(200, NO_NOTES), reply(200, real.requests), reply(200, [...real.apps, REVIEW_APP])]);
-    expect(h.out()).toContain('  CLI review r3 (program 31) pays what CLI review r3 decides, through feature pays (app:47).\n');
+    // Review round 4, C4-4: the rule line names the ask that set the reward, not today's rule.
+    expect(h.out()).toContain('  CLI review r3 decided $3.00 USD for CLI review r3 (program 31) in request db1bcb75.\n');
     expect(h.out()).not.toContain('Your apps');
-    expect(h.out()).toContain('db1bcb75  cli-review-r3 · pays (app:47) · asks the reward · applied · about sale 7605');
+    expect(h.out()).toContain('db1bcb75  cli-review-r3 · pays (app:47) · ask · applied · about sale 7605');
     expect(h.out()).not.toContain('sent no app');
   });
 });

@@ -1,0 +1,731 @@
+{
+  "chain7617": {
+    "record": {
+      "type": "transaction",
+      "id": 7617
+    },
+    "scopeTransactionId": 7617,
+    "replacedObligation": null,
+    "capped": false,
+    "caps": {
+      "engagements": 25,
+      "transactions": 25,
+      "conversions": 200,
+      "opportunities": 5
+    },
+    "chains": [
+      {
+        "opportunity": {
+          "id": 39782,
+          "status": "active",
+          "dateCreated": "2026-11-29T04:39:04+00:00",
+          "lastTriggered": "2026-11-29T04:39:04+00:00"
+        },
+        "outcome": "none",
+        "ending": null,
+        "winningEngagementIds": [],
+        "reversedEngagementIds": [],
+        "engagementTotal": 0,
+        "capped": false,
+        "rewardsShown": true,
+        "salesLeftOut": 0,
+        "paths": [],
+        "transactions": [
+          {
+            "id": 7617,
+            "status": "complete",
+            "isTest": true,
+            "dateCreated": "2026-11-29T04:39:04+00:00",
+            "opportunityId": 39782,
+            "renewalOf": null,
+            "name": "Test sale",
+            "moreLines": 0,
+            "amount": 500,
+            "currency": "",
+            "refunded": null,
+            "orderEnd": null,
+            "refunds": [],
+            "notCredited": null
+          }
+        ],
+        "payouts": [],
+        "otherReasons": []
+      }
+    ],
+    "emptySale": {
+      "reason": "no_engagement",
+      "transaction": {
+        "id": 7617,
+        "status": "complete",
+        "isTest": true,
+        "dateCreated": "2026-11-29T04:39:04+00:00",
+        "opportunityId": 39782,
+        "renewalOf": null,
+        "name": "Test sale",
+        "moreLines": 0,
+        "amount": 500,
+        "currency": "",
+        "refunded": null,
+        "orderEnd": null,
+        "refunds": []
+      },
+      "opportunity": {
+        "id": 39782,
+        "status": "active",
+        "dateCreated": "2026-11-29T04:39:04+00:00",
+        "lastTriggered": "2026-11-29T04:39:04+00:00"
+      }
+    }
+  },
+  "chain7619": {
+    "record": {
+      "type": "transaction",
+      "id": 7619
+    },
+    "scopeTransactionId": 7619,
+    "replacedObligation": null,
+    "capped": false,
+    "caps": {
+      "engagements": 25,
+      "transactions": 25,
+      "conversions": 200,
+      "opportunities": 5
+    },
+    "chains": [
+      {
+        "opportunity": {
+          "id": 39784,
+          "status": "active",
+          "dateCreated": "2026-11-29T04:39:47+00:00",
+          "lastTriggered": "2026-11-29T04:39:47+00:00"
+        },
+        "outcome": "none",
+        "ending": null,
+        "winningEngagementIds": [],
+        "reversedEngagementIds": [],
+        "engagementTotal": 1,
+        "capped": false,
+        "rewardsShown": true,
+        "salesLeftOut": 0,
+        "paths": [
+          {
+            "engagement": {
+              "id": 41633,
+              "status": "active",
+              "dateCreated": "2026-11-29T04:39:48+00:00",
+              "dateModified": "2026-11-29T04:39:48+00:00",
+              "collaborator": {
+                "id": 487,
+                "name": "CLI review r4"
+              },
+              "program": {
+                "id": 37,
+                "name": "CLI review r4"
+              },
+              "couponCode": null,
+              "couponCodeSale": null,
+              "via": null
+            },
+            "state": "lost",
+            "ending": null,
+            "conversions": [],
+            "obligations": [],
+            "reason": null,
+            "notCredited": "not_awarded"
+          }
+        ],
+        "transactions": [
+          {
+            "id": 7619,
+            "status": "complete",
+            "isTest": true,
+            "dateCreated": "2026-11-29T04:39:48+00:00",
+            "opportunityId": 39784,
+            "renewalOf": null,
+            "name": "Test sale",
+            "moreLines": 0,
+            "amount": 500,
+            "currency": "",
+            "refunded": null,
+            "orderEnd": null,
+            "refunds": [],
+            "notCredited": null
+          }
+        ],
+        "payouts": [],
+        "otherReasons": []
+      }
+    ],
+    "emptySale": null
+  },
+  "chain7620": {
+    "record": {
+      "type": "transaction",
+      "id": 7620
+    },
+    "scopeTransactionId": 7620,
+    "replacedObligation": null,
+    "capped": false,
+    "caps": {
+      "engagements": 25,
+      "transactions": 25,
+      "conversions": 200,
+      "opportunities": 5
+    },
+    "chains": [
+      {
+        "opportunity": {
+          "id": 39784,
+          "status": "active",
+          "dateCreated": "2026-11-29T04:39:47+00:00",
+          "lastTriggered": "2026-11-29T04:39:47+00:00"
+        },
+        "outcome": "none",
+        "ending": null,
+        "winningEngagementIds": [],
+        "reversedEngagementIds": [],
+        "engagementTotal": 1,
+        "capped": false,
+        "rewardsShown": true,
+        "salesLeftOut": 0,
+        "paths": [
+          {
+            "engagement": {
+              "id": 41633,
+              "status": "active",
+              "dateCreated": "2026-11-29T04:39:48+00:00",
+              "dateModified": "2026-11-29T04:39:48+00:00",
+              "collaborator": {
+                "id": 487,
+                "name": "CLI review r4"
+              },
+              "program": {
+                "id": 37,
+                "name": "CLI review r4"
+              },
+              "couponCode": null,
+              "couponCodeSale": null,
+              "via": null
+            },
+            "state": "lost",
+            "ending": null,
+            "conversions": [],
+            "obligations": [],
+            "reason": null,
+            "notCredited": "not_awarded"
+          }
+        ],
+        "transactions": [
+          {
+            "id": 7620,
+            "status": "complete",
+            "isTest": false,
+            "dateCreated": "2026-11-29T04:40:03+00:00",
+            "opportunityId": 39784,
+            "renewalOf": null,
+            "name": "CLI review r4 item",
+            "moreLines": 0,
+            "amount": 2000,
+            "currency": "USD",
+            "refunded": null,
+            "orderEnd": null,
+            "refunds": [],
+            "notCredited": null
+          }
+        ],
+        "payouts": [],
+        "otherReasons": []
+      }
+    ],
+    "emptySale": null
+  },
+  "chain7621": {
+    "record": {
+      "type": "transaction",
+      "id": 7621
+    },
+    "scopeTransactionId": 7621,
+    "replacedObligation": null,
+    "capped": false,
+    "caps": {
+      "engagements": 25,
+      "transactions": 25,
+      "conversions": 200,
+      "opportunities": 5
+    },
+    "chains": [
+      {
+        "opportunity": {
+          "id": 39785,
+          "status": "active",
+          "dateCreated": "2026-11-29T04:41:14+00:00",
+          "lastTriggered": "2026-11-29T04:41:14+00:00"
+        },
+        "outcome": "none",
+        "ending": null,
+        "winningEngagementIds": [],
+        "reversedEngagementIds": [],
+        "engagementTotal": 1,
+        "capped": false,
+        "rewardsShown": true,
+        "salesLeftOut": 0,
+        "paths": [
+          {
+            "engagement": {
+              "id": 41634,
+              "status": "complete",
+              "dateCreated": "2026-11-29T04:41:14+00:00",
+              "dateModified": "2026-11-29T04:41:14+00:00",
+              "collaborator": {
+                "id": 487,
+                "name": "CLI review r4"
+              },
+              "program": {
+                "id": 37,
+                "name": "CLI review r4"
+              },
+              "couponCode": null,
+              "couponCodeSale": null,
+              "via": null
+            },
+            "state": "lost",
+            "ending": null,
+            "conversions": [],
+            "obligations": [],
+            "reason": {
+              "noteId": 13747,
+              "key": "sale_earned_nothing_test_sale_asks_no_app",
+              "text": "Siren awarded nothing for sale ($5.00 USD). It is a test sale, and a test sale asks no app, so the app that decides this program's rewards decided nothing for it. A real sale asks the app.",
+              "dateCreated": "2026-11-29T04:41:14+00:00",
+              "records": [
+                {
+                  "type": "transaction",
+                  "id": 7621
+                },
+                {
+                  "type": "engagement",
+                  "id": 41634
+                }
+              ]
+            },
+            "notCredited": "engagement_used_later"
+          }
+        ],
+        "transactions": [
+          {
+            "id": 7621,
+            "status": "complete",
+            "isTest": true,
+            "dateCreated": "2026-11-29T04:41:14+00:00",
+            "opportunityId": 39785,
+            "renewalOf": null,
+            "name": "Test sale",
+            "moreLines": 0,
+            "amount": 500,
+            "currency": "",
+            "refunded": null,
+            "orderEnd": null,
+            "refunds": [],
+            "notCredited": null
+          }
+        ],
+        "payouts": [],
+        "otherReasons": []
+      }
+    ],
+    "emptySale": null
+  },
+  "chain7622": {
+    "record": {
+      "type": "transaction",
+      "id": 7622
+    },
+    "scopeTransactionId": 7622,
+    "replacedObligation": null,
+    "capped": false,
+    "caps": {
+      "engagements": 25,
+      "transactions": 25,
+      "conversions": 200,
+      "opportunities": 5
+    },
+    "chains": [
+      {
+        "opportunity": {
+          "id": 39785,
+          "status": "active",
+          "dateCreated": "2026-11-29T04:41:14+00:00",
+          "lastTriggered": "2026-11-29T04:41:14+00:00"
+        },
+        "outcome": "won",
+        "ending": null,
+        "winningEngagementIds": [
+          41634
+        ],
+        "reversedEngagementIds": [],
+        "engagementTotal": 1,
+        "capped": false,
+        "rewardsShown": true,
+        "salesLeftOut": 0,
+        "paths": [
+          {
+            "engagement": {
+              "id": 41634,
+              "status": "complete",
+              "dateCreated": "2026-11-29T04:41:14+00:00",
+              "dateModified": "2026-11-29T04:41:14+00:00",
+              "collaborator": {
+                "id": 487,
+                "name": "CLI review r4"
+              },
+              "program": {
+                "id": 37,
+                "name": "CLI review r4"
+              },
+              "couponCode": null,
+              "couponCodeSale": null,
+              "via": null
+            },
+            "state": "won",
+            "ending": null,
+            "conversions": [
+              {
+                "id": 5683,
+                "type": "sale",
+                "status": "complete",
+                "dateCreated": "2026-11-29T04:44:45+00:00",
+                "transactionId": 7622,
+                "obligationId": 5923,
+                "won": true,
+                "reversed": false,
+                "ending": null,
+                "orderEnd": null,
+                "wonNothing": false,
+                "decidedBy": {
+                  "kind": "member",
+                  "name": "admin@siren-uat.local"
+                },
+                "manualReason": null,
+                "reason": null
+              }
+            ],
+            "obligations": [
+              {
+                "id": 5923,
+                "status": "approved",
+                "conversionId": 5683,
+                "dateCreated": "2026-11-29T04:44:45+00:00",
+                "value": 300,
+                "currency": "USD",
+                "payoutId": null
+              }
+            ],
+            "reason": null,
+            "notCredited": null
+          }
+        ],
+        "transactions": [
+          {
+            "id": 7622,
+            "status": "complete",
+            "isTest": false,
+            "dateCreated": "2026-11-29T04:41:41+00:00",
+            "opportunityId": 39785,
+            "renewalOf": null,
+            "name": "CLI review r4 item",
+            "moreLines": 0,
+            "amount": 2000,
+            "currency": "USD",
+            "refunded": null,
+            "orderEnd": null,
+            "refunds": [],
+            "notCredited": null
+          }
+        ],
+        "payouts": [],
+        "otherReasons": []
+      }
+    ],
+    "emptySale": null
+  },
+  "chain7623": {
+    "record": {
+      "type": "transaction",
+      "id": 7623
+    },
+    "scopeTransactionId": 7623,
+    "replacedObligation": null,
+    "capped": false,
+    "caps": {
+      "engagements": 25,
+      "transactions": 25,
+      "conversions": 200,
+      "opportunities": 5
+    },
+    "chains": [
+      {
+        "opportunity": {
+          "id": 39785,
+          "status": "active",
+          "dateCreated": "2026-11-29T04:41:14+00:00",
+          "lastTriggered": "2026-11-29T04:41:14+00:00"
+        },
+        "outcome": "none",
+        "ending": null,
+        "winningEngagementIds": [],
+        "reversedEngagementIds": [],
+        "engagementTotal": 1,
+        "capped": false,
+        "rewardsShown": true,
+        "salesLeftOut": 0,
+        "paths": [
+          {
+            "engagement": {
+              "id": 41634,
+              "status": "complete",
+              "dateCreated": "2026-11-29T04:41:14+00:00",
+              "dateModified": "2026-11-29T04:41:14+00:00",
+              "collaborator": {
+                "id": 487,
+                "name": "CLI review r4"
+              },
+              "program": {
+                "id": 37,
+                "name": "CLI review r4"
+              },
+              "couponCode": null,
+              "couponCodeSale": null,
+              "via": null
+            },
+            "state": "lost",
+            "ending": null,
+            "conversions": [],
+            "obligations": [],
+            "reason": null,
+            "notCredited": "app_gave_nothing"
+          }
+        ],
+        "transactions": [
+          {
+            "id": 7623,
+            "status": "complete",
+            "isTest": false,
+            "dateCreated": "2026-11-29T04:43:41+00:00",
+            "opportunityId": 39785,
+            "renewalOf": null,
+            "name": "CLI review r4 item 2",
+            "moreLines": 0,
+            "amount": 3000,
+            "currency": "USD",
+            "refunded": null,
+            "orderEnd": null,
+            "refunds": [],
+            "notCredited": null
+          }
+        ],
+        "payouts": [],
+        "otherReasons": []
+      }
+    ],
+    "emptySale": null
+  },
+  "chain7625": {
+    "record": {
+      "type": "transaction",
+      "id": 7625
+    },
+    "scopeTransactionId": 7625,
+    "replacedObligation": null,
+    "capped": false,
+    "caps": {
+      "engagements": 25,
+      "transactions": 25,
+      "conversions": 200,
+      "opportunities": 5
+    },
+    "chains": [
+      {
+        "opportunity": {
+          "id": 39786,
+          "status": "active",
+          "dateCreated": "2026-11-29T04:46:24+00:00",
+          "lastTriggered": "2026-11-29T04:46:24+00:00"
+        },
+        "outcome": "none",
+        "ending": null,
+        "winningEngagementIds": [],
+        "reversedEngagementIds": [],
+        "engagementTotal": 1,
+        "capped": false,
+        "rewardsShown": true,
+        "salesLeftOut": 0,
+        "paths": [
+          {
+            "engagement": {
+              "id": 41635,
+              "status": "active",
+              "dateCreated": "2026-11-29T04:46:24+00:00",
+              "dateModified": "2026-11-29T04:46:24+00:00",
+              "collaborator": {
+                "id": 487,
+                "name": "CLI review r4"
+              },
+              "program": {
+                "id": 37,
+                "name": "CLI review r4"
+              },
+              "couponCode": null,
+              "couponCodeSale": null,
+              "via": null
+            },
+            "state": "lost",
+            "ending": null,
+            "conversions": [],
+            "obligations": [],
+            "reason": null,
+            "notCredited": "app_closed"
+          }
+        ],
+        "transactions": [
+          {
+            "id": 7625,
+            "status": "complete",
+            "isTest": false,
+            "dateCreated": "2026-11-29T04:46:31+00:00",
+            "opportunityId": 39786,
+            "renewalOf": null,
+            "name": "CLI review r4 item 3",
+            "moreLines": 0,
+            "amount": 4000,
+            "currency": "USD",
+            "refunded": null,
+            "orderEnd": null,
+            "refunds": [],
+            "notCredited": null
+          }
+        ],
+        "payouts": [],
+        "otherReasons": []
+      }
+    ],
+    "emptySale": null
+  },
+  "requests": {
+    "requests": [
+      {
+        "id": "apr_96536d229ef8c0122df9024c59abcf85",
+        "appId": 25,
+        "feature": "app:61",
+        "kind": "incentiveType",
+        "mode": "ask",
+        "subject": {
+          "type": "award",
+          "id": "39786:37:t7625"
+        },
+        "status": "dropped",
+        "sendCount": 1,
+        "answerBy": "2026-11-29T05:46:41+00:00",
+        "applyLease": null,
+        "answeredBy": null,
+        "answeredAt": null,
+        "lastError": "Closed by admin@siren-uat.local, earning nothing from the app.",
+        "dropsAt": null,
+        "createdAt": "2026-11-29T04:46:31+00:00"
+      },
+      {
+        "id": "apr_3bcf28b9ad8305a3300439d1b99650b9",
+        "appId": 25,
+        "feature": "app:62",
+        "kind": "postConversionAction",
+        "mode": "tell",
+        "subject": {
+          "type": "conversion",
+          "id": "5683"
+        },
+        "status": "dropped",
+        "sendCount": 1,
+        "answerBy": null,
+        "applyLease": null,
+        "answeredBy": null,
+        "answeredAt": null,
+        "lastError": "Closed by admin@siren-uat.local, earning nothing from the app.",
+        "dropsAt": null,
+        "createdAt": "2026-11-29T04:45:17+00:00"
+      },
+      {
+        "id": "apr_59043dd27cca9176ea066dc85883dc18",
+        "appId": 25,
+        "feature": "app:60",
+        "kind": "postConversionAction",
+        "mode": "tell",
+        "subject": {
+          "type": "conversion",
+          "id": "5683"
+        },
+        "status": "dropped",
+        "sendCount": 1,
+        "answerBy": null,
+        "applyLease": null,
+        "answeredBy": null,
+        "answeredAt": null,
+        "lastError": "Closed by admin@siren-uat.local, earning nothing from the app.",
+        "dropsAt": null,
+        "createdAt": "2026-11-29T04:45:16+00:00"
+      },
+      {
+        "id": "apr_182d1e9de7b356851eacea749db46c93",
+        "appId": 25,
+        "feature": "app:61",
+        "kind": "incentiveType",
+        "mode": "ask",
+        "subject": {
+          "type": "award",
+          "id": "39785:37:t7622"
+        },
+        "status": "applied",
+        "sendCount": 1,
+        "answerBy": "2026-11-29T05:41:46+00:00",
+        "applyLease": null,
+        "answeredBy": "app:25",
+        "answeredAt": "2026-11-29T04:44:42+00:00",
+        "lastError": "The host name in the URL could not be found.",
+        "dropsAt": null,
+        "createdAt": "2026-11-29T04:41:42+00:00"
+      }
+    ]
+  },
+  "notes7621": {
+    "items": [
+      {
+        "id": 13747,
+        "renderedContent": "Siren awarded nothing for sale ($5.00 USD). It is a test sale, and a test sale asks no app, so the app that decides this program's rewards decided nothing for it. A real sale asks the app.",
+        "creationSource": "transaction"
+      }
+    ],
+    "total": 1,
+    "page": 1,
+    "perPage": 20,
+    "totalPages": 1
+  },
+  "program37": {
+    "id": 37,
+    "name": "CLI review r4",
+    "description": "",
+    "status": "deleted",
+    "units": "USD",
+    "incentiveType": {
+      "id": "saleTransactionPercentage",
+      "name": "Percentage of Transaction"
+    },
+    "incentiveResolverType": {
+      "id": "newestBindingWins",
+      "name": "Newest engagement wins"
+    },
+    "createdDate": "2026-11-29T04:38:48+00:00",
+    "modifiedDate": "2026-11-29T04:38:48+00:00",
+    "incentiveTypeArgs": {
+      "activeConversionTypes": "[\"sale\"]",
+      "transactionPercent": "10"
+    }
+  }
+}

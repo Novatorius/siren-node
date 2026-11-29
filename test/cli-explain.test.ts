@@ -61,7 +61,7 @@ describe('siren explain', () => {
         '',
         '  1  engagement 41287  Paolo Ricci (collaborator 208) on EU Partner Program (program 16), won the sale',
         '  2  conversion 5640   sale conversion, complete, approved by admin@siren-uat.local',
-        '  3  reward 5888       €19.62 EUR to Paolo Ricci (collaborator 208): approved and owed, not paid yet',
+        '  3  reward 5888       €19.62 EUR to Paolo Ricci (collaborator 208): owed',
         '',
         // Review round 1: Siren's own notes from the sale, and not the ones that repeat the steps.
         'Siren noted on the sale',
@@ -70,14 +70,14 @@ describe('siren explain', () => {
         '',
         // Review round 1: the app requests about the sale's records, with the id siren apps requests takes.
         'Apps',
-        '  1a2b3c4d  acme-payouts · app:11 · Post-conversion action · delivered · about conversion 5640',
+        '  1a2b3c4d  acme-payouts · app:11 · tell · delivered · about conversion 5640',
         '  siren apps requests 1a2b3c4d shows it.',
         '',
         `${APP}/conversions/5640?org=uat-org`,
         '',
       ].join('\n'),
     );
-    expect(h.err()).toContain('siren explain conversion 5640 --chain shows the whole chain');
+    expect(h.err()).toContain('siren explain conversion 5640 --chain shows every step.');
   });
 
   // Review round 2, C2-30 (Source 16956): Siren writes one near-identical note per distributor, and names none by id.
@@ -112,8 +112,11 @@ describe('siren explain', () => {
     const h = signedIn(chain('chainPendingConversion5514'));
     expect(await h.run(['explain', 'conversion', '5514']), h.err()).toBe(0);
     expect(h.out()).toContain('This sale has a draft reward of €33.66 EUR for Paolo Ricci (collaborator 208), waiting for its conversion to be approved. Nothing is owed or paid yet.');
-    expect(h.out()).toContain('sale conversion, pending, waiting for approval');
-    expect(h.out()).toContain('€33.66 EUR to Paolo Ricci (collaborator 208): a draft, waiting for its conversion to be approved, so not owed or paid yet');
+    expect(h.out()).toContain('sale conversion, pending approval');
+    expect(h.out()).toContain('€33.66 EUR to Paolo Ricci (collaborator 208): a draft');
+    // Review round 4, C4-7: the summary says it once.
+    expect(h.out().match(/waiting for its conversion to be approved/g)).toHaveLength(1);
+    expect(h.out().match(/owed or paid yet/g)).toHaveLength(1);
     expect(h.out()).not.toMatch(/has been paid|This sale paid|approved and owed|in payout/);
   });
 
@@ -122,7 +125,7 @@ describe('siren explain', () => {
     expect(await h.run(['explain', 'reward', '5362']), h.err()).toBe(0);
     expect(queryOf(h, 0)).toEqual({ recordType: 'obligation', recordId: '5362' });
     expect(h.out()).toContain("This sale earned €5.22 EUR for Paolo Ricci (collaborator 208). It is in a payout that hasn't been paid yet.");
-    expect(h.out()).toContain("€5.22 EUR to Paolo Ricci (collaborator 208): in payout 613, which hasn't been paid yet");
+    expect(h.out()).toContain('€5.22 EUR to Paolo Ricci (collaborator 208): in payout 613, not paid yet');
   });
 
   it('shows the whole chain with --chain, from the opportunity and the sale to the paid payout and its fulfillment', async () => {
@@ -252,11 +255,11 @@ describe('siren explain', () => {
     expect(h.paths()).toEqual(['GET /notes/chain', 'GET /registries/currencies', 'GET /programs/5', 'GET /notes', 'GET /apps/requests', 'GET /apps']);
     expect(h.out()).not.toContain('sent no app');
     // Review round 3, C3-n11: the feature by its key in the app, beside its ref.
-    expect(h.out()).toContain('ec16a240  acme-crm · tell-the-crm (app:1) · Post-conversion action · needs attention · about conversion 29');
+    expect(h.out()).toContain('ec16a240  acme-crm · tell-the-crm (app:1) · tell · needs attention · about conversion 29');
     const json = signedIn(replies());
     expect(await json.run(['explain', 'conversion', '29', '--json']), json.err()).toBe(0);
     expect(JSON.parse(json.out()).requests).toEqual([
-      { id: 'apr_ec16a240198d5bc956c9a55c01103dd4', app: 'acme-crm', appName: 'Acme CRM', feature: 'app:1', featureKey: 'tell-the-crm', kind: 'postConversionAction', status: 'needs_attention', state: 'needs attention', about: { type: 'conversion', id: '29' }, saleId: null, programId: null },
+      { id: 'apr_ec16a240198d5bc956c9a55c01103dd4', app: 'acme-crm', appName: 'Acme CRM', feature: 'app:1', featureKey: 'tell-the-crm', kind: 'postConversionAction', mode: 'tell', status: 'needs_attention', state: 'needs attention', about: { type: 'conversion', id: '29' }, saleId: null, programId: null },
     ]);
   });
 
