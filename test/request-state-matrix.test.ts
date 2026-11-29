@@ -446,6 +446,10 @@ describe("the request state matrix: explain's rule line for an answered reward",
   it('has a cell for each case', () => {
     expect(RULE_CASES.map((rule) => rule.name)).toEqual(Object.keys(RULES));
     expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length).toBe(93);
+    // Review round 11: a refusal cell for each next code, and a strand guard cell for each command that meets it.
+    expect(NEXT_CELLS.map((one) => one.next)).toEqual(Object.keys(NEXT_REFUSALS));
+    expect(GUARD_CELLS.map((one) => one.name)).toEqual(Object.keys(GUARD_REFUSALS));
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length).toBe(104);
   });
 
   for (const rule of RULE_CASES) {
@@ -687,9 +691,6 @@ const NEXT_REFUSALS: Record<string, string> = {
 };
 
 describe("the request state matrix: Siren's refusal for each next code", () => {
-  it('has a cell for each next code', () => {
-    expect(NEXT_CELLS.map((one) => one.next)).toEqual(Object.keys(NEXT_REFUSALS));
-  });
   for (const cell of NEXT_CELLS) {
     it(`${cell.code}, ${cell.next}`, async () => {
       const resend = cell.route === '/resend';
@@ -761,9 +762,6 @@ const GUARD_REFUSALS: Record<string, string> = {
 };
 
 describe("the request state matrix: Siren's strand guard on each command that meets it", () => {
-  it('has a cell for each command', () => {
-    expect(GUARD_CELLS.map((one) => one.name)).toEqual(Object.keys(GUARD_REFUSALS));
-  });
   for (const cell of GUARD_CELLS) {
     it(cell.name, async () => {
       const said = await refused(state('held while the app is off'), cell.argv, (request, path) => (request.method === cell.method && path === cell.path ? guard('Open app requests wait on this.', cell.reason, cell.code)() : undefined), cell.files);
