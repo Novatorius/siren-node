@@ -14,7 +14,8 @@ import { gated } from './condition-sets';
 import { recordArgs } from './open';
 import { awardSale, needsSends, requestStateWord, sendReach, shortId, subjectWords } from './requests';
 import type { SendReach } from './requests';
-import { askStanding, restoreSteps } from '../feature-picks';
+import { askStanding, cantPay, nextFor, nextSays, nextSteps } from '../feature-picks';
+import type { AppRequestNext } from '../../errors';
 
 /*
  * `siren explain <type> <id>`: why a sale, a conversion or a reward paid
@@ -157,12 +158,14 @@ export interface AppWait {
    */
   lost?: { standing: 'moved' | 'deleted'; program: { id: number; name: string } };
   /**
-   * The sale's own ask is open and its program is in the trash (review
-   * round 10, C10-2). From PR 1188's 4ceacdc60d Siren holds the ask until a
-   * restore or a purge and takes no answer for it, with the short id of the
-   * request and the program.
+   * The sale's own ask is open and its program can't pay: it is in the
+   * trash (review round 10, C10-2) or off (round 11, R11-2). Siren holds the
+   * ask and takes no answer for it, and `next` is the code Siren sends with
+   * that refusal for the ask's status (PR 1188, f639f0922a), which names
+   * what follows the program's steps. With the short id of the request and
+   * the program.
    */
-  trashed?: { request: string; program: { id: number; name: string } };
+  cantPay?: { standing: 'trashed' | 'inactive'; next: AppRequestNext; request: string; program: { id: number; name: string } };
   /** The app is off and the ask's feature archived at once, so both come back before a send (review round 9, C9-n1). */
   archivedToo?: boolean;
   /**
@@ -171,7 +174,7 @@ export interface AppWait {
    * as it prints, the request's short id, and its program with where it
    * stands now, when the tool could tell.
    */
-  setAside?: { by: string; byHand: boolean; amount: string; request: string; program: { id: number; name: string }; standing?: 'moved' | 'deleted' };
+  setAside?: { by: string; byHand: boolean; amount: string; request: string; program: { id: number; name: string }; standing?: 'moved' | 'deleted' | 'inactive' };
   /**
    * The sale's own ask dropped because its program was deleted or moved off the app, by Siren's `dropReason` code
    * (review round 9 fix walk), so the summary never says Siren stopped waiting.
@@ -244,9 +247,11 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
       // Review round 9, C9-1: Siren drops the ask of a program that pays another way now, so no one is waited on. The
       // rule line names the program and what it pays now. C9-2: Siren's fix on PR 1188 drops a deleted program's ask too.
       if (wait?.lost?.standing === 'moved') return `${who} was to decide this sale's reward, but its program pays another way now, so Siren drops the request, and the sale earns nothing from the app.`;
-      // Review round 10, C10-2: Siren holds a trashed program's ask, and a restored program comes back off.
-      if (wait?.trashed !== undefined) {
-        return `${who} decides this sale's reward, but ${clean(wait.trashed.program.name) || 'its program'} (program ${wait.trashed.program.id}) is in the trash, so Siren holds the request and takes no answer for it. Restore the program and turn it on, then answer the request.`;
+      // Review round 10, C10-2, and round 11, R11-1 and R11-2: Siren holds the ask of a program in the trash or off, and
+      // the last sentence is what Siren's next code names for the ask's status.
+      if (wait?.cantPay !== undefined) {
+        const where = wait.cantPay.standing === 'trashed' ? 'is in the trash' : 'is off';
+        return `${who} decides this sale's reward, but ${clean(wait.cantPay.program.name) || 'its program'} (program ${wait.cantPay.program.id}) ${where}, so Siren holds the request and takes no answer for it. ${nextSays(wait.cantPay.next)}`;
       }
       if (wait?.lost?.standing === 'deleted') return `${who} was to decide this sale's reward, but ${clean(wait.lost.program.name) || 'its program'} (program ${wait.lost.program.id}) is deleted, so Siren drops the request, and the sale earns nothing from the app.`;
       // Review round 9, C9-n3: Siren applies an answer while the app is off, so the app's state is beside the point.
@@ -286,11 +291,7 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
       // Review round 9, C9-2: an answer Siren took and then set the sale aside, as for a program deleted before the Siren
       // fix on PR 1188, is said as it happened, never as Siren stopped waiting.
       const aside = wait?.setAside;
-      if (aside !== undefined) {
-        const program = `${clean(aside.program.name) || 'its program'} (program ${aside.program.id})`;
-        const why = aside.standing === 'deleted' ? `${program} is deleted, so Siren` : aside.standing === 'moved' ? `${program} pays another way now, so Siren` : 'Siren';
-        return `This sale earned no reward. ${clean(aside.by)} answered ${aside.amount}${aside.byHand ? ' by hand' : ''} in request ${aside.request}, but ${why} set the sale aside and paid nothing.`;
-      }
+      if (aside !== undefined) return setAsideSummary(aside);
       const dropped = wait?.droppedFor;
       if (dropped !== undefined) {
         const program = `${clean(dropped.program.name) || 'its program'} (program ${dropped.program.id})`;
@@ -300,6 +301,20 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
       return `This sale earned no reward. Siren stopped waiting for ${app ?? "the app that decides this program's rewards"}, so it set the sale aside.`;
     }
   }
+}
+
+/**
+ * The summary for a sale whose ask was answered with an amount and applied,
+ * which holds no reward, by where its program stands now (review round 9,
+ * C9-2). Round 11, R11-2: an answer to an off program's ask pays nothing,
+ * so the program is named as the cause.
+ */
+export function setAsideSummary(aside: NonNullable<AppWait['setAside']>): string {
+  const program = `${clean(aside.program.name) || 'its program'} (program ${aside.program.id})`;
+  const answered = `This sale earned no reward. ${clean(aside.by)} answered ${aside.amount}${aside.byHand ? ' by hand' : ''} in request ${aside.request}`;
+  if (aside.standing === 'inactive') return `${answered}, but ${program} is off, so the answer paid nothing.`;
+  const why = aside.standing === 'deleted' ? `${program} is deleted, so Siren` : aside.standing === 'moved' ? `${program} pays another way now, so Siren` : 'Siren';
+  return `${answered}, but ${why} set the sale aside and paid nothing.`;
 }
 
 /**
@@ -604,10 +619,14 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
   } else if (earned.size === 0) {
     const rejected = by.rejected.size > 0;
     const known = [...new Set(codes)];
+    // Review round 11, R11-2: an answer applied to an off program's ask pays nothing, and no engagement wins then.
+    const offAside = winners.length === 0 && !rejected ? waitFor?.(null)?.setAside : undefined;
     // Review round 4, C4-2: Siren's code for why the engagement earned nothing, in words, where it gave one.
     const code = winners.length === 0 && known.length === 1 && known[0] !== null ? known[0]! : undefined;
     if (code !== undefined) reason = code;
-    summary = rejected
+    summary = offAside?.standing === 'inactive'
+      ? setAsideSummary(offAside)
+      : rejected
       ? `This sale's rewards were rejected, so it pays nothing.`
       : code !== undefined
         ? `This sale earned no reward. ${NOT_CREDITED[code]?.summary ?? `Siren gives the reason as ${clean(code)}.`}`
@@ -994,8 +1013,15 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
   // Review round 10, C10-2: Siren answers 404 for a purged program, which drops its asks, while a trashed one reads with
   // the status `deleted`, and Siren holds its asks.
   const purged = new Set([...programs.keys()].slice(0, 5).filter((_, at) => read[at] === null).map(Number));
+  // Review round 11, R11-2: a sale that earned nothing after a hand answer reads the answered ask's program too, since
+  // an off program's engagement loses and the chain names it nowhere else. The summary then names the program as cause.
+  const answeredOn =
+    explained.state === 'none'
+      ? [...new Set((found ?? []).filter((request) => request.kind === 'incentiveType' && request.saleId === saleId && request.status === 'applied' && request.programId !== null && !programs.has(String(request.programId))).map((request) => request.programId!))].slice(0, 2)
+      : [];
+  const alsoRead = await Promise.all(answeredOn.map((programId) => readProgram(http, String(programId))));
   const programRows = new Map(
-    read
+    [...read, ...alsoRead]
       .map(object)
       .filter((program): program is Row => program !== undefined && /^\d+$/.test(String(program.id)))
       .map((program) => [Number(program.id), program] as const),
@@ -1083,13 +1109,15 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     const failed = failing ? { failed: { error: ask.sendError ?? ask.lastError, nextTry: ask.nextTryAt ? dated(ask.nextTryAt) : null } } : {};
     const byHand = ask?.answeredBy?.startsWith('user:') === true ? { byHand: { person: ask.person ?? null } } : {};
     // Review round 9, C9-1 and C9-2: where the sale's own ask stands by its program, read whole above.
-    const program = programId === null ? undefined : (programRows.get(programId) ?? (purged.has(programId) ? null : undefined));
+    // With no program named, the ask's own program, so the words name the one it waits on (review round 11, R11-2).
+    const pid = programId ?? ask?.programId ?? null;
+    const program = pid === null ? undefined : (programRows.get(pid) ?? (purged.has(pid) ? null : undefined));
     // A purged program reads 404, so its name comes from the chain, which still names it.
-    const programWords = { id: programId ?? 0, name: text(program?.name) || (programId === null ? '' : text(object(programs.get(String(programId)))?.name)) };
+    const programWords = { id: pid ?? 0, name: text(program?.name) || (pid === null ? '' : text(object(programs.get(String(pid)))?.name)) };
     const standing = ask === undefined || program === undefined ? undefined : askStanding(program, ask.feature);
     const open = ask !== undefined && ['pending', 'sent', 'needs_attention'].includes(ask.status);
     const lost = open && (standing === 'moved' || standing === 'deleted') ? { lost: { standing, program: programWords } } : {};
-    const trashed = open && standing === 'trashed' ? { trashed: { request: shortId(ask.id), program: programWords } } : {};
+    const unpaid = open && cantPay(standing) ? { cantPay: { standing, next: nextFor(standing, ask.status), request: shortId(ask.id), program: programWords } } : {};
     const archivedToo = held === 'off' && app?.featureStatus === 'archived' ? { archivedToo: true } : {};
     const by = ask?.answeredBy?.startsWith('user:') === true ? (ask.person ?? 'A person') : (ask?.appName ?? 'The app');
     const setAside =
@@ -1102,7 +1130,7 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
               request: shortId(ask.id),
               program: programWords,
               // A sale set aside after its program's delete, to the trash or a purge, reads as deleted, as round 9 said.
-              ...(standing === 'moved' ? { standing } : standing === 'trashed' || standing === 'deleted' ? { standing: 'deleted' as const } : {}),
+              ...(standing === 'moved' || standing === 'inactive' ? { standing } : standing === 'trashed' || standing === 'deleted' ? { standing: 'deleted' as const } : {}),
             },
           }
         : {};
@@ -1115,7 +1143,7 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     const behind = /^\d+$/.test(String(entry?.behind ?? '')) ? Number(entry!.behind) : ask === undefined ? ahead?.saleId ?? undefined : undefined;
     // Review round 6, C6-2: Siren asked the app only once a send reached it.
     const asked = ask !== undefined && ask.status !== 'pending' && ask.sendsReached !== 'untried' && !failing;
-    return { ...(held === undefined ? {} : { held }), ...(behind === undefined || behind === null ? {} : { behind }), asked, ...attention, ...answered, ...failed, ...byHand, ...lost, ...trashed, ...archivedToo, ...setAside, ...droppedFor };
+    return { ...(held === undefined ? {} : { held }), ...(behind === undefined || behind === null ? {} : { behind }), asked, ...attention, ...answered, ...failed, ...byHand, ...lost, ...unpaid, ...archivedToo, ...setAside, ...droppedFor };
   };
   const type = renewal ? 'renewal' : 'sale';
   const paysNothing = (programId: number | null): PaysNothing | undefined => {
@@ -1240,12 +1268,13 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   const key = deciding === undefined ? undefined : extras.appKeyFor(deciding.programId);
   // Review round 5, C5-2 and C5-3: only an ask that needs a person is sent again, and only while its app exists.
   const held = deciding === undefined ? undefined : extras.requests?.find((request) => request.kind === 'incentiveType' && request.saleId === explained.sale?.id && request.status === 'needs_attention' && request.app !== null);
-  if (wait?.trashed !== undefined) {
-    // Review round 10, C10-2: Siren holds the ask while its program is in the trash, and a restore brings it back off.
-    next.push({
-      lead: 'Restore the program and turn it on, then answer the request:',
-      commands: [...restoreSteps(wait.trashed.program.id, (words) => run.command(words)).flatMap((step) => (step.command === undefined ? [] : [step.command])), run.command(`apps requests ${wait.trashed.request}`)],
-    });
+  if (wait?.cantPay !== undefined) {
+    // Review round 10, C10-2, and round 11: the steps of Siren's next code, the program's first. The summary already
+    // says them in words, so the lead doesn't again (R11-n1).
+    const { next: code, program, request } = wait.cantPay;
+    const commands = nextSteps(code, program.id, request, (words) => run.command(words)).flatMap((step) => (step.command === undefined ? [] : [step.command]));
+    const lead = code.endsWith('_answer') ? 'Run these in turn. The answer gives no reward, so put the award in --body to pay one:' : code.endsWith('_await_app') ? "Run these in turn, and Siren then waits for the app's answer:" : 'Run these in turn:';
+    next.push({ lead, commands });
   } else if (wait?.lost !== undefined || wait?.answered === true) {
     // Review round 9, C9-1, C9-2 and C9-n3: an ask whose program no longer pays through the app earns nothing, and an
     // answer is applied with the app off, so neither turning the app on nor a resend helps. Siren drops a moved or
