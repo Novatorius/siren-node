@@ -32,7 +32,8 @@ const paying = (overrides: Record<string, unknown> = {}) => {
     ...overrides,
   });
 };
-const program37 = (args: unknown) => ({ id: 37, name: 'CLI fix r4', status: 'active', incentiveType: 'app:14', incentiveTypeArgs: args });
+// As GET /programs/37 answers it on PR 1188's preview: the incentive type as an object, and the conversion types as JSON text.
+const program37 = (args: unknown) => ({ id: 37, name: 'CLI fix r4', status: 'active', incentiveType: { id: 'app:14', name: 'Your apps' }, incentiveTypeArgs: args });
 
 describe('review round 4, C4-1: apps show marks a program that pays no conversion type', () => {
   it('says so on the incentive structure that picks it, and only there', async () => {
@@ -46,10 +47,12 @@ describe('review round 4, C4-1: apps show marks a program that pays no conversio
   });
 
   it('leaves a program that names its conversion types unmarked', async () => {
-    const h = harness([reply(200, paying()), reply(200, program37({ activeConversionTypes: ['sale'] }))]);
+    const h = harness([reply(200, paying()), reply(200, program37({ activeConversionTypes: '["sale"]' }))]);
     h.signedIn();
     expect(await h.run(['apps', 'show', APP_KEY]), h.err()).toBe(0);
     expect(h.out()).not.toContain('pays no conversion type');
+    // Siren's default fields leave the settings out, so the read asks for them.
+    expect(new URL(h.http.requests[1]!.url).searchParams.get('fields')).toContain('incentiveTypeArgs');
   });
 });
 

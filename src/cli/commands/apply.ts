@@ -1213,7 +1213,8 @@ const NAMED_PICKS = 10;
 async function namedPicks(run: CommandContext, uses: readonly PickingRecord[]): Promise<Map<string, PickingRecord>> {
   const siren = run.siren();
   const readers: Record<string, ((id: number) => Promise<{ name?: unknown; status?: unknown }>) | undefined> = {
-    program: (id) => siren.programs.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
+    // Review round 4, C4-1: Siren's default fields leave the incentive's settings out, so the read names them.
+    program: (id) => siren.programs.retrieve(id, { fields: ['id', 'name', 'status', 'incentiveType', 'incentiveTypeArgs'] }) as Promise<{ name?: unknown; status?: unknown }>,
     distributor: (id) => siren.distributors.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
     // GET /apps/{key} names these programGroup and collaboratorGroup (AppService::usedBy()).
     programGroup: (id) => siren.programGroups.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
