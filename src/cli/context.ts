@@ -133,6 +133,8 @@ export class CommandContext {
   private personal: { token: string; about: PersonalToken } | null = null;
   /** The organization --org names, which wins over every other way to pick one. */
   orgFlag: string | undefined;
+  /** The app an app command acts on once it is settled, typed or read from siren.app.json, so an error can name it. */
+  appKey: string | undefined;
   /** The app file whose "org" picks the organization after --org and SIREN_ORG: siren.app.json here, or the file apply reads. */
   appFilePath: string;
 
@@ -604,9 +606,12 @@ export async function notSignedIn(store: CredentialStore, target: Target, typed:
   // Review round 3, C3-11: SIREN_BASE_URL chose this Siren, and anything in the environment may have set it, so the
   // hint offers the session first and names the login there last, as a choice and never as the next step.
   if (target.fromEnv === true) {
+    // Review round 4, C4-n9: the host as the variable spells it, since the URL parser drops a trailing dot, and
+    // 127.0.0.1. and 127.0.0.1 then read as one host in a sentence that says they differ.
+    const named = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(target.baseUrl)?.[1] ?? hostName(target.baseUrl);
     return new CliRefusal('Not logged in.', {
-      why: `SIREN_BASE_URL names ${hostName(target.baseUrl)}, where you have no session. Unset it to use ${org} on ${hostName(base)}.`,
-      fixLead: `To log in to ${hostName(target.baseUrl)} instead, run`,
+      why: `SIREN_BASE_URL names ${named}, where you have no session. Unset it to use ${org} on ${hostName(base)}.`,
+      fixLead: `To log in to ${named} instead, run`,
       fix: login,
       detail,
     });

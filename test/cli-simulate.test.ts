@@ -292,7 +292,9 @@ describe('siren simulate on a Siren without scenario simulation', () => {
     const h = signedIn([reply(404, { error: { message: 'Not found.' } })]);
     h.write('flow.json', JSON.stringify({ actions: [] }));
     expect(await h.run(['simulate', 'flow.json'])).toBe(1);
-    expect(h.err()).toContain("This Siren doesn't have scenario simulation.");
+    expect(h.err()).toContain("This Siren can't simulate sales. It answers no /simulations/scenario route, so nothing ran.");
+    // Review round 4, C4-n12: it sends no one to --referred-by, which the older route already tried.
+    expect(h.err()).not.toContain('--referred-by');
     // Review round 3, C3-8: it names no newer Siren it can't point to.
     expect(h.err()).not.toContain('newer Siren');
     expect(posts(h)).toHaveLength(1);

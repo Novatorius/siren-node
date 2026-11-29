@@ -690,7 +690,7 @@ describe('apps-cli: siren apps requests, answer and resend', () => {
     h.signedIn();
     expect(await h.run(['apps', 'answer', REQUEST, '--body', '{"outcome":"paid"}'])).toBe(1);
     expect(h.err()).toBe(
-      "siren: Siren refused the answer. Siren refused this answer for a reason this SDK does not know. Siren's code: made_up_refusal_code. Fix what it names, then answer again.\n",
+      `siren: Siren refused the answer. Siren refused this answer for a reason this SDK does not know. Siren's code: made_up_refusal_code. Run siren apps requests ${REQUEST} to see where it stands.\n`,
     );
   });
 

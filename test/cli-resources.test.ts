@@ -52,7 +52,7 @@ describe('the generated resource commands', () => {
     expect(names).not.toContain('auth');
   });
 
-  it('lists programs as an aligned table with a Next line', async () => {
+  it('lists programs as an aligned table, with no Next line', async () => {
     const h = signedIn([reply(200, envelope(programs))]);
     expect(await h.run(['programs', 'list'])).toBe(0);
     expect(h.paths()).toEqual(['GET /programs']);
@@ -62,7 +62,8 @@ describe('the generated resource commands', () => {
     // Review round 1, C12: split by tabs, with no padding, as every piped list is.
     expect(out).toBe(['ID\tNAME\tSTATUS', '1\tReferral program\tactive', '2\tPartner program\tdraft', ''].join('\n'));
     // Review round 3, C3-12: the list's flags are in its --help, so the list ends at Next.
-    expect(h.err()).toBe(['2 programs', '', 'Next', '  siren programs get 1', ''].join('\n'));
+    // Review round 4, C4-7: a list names no Next step.
+    expect(h.err()).toBe('2 programs\n');
     for (const line of out.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
   });
 
@@ -412,7 +413,7 @@ describe("what Siren answers, printed", () => {
     expect(await runCli(['programs', 'list'], terminal(list))).toBe(0);
     const shown = clear(list.out());
     expect(shown).toMatch(/1 +Referral program +active/);
-    expect(shown).toContain('siren programs get 1');
+    expect(shown).not.toContain('Next');
 
     const one = signedIn([reply(200, { id: sly('7'), [sly('name')]: sly('Referral program'), rules: { note: sly('x') } })]);
     expect(await runCli(['programs', 'get', '7'], terminal(one))).toBe(0);

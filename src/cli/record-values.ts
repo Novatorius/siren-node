@@ -44,7 +44,7 @@ export const READ_STATUSES: Readonly<Record<string, StatusWords>> = {
   transactions: { values: words(TransactionStatus) },
   payouts: { values: words(PayoutStatus) },
   // UpdateProgram takes draft, and an invited collaborator reads as invited, though the taxonomy names neither.
-  programs: { values: [...words(ProgramStatus), 'draft'] },
+  programs: { values: [...words(ProgramStatus), 'draft'], note: 'The list leaves deleted programs out unless --status deleted asks for them.' },
   collaborators: { values: [...words(CollaboratorStatus), 'invited'] },
   distributors: { values: words(DistributorStatus) },
   fulfillments: { values: words(FulfillmentStatus) },
@@ -97,7 +97,11 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
     // ProgramStatusProvider::getCreateStatuses. Only a draft skips ProgramReadinessService, so the example makes a draft.
     status: { words: 'One of active, inactive or draft. A draft needs only a name. Active and inactive need units, engagementTypes, incentiveResolverType, incentiveType and its incentiveTypeArgs', sample: 'draft' },
     units: { words: 'The currency the program pays in, such as USD. siren get /programs/currency-types lists them', sample: 'USD' },
-    incentiveType: { words: 'How the program pays, such as saleTransactionPercentage. siren get /incentives/types lists them', sample: 'saleTransactionPercentage' },
+    // Review round 4, C4-1: an app's incentive structure asks the app only for the conversion types the program names.
+    incentiveType: {
+      words: "How the program pays, such as saleTransactionPercentage. siren get /incentives/types lists them. An app's, such as app:61, needs incentiveTypeArgs[activeConversionTypes], which the tool fills from the app's feature",
+      sample: 'saleTransactionPercentage',
+    },
     incentiveResolverType: { words: 'Which engagement wins a sale, such as newestBindingWins. siren get /programs/incentive-types lists them', sample: 'newestBindingWins' },
     // IsMap keyed by engagement type, each value checked by CalculationChecks::calculation. A read answers a list, a write takes this object.
     engagementTypes: {

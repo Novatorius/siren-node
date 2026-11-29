@@ -1674,6 +1674,7 @@ gain each one under the same name. The `siren` command-line tool ships with this
 | `siren.apps.requests.list()` | `GET /apps/requests` | Lists the latest requests Siren sent the organization's apps. |
 | `siren.apps.requests.retrieve()` | `GET /apps/requests/{requestKey}` | Reads one request, however old, with the data Siren sent, the answer it took and the person who answered by hand. |
 | `siren.apps.requests.resend()` | `POST /apps/requests/{id}/resend` | Sends a request again under the same key. |
+| `siren.apps.requests.close()` | `POST /apps/requests/{id}/close` | Closes an open request by hand. A closed ask earns its sale nothing from the app. |
 | `siren.apps.requests.answer()` | `POST /apps/requests/{id}/answer` | Posts an app's answer to an ask. A repeat of the same answer is safe. |
 | `siren.apps.features.create()` | `POST /apps/{app}/features` | Adds one feature to an app that holds a key and an address. |
 | `siren.apps.features.retrieve()` | `GET /apps/{app}/features/{id}` | Reads one feature with how many records select it and which. |
@@ -2232,6 +2233,7 @@ siren apps requests --follow         # watch what Siren sends and what comes bac
 | `siren apps requests <id>` | Shows one request, however old: its state, kind, app and feature, what it is about, when Siren made it, the answer Siren took and who gave it, then its sends as a table with each HTTP status and what the app said back, then the data Siren sent as indented key and value lines, each object in a list under its number, and the commands that answer it or send it again. `--json` prints the whole request as Siren sent it, with `appKey`, `featureKey` and its `sends`, so a saved request can be replayed against a handler. |
 | `siren apps answer <id>` | Answers an ask by hand, with `--body <json>` or `--file <path>`. A person may answer only a request that needs attention, which `siren apps requests --attention` lists. |
 | `siren apps resend <id>` | Sends a request again, and prints its state and how many sends it has had. When Siren refuses because the request's app is off, it names the `siren apps on <key>` that turns it on. |
+| `siren apps close <id>` | Closes an open request by hand, as the dashboard's Close request does. A closed ask earns its sale nothing from the app. |
 | `siren apps rotate-key <key>` | Gives the app a new key, which revokes the old one at once, and writes it as `SIREN_API_KEY` where apply wrote the first, or beside the file named by `--app-file`. It asks first, and `--yes` skips the question. |
 | `siren apps rotate-secret <key>` | Gives the app's address a new signing secret and writes it as `SIREN_SIGNING_SECRET` the same way. Siren signs with it at once. It asks first, and `--yes` skips the question. |
 | `siren apps add-key <key>` | Makes a key for an app that holds none and writes it as `SIREN_API_KEY` where apply wrote the first, or beside the file named by `--app-file`. The key holds no scopes until the next `siren apps apply`. |

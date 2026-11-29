@@ -27,6 +27,9 @@ const PICKS: Record<string, { on: string; field?: string; value?: (ref: string) 
   customEvent: { on: 'a program or a distributor' },
 };
 
+/** The record command that picks a feature on each place {@link PICKS} names. */
+const UPDATES: Readonly<Record<string, string>> = { 'a program': 'programs update', 'a distributor': 'distributors update' };
+
 /** How many records select `item`, from `usedBy` or `uses` as `GET /apps/{key}` answers them, and 0 for a feature Siren just made. */
 export function recordsPicking(item: AppFeature | undefined): number {
   if (item === undefined) return 0;
@@ -71,7 +74,10 @@ export function unpickedSummary(items: readonly AppFeature[]): string | undefine
   for (const item of known) places.set(PICKS[item.kind]!.on, [...(places.get(PICKS[item.kind]!.on) ?? []), item.key]);
   const one = known.length === 1;
   const where = places.size === 1 ? `${one ? 'it' : 'them'} on ${[...places.keys()][0]!}` : listed([...places].map(([on, keys]) => `${listed(keys)} on ${on}`));
-  return `Nothing picks ${listed(known.map((item) => item.key))} yet, so Siren never calls ${one ? 'it' : 'them'}. Pick ${where} in the dashboard.`;
+  // Review round 4, C4-7: the line names the record command too, where there is one.
+  const commands = [...new Set([...places.keys()].map((on) => UPDATES[on]))];
+  const tool = commands.every((command) => command !== undefined) ? ` or with ${listed(commands.map((command) => `siren ${command!}`))}` : '';
+  return `Nothing picks ${listed(known.map((item) => item.key))} yet, so Siren never calls ${one ? 'it' : 'them'}. Pick ${where} in the dashboard${tool}.`;
 }
 
 /** One record that picks a feature, with its name and status when the tool could read them. */
@@ -80,6 +86,27 @@ export interface PickingRecord {
   id: number | string;
   name?: string;
   status?: string;
+  /**
+   * True for a program that pays through an app's incentive structure and
+   * names no conversion type to pay, so Siren never asks the app (review
+   * round 4, C4-1).
+   */
+  paysNothing?: boolean;
+}
+
+/**
+ * True when `program`, as `GET /programs/{id}` answers it, pays through an
+ * app's incentive structure (`app:{id}`) and its
+ * `incentiveTypeArgs.activeConversionTypes` is empty or unset. Siren's
+ * conversion check then passes no sale, lead or renewal, so it never asks
+ * the app (review round 4, C4-1). Siren's dashboard fills the list when a
+ * program is set up, and `POST /programs` does not.
+ */
+export function paysNoConversionType(program: { incentiveType?: unknown; incentiveTypeArgs?: unknown } | null | undefined): boolean {
+  if (program === null || program === undefined || typeof program.incentiveType !== 'string' || !/^app:\d+$/.test(program.incentiveType)) return false;
+  const args = program.incentiveTypeArgs;
+  const types = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>).activeConversionTypes : undefined;
+  return !Array.isArray(types) || types.length === 0;
 }
 
 /**
@@ -90,7 +117,7 @@ export interface PickingRecord {
  */
 export function pickingWords(use: PickingRecord): string {
   const named = use.name === undefined || use.name === '' ? '' : ` · ${use.name}`;
-  const status = use.status === 'deleted' ? ', deleted' : '';
+  const status = use.status === 'deleted' ? ', deleted' : use.paysNothing === true ? ', pays no conversion type' : '';
   const record = use.record.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`).replace(/_/g, ' ');
   return `${record} ${String(use.id)}${named}${status}`;
 }
@@ -105,45 +132,46 @@ const PICK_LISTS: Readonly<Record<string, { record: string; path: string; field:
   postAllocationAction: { record: 'distributor', path: '/distributors/{id}', field: 'postAllocationActions' },
 };
 
-/**
- * The way to pay a program can move to when it stops paying through an
- * app's incentive structure. Siren ships it on every edition, and it takes
- * only its percentage (record-values.ts, `incentiveType`).
- */
-const OTHER_WAY_TO_PAY = { incentiveType: 'saleTransactionPercentage', incentiveTypeArgs: { transactionPercent: 10 } };
-
-/** A JSON value quoted for a shell, as the tool prints a --data line. */
-const shellQuoted = (value: unknown): string => `'${JSON.stringify(value).replace(/'/g, `'\\''`)}'`;
+/** One `-d field=value` pair, quoted for a shell, with the value as JSON. */
+const dPair = (field: string, value: unknown): string => {
+  const pair = `${field}=${typeof value === 'string' ? value : JSON.stringify(value)}`;
+  return /^[\w@%+=:,./-]+$/.test(pair) ? `-d ${pair}` : `-d '${pair.replace(/'/g, `'\\''`)}'`;
+};
 
 /**
- * The command that takes every one of `features` off `use` at once, as a
- * sentence, or undefined when there is no record command for that record
- * or kind. One line per record, since a line per feature that kept the
+ * The lines that take every one of `features` off `use`, or undefined when
+ * there is no record command for that record or kind. One line per record
+ * clears its actions at once, since a line per feature that kept the
  * record's other picks as they stood put back what the line before took off
  * (review round 3, C3-3). The features' kinds say which of the record's
  * fields pick them (Apps screen review, round 2, item 4). An action is
  * dropped from the record's list: the line reads that list with `read`, so
  * it keeps every other pick, deleted records included, since a deleted
- * program still holds its picks. An incentive structure is the one way a
- * program pays, so the same --data moves the program to another way to pay,
- * and the sentence names the command that lists the rest. `command` turns
- * words into a command line with the flags that reach the same Siren.
+ * program still holds its picks.
+ *
+ * An incentive structure is the one way a program pays, and the tool never
+ * picks another for the person (review round 4, C4-5). The line pauses an
+ * active program instead, with `status`, and a second line says it still
+ * pays through the app until the person picks another way to pay, and
+ * where the choices are. Every field the line sets is one `programs update
+ * --help` lists, and the command ends its line, so a copy takes no comma.
+ * `command` turns words into a command line with the flags that reach the
+ * same Siren.
  */
-export async function unpickLine(
+export async function unpickLines(
   use: PickingRecord,
   features: ReadonlyArray<{ ref: string; kind: string }>,
   command: (words: string) => string,
   read?: (path: string, query: Record<string, string>) => Promise<unknown>,
-): Promise<string | undefined> {
+): Promise<string[] | undefined> {
   const id = String(use.id);
   if (!/^\d+$/.test(id) || features.length === 0) return undefined;
-  const data: Record<string, unknown> = {};
-  let paysAnotherWay = false;
+  const data: Array<[string, unknown]> = [];
+  const paying: string[] = [];
   const lists = new Map<string, Set<string>>();
   for (const { ref, kind } of features) {
     if (kind === 'incentiveType' && use.record === 'program') {
-      Object.assign(data, OTHER_WAY_TO_PAY);
-      paysAnotherWay = true;
+      paying.push(ref);
       continue;
     }
     const pick = PICK_LISTS[kind];
@@ -161,14 +189,25 @@ export async function unpickLine(
     }
     const list = (current as Record<string, unknown> | null)?.[field];
     if (!Array.isArray(list)) return undefined;
-    data[field] = list.filter((entry) => !refs.has(String(typeOf(entry))));
+    data.push([field, list.filter((entry) => !refs.has(String(typeOf(entry))))]);
   }
-  const refs = features.map((feature) => feature.ref);
-  const named = refs.length === 1 ? refs[0]! : `${refs.slice(0, -1).join(', ')} and ${refs.at(-1)!}`;
+  const pauses = paying.length > 0 && use.status === 'active';
+  if (pauses) data.unshift(['status', 'inactive']);
+  const listed = (refs: readonly string[]) => (refs.length === 1 ? refs[0]! : `${refs.slice(0, -1).join(', ')} and ${refs.at(-1)!}`);
   const plural = use.record === 'program' ? 'programs' : 'distributors';
-  const run = unbroken(command(`${plural} update ${id} --data ${shellQuoted(data)}`));
-  if (!paysAnotherWay) return `To take ${named} off ${use.record} ${id}, run ${run}.`;
-  return `To take ${named} off ${use.record} ${id}, run ${run}, which also pays the program another way. ${unbroken(command('get /incentives/types'))} lists the others.`;
+  const taken = features.map((feature) => feature.ref).filter((ref) => !paying.includes(ref));
+  const lines: string[] = [];
+  if (data.length > 0) {
+    const run = unbroken(command(`${plural} update ${id} ${data.map(([field, value]) => dPair(field, value)).join(' ')}`));
+    const what = taken.length === 0 ? `pause ${use.record} ${id}` : `take ${listed(taken)} off ${use.record} ${id}${pauses ? ' and pause it' : ''}`;
+    lines.push(`To ${what}, run ${run}`);
+  }
+  if (paying.length > 0) {
+    lines.push(
+      `Program ${id} still pays through ${listed(paying)}, so Siren keeps the app until you pick another way to pay. ${unbroken(command('get /incentives/types'))} lists them, and ${unbroken('siren programs update --help')} shows incentiveType and incentiveTypeArgs.`,
+    );
+  }
+  return lines;
 }
 
 /** The records that pick `item`, from `usedBy` as `GET /apps/{key}` answers it. */

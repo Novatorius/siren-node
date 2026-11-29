@@ -27,6 +27,7 @@ REQUESTS
   apps requests       List what Siren sent, or show one request
   apps answer         Answer an ask by hand
   apps resend         Send a request again
+  apps close          Close a request without an answer
 
 DEVELOPER TOOLS
   listen              Send the app's requests to this machine
@@ -38,8 +39,8 @@ DEVELOPER TOOLS
   apps test           Send the app's address a test delivery
   explain             Say why a sale paid what it did
 
-  listen, trigger, fixtures and logs tail need Siren's developer tools, which
-  come in a later Siren release.
+  listen, trigger, fixtures, logs tail and simulate need Siren's developer
+  tools, which come in a later Siren release.
 
 SANDBOX
   sandbox create      Copy a live setup into a sandbox

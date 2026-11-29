@@ -147,6 +147,15 @@ export async function resendAppRequest(http: Pick<HttpTransport, 'request'>, id:
 }
 
 /**
+ * Closes an open request by hand with `POST /apps/requests/{id}/close`,
+ * earning nothing from the app, and answers the request as it now stands.
+ */
+export async function closeAppRequest(http: Pick<HttpTransport, 'request'>, id: string): Promise<AppRequestRecord> {
+  const key = appRequestId(id, 'apps.requests.close()');
+  return writeRecord<AppRequestRecord>(http, 'POST', `/apps/requests/${key}/close`, undefined);
+}
+
+/**
  * Sends an answer once with `POST /apps/requests/{id}/answer`, as a new
  * object of the answer's own keys, and answers Siren's receipt.
  *

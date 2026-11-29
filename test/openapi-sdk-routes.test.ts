@@ -31,6 +31,7 @@ function served(method: string, path: string): boolean {
  * `{id}` for any one segment. Each stays for the reason beside it.
  */
 const KNOWN_UNSERVED: Record<string, string> = {
+  'POST /apps/requests/{id}/close': "Siren's preview/apps serves it (CloseAppRequest, review round 3), and the spec copied here predates it.",
 };
 
 /** The known entry a sent line falls under, if any. */

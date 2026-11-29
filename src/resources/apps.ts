@@ -2,7 +2,7 @@ import type { HttpTransport } from '../http';
 import { shownAmount, splitPool } from './app-amounts';
 import { createAppRequestHandler } from './app-request-handler';
 import type { AppRequestHandler, AppRequestHandlerOptions, AppRequestHandlerWith } from './app-request-handler';
-import { answerAppRequest, listAppRequests, resendAppRequest, retrieveAppRequest, verifyAppRequest } from './app-requests';
+import { answerAppRequest, closeAppRequest, listAppRequests, resendAppRequest, retrieveAppRequest, verifyAppRequest } from './app-requests';
 import type {
   App,
   AppCurrency,
@@ -120,6 +120,19 @@ export class AppRequestsResource {
    */
   async resend(id: string): Promise<AppRequestRecord> {
     return resendAppRequest(this.http, id);
+  }
+
+  /**
+   * Closes an open request by hand, earning nothing from the app, with
+   * `POST /apps/requests/{id}/close`, as the dashboard's Close request does,
+   * and answers the request as it now stands. A closed ask's sale earns
+   * nothing from the app. Siren answers 409 `app_request_not_closable` for a
+   * request that is not open, holds the app's answer, or is a kind it can't
+   * close, and 409 `app_request_busy` when its records are busy, to send
+   * again (CloseAppRequest.php on Siren's preview/apps, review round 4).
+   */
+  async close(id: string): Promise<AppRequestRecord> {
+    return closeAppRequest(this.http, id);
   }
 
   /**

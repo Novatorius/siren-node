@@ -264,7 +264,8 @@ export function appChanges(have: App | undefined, want: DeclareAppParams): AppCh
     if (madeInDashboard(item)) {
       // Apps screen review, round 3, CLI list item 1: Siren keeps it, and says so in the PUT answer's `kept`.
       // Review round 3, C3-4: the hint runs as printed, so it names the app, and --yes replaces the file.
-      kept.push(`keeps feature ${featureName(item.kind, item.key)}, made in the dashboard. siren apps pull ${have.key} --yes adds it to the file.`);
+      // Review round 4, C4-7: the key alone, since the kind made the line three lines long on every diff.
+      kept.push(`keeps ${item.key} from the dashboard. siren apps pull ${have.key} --yes adds it to the file.`);
       keptFeatures.push(changeFeature(item));
       continue;
     }
@@ -289,20 +290,22 @@ export interface DroppedRecord {
  * A2-1). Siren never calls an archived feature, so each kind says what its
  * records get instead.
  */
-export function archiveWords(kind: string, appName: string): string {
+export function archiveWords(kind: string, appName: string, one = false): string {
+  // Review round 4, C4-n15: one record reads as one, not as "these programs".
+  const pick = (many: string, single: string) => (one ? single : many);
   switch (kind) {
     case FeatureKind.IncentiveType:
-      return `Siren stops asking ${appName}. These programs earn no reward from it until you pick another way to pay on each:`;
+      return `Siren stops asking ${appName}. ${pick('These programs earn', 'This program earns')} no reward from it until you pick another way to pay on ${pick('each', 'it')}:`;
     case FeatureKind.PostConversionAction:
-      return `Siren stops telling ${appName} about approved conversions in these programs:`;
+      return `Siren stops telling ${appName} about approved conversions in ${pick('these programs', 'this program')}:`;
     case FeatureKind.PostAllocationAction:
-      return `Siren stops telling ${appName} about these distributors' allocations:`;
+      return `Siren stops telling ${appName} about ${pick("these distributors'", "this distributor's")} allocations:`;
     case FeatureKind.PayoutMethod:
-      return `Siren stops paying through ${appName}. Payouts these autofulfillers would send stay unpaid until you pick another way to pay:`;
+      return `Siren stops paying through ${appName}. Payouts ${pick('these autofulfillers', 'this autofulfiller')} would send stay unpaid until you pick another way to pay:`;
     case FeatureKind.ProgramGroupSorter:
-      return `Siren stops asking ${appName}. Sales in these groups wait in Needs attention, and their programs pay nothing, until you pick another structure on each:`;
+      return `Siren stops asking ${appName}. Sales in ${pick('these groups', 'this group')} wait in Needs attention, and ${pick('their', 'its')} programs pay nothing, until you pick another structure on ${pick('each', 'it')}:`;
     default:
-      return `Siren stops asking ${appName}. Work on these that needs its answer waits in Needs attention until you pick something else on each:`;
+      return `Siren stops asking ${appName}. Work on ${pick('these', 'this record')} that needs its answer waits in Needs attention until you pick something else on ${pick('each', 'it')}:`;
   }
 }
 
@@ -353,5 +356,5 @@ export function droppedLine(item: AppFeature, uses: number | undefined, appName 
   // With no records to list, as from a Siren that names none, the line says only what Siren does.
   // Review round 3, C3-n7: a feature records select is archived, not removed, and the verb says so.
   if (records.length === 0) return { line: `archives feature ${name}: ${selects} it, so Siren keeps it and never calls it`, records, more: 0 };
-  return { line: `archives feature ${name}: ${selects} it. ${archiveWords(item.kind, appName)}`, records, more: Math.max(0, uses - records.length) };
+  return { line: `archives feature ${name}: ${selects} it. ${archiveWords(item.kind, appName, uses === 1)}`, records, more: Math.max(0, uses - records.length) };
 }
