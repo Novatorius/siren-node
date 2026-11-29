@@ -1,0 +1,364 @@
+{
+  "_about": "Siren's answers from PR 1188's preview in review round 10 (Source 17146), from cli-review/cli-review-r10-transcripts. app43WithNotify is get-app-1.pipe, app43 is get-app-2.pipe after the apply deleted notify (app:94), tell788ff2c9 is req-788f-after.pipe, ask15872cf0 is req-1587-j2.pipe while program 77 sat in the trash on 4ceacdc60d, program77Trashed is get-prog-77.pipe and program77Restored is get-prog-77-b.pipe. The two refusals are Siren's codes and messages as answer-1587-raw.pipe and resend-788f-raw.pipe printed them. Key prefixes are redacted.",
+  "app43WithNotify": {
+    "id": 43,
+    "key": "cli-review-r10",
+    "name": "CLI review r10",
+    "description": "",
+    "status": "inactive",
+    "source": "code",
+    "contacts": [],
+    "dateCreated": "2026-11-29T16:09:04+00:00",
+    "dateModified": "2026-11-29T16:10:48+00:00",
+    "url": "https://cli-review-r10.example.com/siren",
+    "events": [],
+    "scopes": [],
+    "apiKeyPrefix": "sk_live_<redacted>",
+    "apiKey": {
+      "id": 49,
+      "prefix": "sk_live_<redacted>",
+      "lastFour": "b2fe",
+      "scopes": [],
+      "propertyId": null,
+      "lastUsedAt": null,
+      "dateCreated": "2026-11-29T16:09:04+00:00"
+    },
+    "address": {
+      "id": 42,
+      "url": "https://cli-review-r10.example.com/siren",
+      "events": [],
+      "status": "paused",
+      "dateCreated": "2026-11-29T16:09:04+00:00"
+    },
+    "features": [
+      {
+        "id": 94,
+        "ref": "app:94",
+        "appId": 43,
+        "kind": "postConversionAction",
+        "key": "notify",
+        "name": "Approved conversions",
+        "description": "",
+        "settings": null,
+        "status": "active",
+        "origin": "file",
+        "dateCreated": "2026-11-29T16:09:04+00:00",
+        "dateModified": "2026-11-29T16:09:04+00:00",
+        "eventTypeId": null,
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null,
+        "uses": 0,
+        "openRequests": 0,
+        "usedBy": []
+      },
+      {
+        "id": 95,
+        "ref": "app:95",
+        "appId": 43,
+        "kind": "incentiveType",
+        "key": "pays",
+        "name": "CLI review r10 pays",
+        "description": "",
+        "settings": {
+          "conversionTypes": [
+            "sale"
+          ]
+        },
+        "status": "active",
+        "origin": "file",
+        "dateCreated": "2026-11-29T16:09:04+00:00",
+        "dateModified": "2026-11-29T16:09:04+00:00",
+        "eventTypeId": null,
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null,
+        "uses": 7,
+        "openRequests": 4,
+        "usedBy": [
+          {
+            "record": "program",
+            "id": 74,
+            "name": "CLI review r10 a"
+          },
+          {
+            "record": "program",
+            "id": 76,
+            "name": "CLI review r10 c",
+            "trashed": true
+          },
+          {
+            "record": "program",
+            "id": 77,
+            "name": "CLI review r10 d"
+          }
+        ]
+      }
+    ],
+    "eventsAccess": {
+      "entitled": true,
+      "requiredCapability": null,
+      "requiredPlan": null
+    },
+    "needsAttention": 4,
+    "waitingSales": 4
+  },
+  "app43": {
+    "id": 43,
+    "key": "cli-review-r10",
+    "name": "CLI review r10",
+    "description": "",
+    "status": "inactive",
+    "source": "code",
+    "contacts": [],
+    "dateCreated": "2026-11-29T16:09:04+00:00",
+    "dateModified": "2026-11-29T16:13:08+00:00",
+    "url": "https://cli-review-r10.example.com/siren",
+    "events": [],
+    "scopes": [],
+    "apiKeyPrefix": "sk_live_<redacted>",
+    "apiKey": {
+      "id": 49,
+      "prefix": "sk_live_<redacted>",
+      "lastFour": "b2fe",
+      "scopes": [],
+      "propertyId": null,
+      "lastUsedAt": null,
+      "dateCreated": "2026-11-29T16:09:04+00:00"
+    },
+    "address": {
+      "id": 42,
+      "url": "https://cli-review-r10.example.com/siren",
+      "events": [],
+      "status": "paused",
+      "dateCreated": "2026-11-29T16:09:04+00:00"
+    },
+    "features": [
+      {
+        "id": 95,
+        "ref": "app:95",
+        "appId": 43,
+        "kind": "incentiveType",
+        "key": "pays",
+        "name": "CLI review r10 pays",
+        "description": "",
+        "settings": {
+          "conversionTypes": [
+            "sale"
+          ]
+        },
+        "status": "active",
+        "origin": "file",
+        "dateCreated": "2026-11-29T16:09:04+00:00",
+        "dateModified": "2026-11-29T16:09:04+00:00",
+        "eventTypeId": null,
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null,
+        "uses": 5,
+        "openRequests": 2,
+        "usedBy": [
+          {
+            "record": "program",
+            "id": 74,
+            "name": "CLI review r10 a"
+          },
+          {
+            "record": "program",
+            "id": 76,
+            "name": "CLI review r10 c",
+            "trashed": true
+          },
+          {
+            "record": "program",
+            "id": 77,
+            "name": "CLI review r10 d"
+          }
+        ]
+      }
+    ],
+    "eventsAccess": {
+      "entitled": true,
+      "requiredCapability": null,
+      "requiredPlan": null
+    },
+    "needsAttention": 3,
+    "waitingSales": 2
+  },
+  "tell788ff2c9": {
+    "id": "apr_788ff2c95415c987276acb3b46fe8685",
+    "appId": 43,
+    "feature": "app:94",
+    "kind": "postConversionAction",
+    "mode": "tell",
+    "subject": {
+      "type": "conversion",
+      "id": "5701"
+    },
+    "status": "needs_attention",
+    "sendCount": 0,
+    "answerBy": null,
+    "applyLease": null,
+    "answeredBy": null,
+    "answeredAt": null,
+    "lastError": "The app CLI review r10 is off, so Siren did not tell it. Turn the app on, then send this request again.",
+    "dropReason": null,
+    "dropsAt": null,
+    "createdAt": "2026-11-29T16:13:29+00:00",
+    "data": {
+      "conversion": {
+        "id": 5701,
+        "type": "sale",
+        "status": "complete",
+        "engagementId": 41728,
+        "opportunityId": 39879,
+        "collaboratorId": 519,
+        "transactionId": 7786,
+        "obligationId": 5939
+      },
+      "reward": {
+        "value": 250,
+        "units": "USD",
+        "currency": {
+          "id": "USD",
+          "symbol": "$",
+          "position": "before",
+          "name": "US Dollar",
+          "scale": 2,
+          "decimalPlaces": 2,
+          "type": "monetary"
+        }
+      },
+      "program": {
+        "id": 74,
+        "name": "CLI review r10 a"
+      }
+    },
+    "answer": null,
+    "answeredByUser": null,
+    "attempts": []
+  },
+  "ask15872cf0": {
+    "id": "apr_15872cf0ca1e20d5d4f6f73403af6da0",
+    "appId": 43,
+    "feature": "app:95",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39892:77:t7794"
+    },
+    "status": "needs_attention",
+    "sendCount": 0,
+    "answerBy": null,
+    "applyLease": null,
+    "answeredBy": null,
+    "answeredAt": null,
+    "lastError": "The app CLI review r10 is off, so Siren did not ask it. Turn the app on, then send this request again.",
+    "dropReason": null,
+    "dropsAt": null,
+    "createdAt": "2026-11-29T16:28:51+00:00",
+    "data": {
+      "reason": "sale",
+      "program": {
+        "id": 77,
+        "name": "CLI review r10 d",
+        "units": "USD"
+      },
+      "conversionType": "sale",
+      "opportunity": {
+        "id": 39892
+      },
+      "transaction": {
+        "id": 7794,
+        "status": "complete",
+        "units": "USD",
+        "currency": {
+          "id": "USD",
+          "symbol": "$",
+          "position": "before",
+          "name": "US Dollar",
+          "scale": 2,
+          "decimalPlaces": 2,
+          "type": "monetary"
+        },
+        "total": 500,
+        "lines": [
+          {
+            "id": 10463,
+            "type": "product",
+            "name": "Order",
+            "quantity": 1,
+            "value": 500
+          }
+        ]
+      },
+      "binding": null,
+      "engagements": [
+        {
+          "engagementId": 41741,
+          "collaboratorId": 522,
+          "score": 100,
+          "createdDate": "2026-11-29T16:28:50+00:00"
+        }
+      ]
+    },
+    "answer": null,
+    "answeredByUser": null,
+    "attempts": []
+  },
+  "program77Trashed": {
+    "id": 77,
+    "name": "CLI review r10 d",
+    "description": "",
+    "status": "deleted",
+    "units": "USD",
+    "incentiveType": {
+      "id": "app:95",
+      "name": "Your apps"
+    },
+    "incentiveResolverType": {
+      "id": "newestBindingWins",
+      "name": "Newest engagement wins"
+    },
+    "createdDate": "2026-11-29T16:09:27+00:00",
+    "modifiedDate": "2026-11-29T16:09:27+00:00",
+    "incentiveTypeArgs": {
+      "activeConversionTypes": "[\"sale\"]"
+    }
+  },
+  "program77Restored": {
+    "id": 77,
+    "name": "CLI review r10 d",
+    "description": "",
+    "status": "inactive",
+    "units": "USD",
+    "incentiveType": {
+      "id": "app:95",
+      "name": "Your apps"
+    },
+    "incentiveResolverType": {
+      "id": "newestBindingWins",
+      "name": "Newest engagement wins"
+    },
+    "createdDate": "2026-11-29T16:09:27+00:00",
+    "modifiedDate": "2026-11-29T16:09:27+00:00",
+    "incentiveTypeArgs": {
+      "activeConversionTypes": "[\"sale\"]"
+    }
+  },
+  "refusalTrashed": {
+    "error": {
+      "message": "The program this sale waits on is in the trash, so Siren didn't use this answer. Restore the program and answer again.",
+      "code": "app_request_program_trashed",
+      "context": {}
+    }
+  },
+  "refusalNotResendable": {
+    "error": {
+      "message": "This request cannot be sent again: it was delivered or applied, or its app is off.",
+      "code": "app_request_not_resendable",
+      "context": {}
+    }
+  }
+}

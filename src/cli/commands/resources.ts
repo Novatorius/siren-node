@@ -23,7 +23,7 @@ import { FORMATTED_SUFFIX, currenciesFor, currencyDecimalPlaces, holdsMoney, isA
 import type { CurrencyDefinitions } from '../money';
 import { holdsPayouts, pairedForJson, payoutsAsMoney } from '../record-money';
 import { withIsoTimes } from '../times';
-import { appIncentiveRef, conversionTypesOf } from '../feature-picks';
+import { appIncentiveRef, conversionTypesOf, restoreSteps } from '../feature-picks';
 import { awardSale, shortId } from './requests';
 
 /*
@@ -1523,33 +1523,43 @@ function registryRows(record: Record<string, unknown>): Array<Record<string, unk
 
 /**
  * After a program's delete, the open asks Siren still holds about its
- * sales (review round 9, C9-n6). Siren keeps such an ask open, and an
- * answer to it pays nothing, since the program is deleted (C9-2). One ask
- * gets the line that closes it, and more get the list. Read only for a
- * program whose answer names an app's incentive, so other deletes cost no
- * more reads.
+ * sales (review round 9, C9-n6). Siren answers a program's first delete
+ * with the program, now in the trash, and from PR 1188's 4ceacdc60d holds
+ * its asks until a restore or a purge, and takes no answer for them
+ * (review round 10, C10-2). So that delete names the restore and the
+ * turn-on. Siren answers the second delete, the purge, with no body, and
+ * drops the asks within five minutes, so the line says the sales earn
+ * nothing, as round 9 said. The first is read only for a program whose
+ * answer names an app's incentive, so other deletes cost no more reads.
  */
 async function deletedProgramAsks(input: CommandInput, run: CommandContext, path: string, answer: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<void> {
   const id = /^\/programs\/(\d+)\/?$/.exec(path)?.[1];
+  if (id === undefined) return;
+  const trashed = isObject(answer);
   // Siren answers a program's first delete with the program, and only one that paid through an app's incentive has asks.
-  if (id === undefined || !isObject(answer) || appIncentiveRef(answer.incentiveType) === undefined) return;
+  if (trashed && appIncentiveRef(answer.incentiveType) === undefined) return;
   const pages = await Promise.all(['pending', 'sent', 'needs_attention'].map((status) => read('/apps/requests', { status, limit: '100' }).catch(() => undefined)));
   const asks = pages
     .flatMap((page) => (isObject(page) && Array.isArray(page.requests) ? page.requests.filter(isObject) : []))
     .filter((row) => row.kind === 'incentiveType' && isObject(row.subject) && awardSale({ type: String(row.subject.type), id: String(row.subject.id) })?.program === Number(id));
   if (asks.length === 0) return;
   const style = styleFor(input.io, 'stdout', {});
-  if (asks.length === 1) {
-    const short = shortId(String(asks[0]!.id));
-    const subject = asks[0]!.subject as Record<string, unknown>;
-    const sale = awardSale({ type: String(subject.type), id: String(subject.id) })?.sale;
-    // Siren's fix on PR 1188 (aefb664406) drops it within five minutes and refuses its answer, as the round 9 fix walk saw.
-    run.aside(style, `Siren drops its ask ${short} about sale ${String(sale)} within five minutes, and the sale earns nothing from the app.`);
-    run.aside(style, style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`));
+  const one = asks.length === 1;
+  const short = shortId(String(asks[0]!.id));
+  const subject = asks[0]!.subject as Record<string, unknown>;
+  const sale = awardSale({ type: String(subject.type), id: String(subject.id) })?.sale;
+  const shows = one ? style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`) : style.next(`${style.command(unbroken(run.command('apps requests --all')))} lists them.`);
+  if (trashed) {
+    const asked = one ? `its ask ${short} about sale ${String(sale)}` : `its ${asks.length} asks about its sales`;
+    run.aside(style, `Program ${id} is in the trash, so Siren holds ${asked} and takes no answer for ${one ? 'it' : 'them'}. Restore the program and turn it on, then answer.`);
+    for (const step of restoreSteps(Number(id), (words) => run.command(words))) run.aside(style, style.next(step.command === undefined ? step.words : `${style.command(step.command)} ${step.words}`));
+    run.aside(style, shows);
     return;
   }
-  run.aside(style, `Siren drops its ${asks.length} asks about its sales within five minutes, and those sales earn nothing from the app.`);
-  run.aside(style, style.next(`${style.command(unbroken(run.command('apps requests --all')))} lists them.`));
+  // A purge drops them within five minutes, and Siren refuses their answers, as the round 9 fix walk saw.
+  if (one) run.aside(style, `Siren drops its ask ${short} about sale ${String(sale)} within five minutes, and the sale earns nothing from the app.`);
+  else run.aside(style, `Siren drops its ${asks.length} asks about its sales within five minutes, and those sales earn nothing from the app.`);
+  run.aside(style, shows);
 }
 
 /**

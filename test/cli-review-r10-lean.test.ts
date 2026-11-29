@@ -1,0 +1,69 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { HttpRequest, HttpResponse } from '../src/http';
+import { harness, session } from './cli-fakes';
+import { reply } from './http-fakes';
+
+/*
+ * Review round 10 (Source 17146) on the branch with the record commands.
+ * C10-2: `programs delete 77` said "Siren drops its ask 15872cf0 about sale
+ * 7794 within five minutes, and the sale earns nothing from the app." From
+ * PR 1188's 4ceacdc60d the first delete puts the program in the trash, and
+ * Siren holds its asks until a restore or a purge. The restore brings the
+ * program back off, and an answer then pays nothing (C10-n12).
+ */
+const r10 = JSON.parse(readFileSync(new URL('./fixtures/review-r10.json', import.meta.url), 'utf8')) as Record<string, any>;
+const UAT = 'https://uat.example.com/siren/v1';
+const flat = (text: string) => text.replace(/\s+/g, ' ');
+const ask = (() => {
+  const { data: _data, answer: _answer, answeredByUser: _user, attempts: _attempts, ...row } = r10.ask15872cf0 as Record<string, unknown>;
+  return row;
+})();
+
+function live(route: (request: HttpRequest, path: string, query: Record<string, string>) => HttpResponse | undefined) {
+  const h = harness([], { edition: 'production', env: { SIREN_BASE_URL: UAT } });
+  h.signedIn({ [UAT]: session({ baseUrl: UAT, edition: 'production', orgSlug: 'uat-org' }) });
+  h.http.send = async (request) => {
+    h.http.requests.push(request);
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/^\/siren\/v1/, '');
+    return route(request, path, Object.fromEntries(url.searchParams)) ?? reply(404, { error: { message: `The fake has no ${request.method} ${path}.` } });
+  };
+  return h;
+}
+
+const route = (deleted: HttpResponse) =>
+  live((request, path, query) => {
+    if (request.method === 'DELETE' && path === '/programs/77') return deleted;
+    if (path === '/apps/requests') return reply(200, { requests: [ask].filter((one) => one.status === query.status) });
+    return undefined;
+  });
+
+describe("review round 10, C10-2: a program delete with a held ask", () => {
+  it('the first delete, to the trash, says Siren holds the ask, and gives the restore and the turn-on as commands', async () => {
+    const h = route(reply(200, r10.program77Trashed));
+    expect(await h.run(['programs', 'delete', '77', '--yes', '--live']), h.err()).toBe(0);
+    const all = flat(`${h.out()}${h.err()}`);
+    expect(all).toContain('Deleted program 77 · CLI review r10 d.');
+    expect(all).toContain('Program 77 is in the trash, so Siren holds its ask 15872cf0 about sale 7794 and takes no answer for it. Restore the program and turn it on, then answer.');
+    expect(all).toContain('siren programs bulk restore 77 --yes --live restores program 77.');
+    expect(all).toContain('siren programs update 77 -d status=active --live then turns it on, since a restored program comes back off.');
+    expect(all).toContain('siren apps requests 15872cf0 shows it.');
+    expect(all).not.toMatch(/drops|earns nothing/);
+  });
+
+  it('the purge, which Siren answers 204, keeps round 9\'s words', async () => {
+    const h = route(reply(204));
+    expect(await h.run(['programs', 'delete', '77', '--yes', '--live']), h.err()).toBe(0);
+    expect(flat(`${h.out()}${h.err()}`)).toContain('Siren drops its ask 15872cf0 about sale 7794 within five minutes, and the sale earns nothing from the app.');
+  });
+
+  it('the restore command runs as printed', async () => {
+    const h = live((request, path) => (request.method === 'POST' && path === '/programs/bulk' ? reply(200, { success: true, affected: 1 }) : undefined));
+    expect(await h.run(['programs', 'bulk', 'restore', '77', '--yes', '--live']), h.err()).toBe(0);
+    const sent = h.http.requests.find((request) => request.method === 'POST');
+    expect(JSON.parse(String(sent?.body))).toEqual({ action: 'restore', ids: [77] });
+    const h2 = live((request, path) => (request.method === 'PUT' || request.method === 'PATCH' || request.method === 'POST' ? (path === '/programs/77' ? reply(200, r10.program77Restored) : undefined) : path === '/programs/77' ? reply(200, r10.program77Restored) : undefined));
+    expect(await h2.run(['programs', 'update', '77', '-d', 'status=active', '--live']), h2.err()).toBe(0);
+  });
+});
