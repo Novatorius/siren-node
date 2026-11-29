@@ -1340,6 +1340,29 @@ export interface AppRequestDetail extends AppRequestRecord {
   answer: Record<string, unknown> | null;
   /** The person behind a `user:{id}` answer, or null when the app answered, before an answer, or when that user is gone. */
   answeredByUser: { id: number; email: string } | null;
+  /**
+   * Each send's delivery, newest first (GetAppRequest at Siren PR 1188).
+   * Empty before the first send. An older Siren leaves it out.
+   */
+  attempts?: AppRequestAttempt[];
+}
+
+/** One send of a request as `GET /apps/requests/{requestKey}` lists it in `attempts`. */
+export interface AppRequestAttempt {
+  /** The send's number, from 1. */
+  send: number;
+  /** `pending` until a try ends, then `delivered` or `failed`. */
+  status: 'pending' | 'delivered' | 'failed' | (string & {});
+  /** How many times Siren tried this send. */
+  tries: number;
+  httpStatus: number | null;
+  /** The last try's error, such as "The host name in the URL could not be found.", or null. */
+  error: string | null;
+  queuedAt: string | null;
+  lastTriedAt: string | null;
+  /** When Siren tries this send again, or null when it won't. */
+  nextTryAt: string | null;
+  deliveredAt: string | null;
 }
 
 /** Filters and paging for `apps.requests.list()`. */

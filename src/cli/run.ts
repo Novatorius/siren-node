@@ -404,10 +404,11 @@ const SPECS: Record<Command, CommandSpec> = {
     options: { body: { type: 'string' }, file: { type: 'string' } },
     flags: {
       // Review round 4, C4-n7: the body an incentive ask takes, in Siren's words (AppIncentiveTypeQuestion).
-      body: ['--body <json>', 'The answer as JSON. An incentive ask takes "outcome" "award" or "none", and with "award" its "units", its "pool" in cents and the "engagementIds" it pays'],
+      body: ['--body <json>', 'The answer as JSON. An incentive ask takes "outcome" "award" or "none", and with "award" its "units", its "pool" in the currency\'s smallest unit, such as cents for USD, and the "engagementIds" it pays'],
       file: ['--file <path>', 'A file that holds the answer as JSON'],
     },
-    examples: [`siren apps answer 182d1e9d --body '{"outcome":"none"}'`, 'siren apps answer 182d1e9d --file answer.json'],
+    // Review round 6, C6-n9: an answer is a change, so on a live Siren it takes --live, as apps close's examples show.
+    examples: [`siren apps answer 182d1e9d --body '{"outcome":"none"}' --live`, 'siren apps answer 182d1e9d --file answer.json --live'],
     positionals: [1, 1],
     sessionOnly: true,
     run: requests.appsAnswer,
@@ -425,12 +426,12 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'apps resend': {
     usage: 'apps resend <request id>',
-    summary: 'Send a request again.',
+    summary: 'Send a request again. The id may be its first 8 characters, as apps requests prints it.',
     group: 'Requests',
     short: 'Send a request again',
     options: {},
     flags: {},
-    examples: ['siren apps resend apr_0123456789abcdef0123456789abcdef'],
+    examples: ['siren apps resend 182d1e9d --live', 'siren apps resend apr_0123456789abcdef0123456789abcdef --live'],
     positionals: [1, 1],
     run: requests.appsResend,
   },
@@ -1083,7 +1084,8 @@ function helpText(style: Style): string {
         style.width,
       ),
     ),
-    ...section(style, 'Examples', ['  $ siren login', '  $ siren apps init', '  $ siren apps apply']),
+    // Review round 6, C6-n9: apply is a change, so on a live Siren it takes --live.
+    ...section(style, 'Examples', ['  $ siren login', '  $ siren apps init', '  $ siren apps apply', '  $ siren apps apply --live']),
     ...section(style, 'Learn more', learnMore(style, true)),
   ].join('\n');
 }
