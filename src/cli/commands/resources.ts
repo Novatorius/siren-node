@@ -1566,7 +1566,9 @@ function deletedWords(record: Record<string, unknown>, what: string, id: unknown
     if (record.archived !== true && feature.status !== 'archived') return `Deleted ${named}.`;
     const users = Array.isArray(feature.usedBy) ? (feature.usedBy as unknown[]).filter(isObject) : [];
     const records = users.map((use) => `${clean(String(use.record ?? 'record'))} ${clean(String(use.id ?? ''))}`.trim());
-    const listed = records.length === 0 ? '' : ` ${upperFirst(records.length === 1 ? records[0]! : `${records.slice(0, -1).join(', ')} and ${records.at(-1)!}`)} still ${records.length === 1 ? 'selects' : 'select'} it.`;
+    // Review round 8, C8-1: Siren's uses counts open asks with records, so a feature no record selects is kept for its open asks.
+    const asks = records.length === 0 && typeof feature.uses === 'number' && feature.uses > 0 ? ' No record selects it, and Siren keeps it while its open asks wait.' : '';
+    const listed = records.length === 0 ? asks : ` ${upperFirst(records.length === 1 ? records[0]! : `${records.slice(0, -1).join(', ')} and ${records.at(-1)!}`)} still ${records.length === 1 ? 'selects' : 'select'} it.`;
     return `Archived ${named}.${listed}`;
   }
   const nameKey = ['name', 'fullName', 'nickname', 'email', 'key'].find((key) => typeof record[key] === 'string' && record[key] !== '');
