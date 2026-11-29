@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseAppFile } from '../src/cli/app-file';
 import { runCli } from '../src/cli/run';
+import { Style } from '../src/cli/style';
+import { CliRefusal } from '../src/cli/targets';
 import { harness, session } from './cli-fakes';
 import { APP_KEY, appRecord } from './apps-siren-answers';
 import { reply } from './http-fakes';
@@ -283,5 +285,21 @@ describe('review round 5, the nits on feat/apps', () => {
     expect(await h.run(['login', '--help'])).toBe(0);
     expect(h.out()).toContain('--base-url');
     expect(h.out().replace(/\s+/g, ' ')).toContain('needs no --live, even on a live Siren');
+  });
+});
+
+describe('review round 5 fix walk: a refusal never wraps its command or ends it with a full stop on its own line', () => {
+  const rich = new Style({ tty: true, columns: 80, env: { TERM: 'xterm-256color' } });
+  const strip = (text: string) => text.replace(/\u001b\[[\d;?]*[A-Za-z]/g, '');
+
+  it('puts a long command whole on a line of its own, with no full stop, under its words', () => {
+    const refusal = new CliRefusal('cli-fix-r5 is still in use, so Siren kept it.', { why: 'Program 47 still pays through app:72.', fixLead: 'Once program 47 pays another way, run', fix: 'siren apps delete cli-fix-r5 --yes --base-url https://uat.example.com/siren/v1 --live' });
+    const lines = strip(rich.error(refusal, false)).trimEnd().split('\n');
+    expect(lines.slice(-2)).toEqual(['› Once program 47 pays another way, run this:', '  siren apps delete cli-fix-r5 --yes --base-url https://uat.example.com/siren/v1 --live']);
+  });
+
+  it('keeps a short command in its sentence', () => {
+    const refusal = new CliRefusal('Nothing was turned off.', { why: 'It needs a yes.', fix: 'siren apps off acme --yes --live' });
+    expect(strip(rich.error(refusal, false)).trimEnd().split('\n').at(-1)).toBe('› Run siren apps off acme --yes --live.');
   });
 });
