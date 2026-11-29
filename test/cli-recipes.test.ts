@@ -488,7 +488,8 @@ describe('siren recipes preview of a recipe whose records this organization alre
     const next = h.err().slice(h.err().indexOf('Next'));
     expect(next.indexOf('siren programs list')).toBeGreaterThan(-1);
     expect(next.indexOf('siren programs list')).toBeLessThan(next.indexOf('siren recipes apply setup.json --again --copy'));
-    expect(next).toContain('make the copies anyway');
+    // Review round 5, C5-n8: the step says what --again is for.
+    expect(next).toContain('make copies, applying it again if Siren applied it before');
   });
 
   it('offers to change the one program here when only one shares a name (review round 2, C2-10)', async () => {

@@ -233,7 +233,8 @@ function copySteps(run: CommandContext, out: Style, given: string, copies: reado
         ? { text: out.command(run.command(`${copy.list} get ${copy.ids[0]}`)), aside: `see the ${copy.one} here` }
         : { text: out.command(run.command(`${copy.list} list`)), aside: `see the ${copy.many} here` },
     ),
-    { text: out.command(run.command(`recipes apply ${given} --again --copy${yes}`)), aside: 'make the copies anyway' },
+    // Review round 5, C5-n8: --again is there for a recipe Siren applied before, which a name here hints at, so the step says what it is for.
+    { text: out.command(run.command(`recipes apply ${given} --again --copy${yes}`)), aside: 'make copies, applying it again if Siren applied it before' },
   ];
 }
 
