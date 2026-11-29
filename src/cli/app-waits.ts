@@ -128,12 +128,18 @@ export async function readWaiting(run: Pick<CommandContext, 'siren'>, waiting: W
  */
 export async function withStandings(run: Pick<CommandContext, 'siren'>, requests: OpenRequest[], rows: readonly AppRequestRecord[], apps?: readonly App[]): Promise<OpenRequest[]> {
   const standings = rows.length === 0 ? new Map<string, { program: number; standing: AskStanding }>() : await askStandingsOf(run, rows).catch(() => new Map<string, { program: number; standing: AskStanding }>());
-  const tells = rows.filter((row) => row.mode === 'tell');
+  const tells = requests.filter((one) => one.mode === 'tell');
   const known = apps ?? (tells.length === 0 ? [] : await run.siren().apps.list().catch(() => [] as App[]));
-  const appOf = new Map(rows.map((row) => [row.id, known.find((app) => app.id === row.appId)] as const));
+  // A request read whole names its app, and one the tool couldn't read is found by its feature's `app:{id}`.
+  const rowOf = new Map(rows.map((row) => [row.id, row] as const));
+  const appFor = (one: OpenRequest): App | undefined => {
+    const row = rowOf.get(one.id);
+    if (row !== undefined) return known.find((app) => app.id === row.appId);
+    return one.feature === null ? undefined : known.find((app) => app.features.some((item) => item.ref === one.feature));
+  };
   return requests.map((one) => {
     const standing = standings.get(one.id);
-    const app = appOf.get(one.id);
+    const app = appFor(one);
     const withApp = app === undefined ? one : { ...one, app: { key: app.key, off: app.status === 'inactive' } };
     return standing === undefined ? withApp : { ...withApp, program: { id: standing.program, standing: standing.standing } };
   });
