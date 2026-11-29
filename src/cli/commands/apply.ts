@@ -540,7 +540,6 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   }
 
   // The shell wins over .env beside the file, as Node's --env-file and dotenv do.
-  // The shell wins over .env beside the file, as Node's --env-file and dotenv do.
   const folder = dirname(path);
   const lines = await appVariableLines(folder, '.env');
   const fromFile = Object.fromEntries(Object.entries(lines).map(([name, { value }]) => [name, value]));
