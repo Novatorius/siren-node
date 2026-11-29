@@ -1665,6 +1665,8 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
   const status = app?.status;
   const picks = (app?.features ?? []).flatMap((item) => pickingRecords(item).map((use) => ({ use, ref: item.ref, kind: item.kind })));
   const steps: string[] = [];
+  /** The programs that still pay through the app once their lines run. */
+  const paying: string[] = [];
   if (picks.length > 0) {
     const names = await namedPicks(run, picks.map(({ use }) => use));
     // Review round 3, C3-3: one line per record, taking every feature of this app off it at once.
@@ -1676,6 +1678,7 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
       records.set(id, entry);
     }
     const groups = [...records.values()];
+    paying.push(...groups.filter(({ use, features }) => use.record === 'program' && features.some((feature) => feature.kind === 'incentiveType')).map(({ use }) => String(use.id)));
     // A deleted program still holds its picks, so it says so.
     why.splice(0, 1, ...groups.map(({ use, features }) => `${upperFirst(clean(pickingWords(use))).replace(/, deleted$/, ', though deleted,')} still selects ${listedWords(features.map((feature) => feature.ref))}.`));
     const http = createHttpTransport({ accessToken: new CallbackAccessTokenSource(() => run.accessToken(), () => run.refresh()), httpClient: run.io.httpClient, baseUrl: run.target.baseUrl });
@@ -1684,14 +1687,15 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
   }
   const deleteAgain = run.command(`apps delete ${key} --yes`);
   if (steps.length > 0) {
+    // Review round 5, C5-4: a program that still pays through the app keeps it after the first line, so the delete
+    // waits until that program pays another way, and "then" is said only when the lines before it are enough.
     // Each record's line on its own, then the delete, with turning it off as the other way.
     return new CliRefusal(headline, {
       why: why.join(' '),
       steps,
-      fixLead: 'Then run',
-      fix: deleteAgain,
-      fixWords: 'again',
-      ...(status === 'inactive' ? {} : { note: `${run.command(`apps off ${key}`)} turns it off instead, and keeps what it already did.` }),
+      ...(paying.length === 0 ? { fixLead: 'Then run', fix: deleteAgain, fixWords: 'again' } : { fixLead: `Once ${paying.length === 1 ? `program ${paying[0]} pays` : `programs ${listedWords(paying)} pay`} another way, run`, fix: deleteAgain }),
+      // Review round 5, C5-6: the other way in one short line.
+      ...(status === 'inactive' ? {} : { note: `${run.command(`apps off ${key}`)} turns it off and keeps what it did.` }),
     });
   }
   const change = 'change each record that selects those features to another choice, then run';

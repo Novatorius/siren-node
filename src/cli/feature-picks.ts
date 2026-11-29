@@ -178,7 +178,8 @@ const dPair = (field: string, value: unknown): string => {
  * picks another for the person (review round 4, C4-5). The line pauses an
  * active program instead, with `status`, and a second line says it still
  * pays through the app until the person picks another way to pay, and
- * where the choices are. Every field the line sets is one `programs update
+ * where the choices are. Each command is a line of its own (review round 5,
+ * C5-4). Every field the line sets is one `programs update
  * --help` lists, and the command ends its line, so a copy takes no comma.
  * `command` turns words into a command line with the flags that reach the
  * same Siren.
@@ -222,15 +223,14 @@ export async function unpickLines(
   const plural = use.record === 'program' ? 'programs' : 'distributors';
   const taken = features.map((feature) => feature.ref).filter((ref) => !paying.includes(ref));
   const lines: string[] = [];
+  // Review round 5, C5-4 and C5-6: each command sits on a line of its own, so a copy of one line is the whole
+  // command, and each sentence is short enough to stay on one line at 80 columns.
   if (data.length > 0) {
-    const run = unbroken(command(`${plural} update ${id} ${data.map(([field, value]) => dPair(field, value)).join(' ')}`));
     const what = taken.length === 0 ? `pause ${use.record} ${id}` : `take ${listed(taken)} off ${use.record} ${id}${pauses ? ' and pause it' : ''}`;
-    lines.push(`To ${what}, run ${run}`);
+    lines.push(`To ${what}, run`, unbroken(command(`${plural} update ${id} ${data.map(([field, value]) => dPair(field, value)).join(' ')}`)));
   }
   if (paying.length > 0) {
-    lines.push(
-      `Program ${id} still pays through ${listed(paying)}, so Siren keeps the app until you pick another way to pay. ${unbroken(command('get /incentives/types'))} lists them, and ${unbroken('siren programs update --help')} shows incentiveType and incentiveTypeArgs.`,
-    );
+    lines.push(`Program ${id} still pays through ${listed(paying)}. Give it another incentiveType from`, unbroken(command('get /incentives/types')));
   }
   return lines;
 }

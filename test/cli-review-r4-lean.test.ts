@@ -145,7 +145,7 @@ describe('review round 4, C4-5: apps delete never picks a way to pay for the per
     expect(said).not.toContain('saleTransactionPercentage');
     expect(said).not.toMatch(/--live,/);
     expect(flat(said)).toContain(`To take app:60 off program 37 and pause it, run siren programs update 37 -d status=inactive -d 'postConversionActions=[{"type":"app:62"}]' --live`);
-    expect(flat(said)).toContain('Program 37 still pays through app:61, so Siren keeps the app until you pick another way to pay. siren get /incentives/types lists them');
+    expect(flat(said)).toContain('Program 37 still pays through app:61. Give it another incentiveType from siren get /incentives/types Once program 37 pays another way, run siren apps delete acme-payouts --yes --live.');
     // In a 120-column terminal, for the review's program, whose actions were all this app's, the command sits
     // whole on its own line, under 100 columns. Prose wraps to the terminal.
     const tty = harness([reply(409, IN_USE), reply(200, app), reply(200, { id: 37, name: 'CLI review r4', status: 'active' }), reply(200, { postConversionActions: [{ type: 'app:60' }] })], { edition: 'production', env: { SIREN_BASE_URL: UAT, TERM: 'xterm-256color' } });
