@@ -197,7 +197,8 @@ describe("review round 11: the program Siren's context names is the one the step
   });
 
   it("an answer in a group whose app program is in the trash turns the fallback on, and never restores the app's program", async () => {
-    const h = live(siren(r10.app43, [r10.ask15872cf0], TRASHED, refused('app_request_program_inactive', 'turn_on_answer', FALLBACK)));
+    // Program 77 sits in a group, as an app program with a fallback does.
+    const h = live(siren(r10.app43, [r10.ask15872cf0], { '/programs/77': { ...r10.program77Trashed, programGroupId: 9 } }, refused('app_request_program_inactive', 'turn_on_answer', FALLBACK)));
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
     const err = h.err();
     expect(err).toContain('siren: Program 77 is in the trash, so this sale goes on to program 88 · Fallback in its group, and that program is off, so Siren took no answer and keeps the ask open. Turn the program on, then answer it.');
@@ -217,7 +218,7 @@ describe("review round 11: the program Siren's context names is the one the step
   });
 
   it('a resend in that group turns the fallback on, then sends it again', async () => {
-    const h = live(siren(r10.app43, [r10.ask15872cf0], TRASHED, refused('app_request_program_inactive', 'turn_on_resend', FALLBACK, '/resend')));
+    const h = live(siren(r10.app43, [r10.ask15872cf0], { '/programs/77': { ...r10.program77Trashed, programGroupId: 9 } }, refused('app_request_program_inactive', 'turn_on_resend', FALLBACK, '/resend')));
     expect(await h.run(['apps', 'resend', '15872cf0', '--base-url', UAT, '--live'])).toBe(1);
     const err = h.err();
     expect(err).toContain('Program 77 is in the trash, so this sale goes on to program 88 · Fallback in its group, and that program is off, so Siren sent nothing and keeps the ask open.');
