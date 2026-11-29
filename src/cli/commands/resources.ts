@@ -21,6 +21,7 @@ import type { FieldGuide } from '../record-values';
 import { FORMATTED_SUFFIX, currenciesFor, holdsMoney, isAmountField, withMoney, withMoneyText } from '../money';
 import { holdsPayouts, pairedForJson, payoutsAsMoney } from '../record-money';
 import { withIsoTimes } from '../times';
+import { appIncentiveRef, conversionTypesOf } from '../feature-picks';
 
 /*
  * `siren <resource> <op>`, generated from Siren's openapi.json into
@@ -1110,16 +1111,11 @@ async function withPicks(plan: Plan, body: unknown, read: (path: string, query: 
 /** The conversion types an app's incentive structure can pay, in Siren's order (AppIncentiveType::CONVERSION_TYPES). */
 const APP_CONVERSION_TYPES: readonly string[] = ['sale', 'lead', 'renewal'];
 
-/** The `app:{id}` an incentive type names, raw or in Siren's label such as `Your apps (app:61)`, or undefined. */
-function appRefIn(value: unknown): string | undefined {
-  return typeof value === 'string' ? /\b(app:\d+)\b/.exec(value)?.[1] : undefined;
-}
+/** The `app:{id}` an incentive type names, as Siren's object, bare, or in a label, or undefined. */
+const appRefIn = appIncentiveRef;
 
-/** The conversion types `args` names, or undefined when it names none. */
-function conversionTypesIn(args: unknown): string[] | undefined {
-  const types = isObject(args) ? args.activeConversionTypes : undefined;
-  return Array.isArray(types) && types.length > 0 ? types.map(String) : undefined;
-}
+/** The conversion types `args` names, or undefined when it names none. Siren answers them as JSON text. */
+const conversionTypesIn = conversionTypesOf;
 
 /** The app and feature that own `ref`, from GET /apps, or undefined when the read fails or none does. */
 async function featureOf(ref: string, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<{ app: string; feature: string; conversionTypes: string[] } | undefined> {
