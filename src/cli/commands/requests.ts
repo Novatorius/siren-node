@@ -499,6 +499,7 @@ export interface AskProgramRead {
   name?: unknown;
   status?: unknown;
   incentiveType?: unknown;
+  programGroupId?: unknown;
 }
 
 /**
@@ -515,7 +516,7 @@ export async function askProgramsOf(run: Pick<CommandContext, 'siren'>, ids: Ite
       .slice(0, 20)
       .map(async (id) => {
         try {
-          found.set(id, (await siren.programs.retrieve(id, { fields: ['id', 'name', 'status', 'incentiveType'] })) as AskProgramRead);
+          found.set(id, (await siren.programs.retrieve(id, { fields: ['id', 'name', 'status', 'incentiveType', 'programGroupId'] })) as AskProgramRead);
         } catch (error) {
           if (error instanceof NotFoundError) found.set(id, null);
         }
