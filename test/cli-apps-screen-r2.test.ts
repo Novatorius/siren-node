@@ -132,7 +132,7 @@ describe('Apps screen review, round 2: the plan and the file', () => {
       `      program 27 · Old partners, in the trash ${link(27)}`,
       '      and 1 more',
       // Review round 10, C10-2: from PR 1188's 4ceacdc60d a restore brings a trashed program back, so the line claims nothing it earns.
-      '    Program 27 is in the trash, and keeps acme-pay archived until you purge it or give it another incentiveType.',
+      '    Program 27 is in the trash, and keeps acme-pay archived until you give it another incentiveType.',
     ];
 
     const asked = harness([reply(200, have)], { env: URL_ENV, interactive: true, typed: ['no'] });

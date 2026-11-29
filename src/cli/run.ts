@@ -14,6 +14,7 @@ import type { HookCard } from './hook';
 import type { CliIo } from './io';
 import { CliRefusal, CliUsageError, LIVE_BASE_URL, commandLine, fixSentence, hostName, httpDetail, resolveTarget } from './targets';
 import { nearest } from './suggest';
+import { unknownCodeWords } from './refusal-fields';
 import { Style, clean, hanging, styleFor, wrapWords } from './style';
 import { ConnectionError, NotFoundError, SirenError } from '../errors';
 import { SANDBOX_BASE_URL } from '../http';
@@ -827,6 +828,9 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: C
     return new CliRefusal(said, { why: `${host} sent the tool somewhere else, so nothing more was sent.`, fixText: 'Check the address. A Siren answers its routes where they are. --verbose shows the code.', detail });
   }
   if (error.statusCode === 409) {
+    // A code this SDK doesn't know, as a newer Siren sends, prints with the fields Siren sent beside it.
+    const unknown = unknownCodeWords(error.code, error.data);
+    if (unknown !== undefined) return new CliRefusal(said, { why: `${host} refused it, so nothing more was sent. ${unknown}`, fixText: 'Fix what it names, then run the command again.', detail });
     return new CliRefusal(said, { why: `${host} refused it, so nothing more was sent.`, fixText: '--verbose shows the code.', detail });
   }
   // Review round 3, C3-n19: an answer that names nothing to fix, such as "Not found.", gets no line that says to fix what it names.

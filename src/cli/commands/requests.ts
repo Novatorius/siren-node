@@ -8,6 +8,7 @@ import { APP_FILE_NAME } from '../app-file';
 import { appIncentiveRef, askStanding, askStandingWords, restoreSteps } from '../feature-picks';
 import type { AskStanding, Step } from '../feature-picks';
 import { kindLabel, kindName } from '../app-kinds';
+import { KNOWN_REFUSAL_CODES as KNOWN_CODES, unknownCodeWords } from '../refusal-fields';
 import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
 import { clean, styleFor, unbroken, visibleLength, wrapWords } from '../style';
@@ -1174,7 +1175,7 @@ async function movedProgramRefusal(run: ReturnType<typeof contextOf>, error: unk
   const said = sentence(clean(error.message.replace(/^Siren: /, '')));
   const headline = standing === 'deleted' ? `Program ${programId} is deleted, so Siren took no answer.` : `Program ${programId} no longer pays through ${clean(request.feature)}, so Siren took no answer.`;
   return new CliRefusal(headline, {
-    why: `${said}${code === undefined || KNOWN_CODES.has(code) ? '' : ` Siren's code: ${code}.`}`,
+    why: `${said}${((words) => (words === undefined ? '' : ` ${words}`))(unknownCodeWords(code, error.data))}`,
     fix: run.command(`apps requests ${id}`),
     fixWords: 'to see where it stands',
   });
@@ -1186,8 +1187,6 @@ function sentence(text: string): string {
   return trimmed === '' || /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-/** Every code this SDK knows, so a refusal with any other one prints the code beside Siren's message. */
-const KNOWN_CODES: ReadonlySet<string> = new Set<string>([...Object.values(AppErrorCode), ...Object.values(ErrorCode)]);
 
 /**
  * The refusal `apps answer` prints for an error from the answer route. A
@@ -1218,7 +1217,7 @@ function answerRefusal(run: ReturnType<typeof contextOf>, error: unknown, id: st
     return new CliRefusal('This request only told the app something, so it takes no answer.', { why: '', fix: run.command(`apps requests ${id}`), fixWords: 'to see where it stands' });
   }
   if (code !== undefined && !KNOWN_CODES.has(code)) {
-    return new CliRefusal('Siren refused the answer.', { why: `${clean(error.message)} Siren's code: ${code}.`, fix: run.command(`apps requests ${id}`), fixWords: 'to see where it stands' });
+    return new CliRefusal('Siren refused the answer.', { why: `${sentence(clean(error.message.replace(/^Siren: /, '')))} ${unknownCodeWords(code, error.data)!}`, fix: run.command(`apps requests ${id}`), fixWords: 'to see where it stands' });
   }
   return error;
 }
