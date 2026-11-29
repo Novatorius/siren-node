@@ -35,7 +35,7 @@ describe('apps-sdk-followups-1: an archived item', () => {
     // Review round 4, C4-7: the answer lists only what this apply changed, so the unchanged payout feature stays out.
     expect(lines.some((line) => /^  acme-ledger /.test(line)), h.out()).toBe(false);
     expect(h.err().replace(/\n  /g, ' ')).toContain(
-      'Siren keeps an archived feature while a record selects it, and never calls it. ' +
+      'Siren keeps an archived feature while a record selects it or an open ask waits on it, and never calls it. ' +
         'Name it in siren.app.json again and run siren apps apply to bring it back.',
     );
     expect(h.err().match(/keeps an archived feature/g)).toHaveLength(1);

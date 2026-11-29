@@ -121,7 +121,9 @@ function minutes(value: number | undefined): string {
 }
 
 /** The fields of a feature that differ from what Siren holds, each with its old and new value. */
-function featureDifferences(have: AppFeature, want: AppFeatureDeclaration): string[] {
+function featureDifferences(held: AppFeature, want: AppFeatureDeclaration): string[] {
+  // A feature with no settings of its own, such as a post-conversion action, may hold null.
+  const have = { ...held, settings: held.settings ?? {} };
   const differences: string[] = [];
   if (want.name.trim() !== have.name) differences.push(`name ${quoted(have.name)} becomes ${quoted(want.name.trim())}`);
   if ((want.description ?? '') !== have.description) differences.push(`description ${quoted(have.description)} becomes ${quoted(want.description)}`);
@@ -343,22 +345,53 @@ export function droppedRecords(item: AppFeature): DroppedRecord[] {
     }));
 }
 
+/** What an archived feature's open asks are about, by its kind, for the line that counts them. */
+function openAskNoun(kind: string, one: boolean): string {
+  switch (kind) {
+    case FeatureKind.IncentiveType:
+    case FeatureKind.IncentiveResolver:
+    case FeatureKind.ProgramGroupSorter:
+      return one ? 'sale waits' : 'sales wait';
+    case FeatureKind.PayoutMethod:
+      return one ? 'payout waits' : 'payouts wait';
+    default:
+      return one ? 'open ask waits' : 'open asks wait';
+  }
+}
+
+/** A dropped feature's line in the plan, the records it names, how many more `usedBy` left out, and what waits on a person after it. */
+export interface DroppedLine {
+  line: string;
+  records: DroppedRecord[];
+  more: number;
+  /** How many of the feature's open asks Siren holds for a person once it is archived, from `openRequests`. */
+  openAsks: number;
+  /** The line that says so, with the command that lists them, printed after the records. */
+  after?: string;
+}
+
 /**
  * The line for a feature the file leaves out, once apply has read how many
  * records select it: Siren archives it while any does and deletes it
- * otherwise. `uses` is undefined when that read failed. When records select
- * it, the line says what archiving costs them and `records` names each one,
- * with its page, so a person sees before the question who stops being paid
- * or told (Apps screen review, round 2, item 2). Records past the ones
- * `usedBy` lists are counted.
+ * otherwise. `uses` is how many records select it, Siren's `uses` less its
+ * `openRequests` (review round 8, C8-1), and undefined when that read
+ * failed. When records select it, the line says what archiving costs them
+ * and `records` names each one, with its page, so a person sees before the
+ * question who stops being paid or told (Apps screen review, round 2, item
+ * 2). Records past the ones `usedBy` lists are counted. Siren also keeps a
+ * feature while an open ask waits on it, and holds each such ask for a
+ * person once it is archived, so `open` asks get a line of their own,
+ * which names `list`, the command that shows them.
  */
-export function droppedLine(item: AppFeature, uses: number | undefined, appName = 'the app', records: DroppedRecord[] = []): { line: string; records: DroppedRecord[]; more: number } {
+export function droppedLine(item: AppFeature, uses: number | undefined, appName = 'the app', records: DroppedRecord[] = [], open = 0, list?: string): DroppedLine {
   const name = featureName(item.kind, item.key);
-  if (uses === undefined) return { line: `removes feature ${name}: Siren archives it if a record selects it, and deletes it otherwise`, records: [], more: 0 };
-  if (uses === 0) return { line: `removes feature ${name}: nothing selects it, so Siren deletes it`, records: [], more: 0 };
+  if (uses === undefined) return { line: `removes feature ${name}: Siren archives it if a record selects it, and deletes it otherwise`, records: [], more: 0, openAsks: 0 };
+  const after = open > 0 ? { after: `Then ${open} ${openAskNoun(item.kind, open === 1)} on a person, since Siren holds an archived feature's open asks.${list === undefined ? '' : ` ${list} lists ${open === 1 ? 'it' : 'them'}.`}` } : {};
+  if (uses === 0 && open === 0) return { line: `removes feature ${name}: nothing selects it, so Siren deletes it`, records: [], more: 0, openAsks: 0 };
+  if (uses === 0) return { line: `archives feature ${name}: no record selects it, and Siren keeps it while its open asks wait`, records: [], more: 0, openAsks: open, ...after };
   const selects = uses === 1 ? '1 record selects' : `${uses} records select`;
   // With no records to list, as from a Siren that names none, the line says only what Siren does.
   // Review round 3, C3-n7: a feature records select is archived, not removed, and the verb says so.
-  if (records.length === 0) return { line: `archives feature ${name}: ${selects} it, so Siren keeps it and never calls it`, records, more: 0 };
-  return { line: `archives feature ${name}: ${selects} it. ${archiveWords(item.kind, appName, uses === 1)}`, records, more: Math.max(0, uses - records.length) };
+  if (records.length === 0) return { line: `archives feature ${name}: ${selects} it, so Siren keeps it and never calls it`, records, more: 0, openAsks: open, ...after };
+  return { line: `archives feature ${name}: ${selects} it. ${archiveWords(item.kind, appName, uses === 1)}`, records, more: Math.max(0, uses - records.length), openAsks: open, ...after };
 }
