@@ -61,13 +61,14 @@ describe('review round 9, C9-n6: a program delete names the ask Siren drops abou
       return undefined;
     });
 
-  it('one held ask gets the line that says Siren drops it, and the command that shows it', async () => {
+  // Review round 11: from PR 1188's 76a3212fa0 Siren refuses a purge while an ask waits, so the purge says nothing of
+  // an ask. The trash, the first delete, names the held ask, as the round 10 and 11 tests pin.
+  it('a purge that goes through names no ask, since Siren refuses one while an ask waits', async () => {
     const h = route([held]);
     expect(await h.run(['programs', 'delete', '65', '--yes', '--live']), h.err()).toBe(0);
     const all = flat(`${h.out()}${h.err()}`);
     expect(all).toContain('program 65 deleted in Acme (uat-org), live.');
-    expect(all).toContain('Siren drops its ask 2f353273 about sale 7753 within five minutes, and the sale earns nothing from the app.');
-    expect(all).toContain('siren apps requests 2f353273 shows it.');
+    expect(all).not.toContain('Siren drops its');
     expect(all).not.toContain('apps close');
   });
 

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import type { ParseArgsConfig } from 'node:util';
 import { CallbackAccessTokenSource } from '../../auth/callback-access-token-source';
 import { createHttpTransport } from '../../client';
-import { BadRequestError, SirenError } from '../../errors';
+import { BadRequestError, SirenError, appErrorCode } from '../../errors';
 import { parseJsonBody } from '../../http';
 import type { HttpMethod } from '../../http';
 import { contextOf } from '../context';
@@ -22,7 +22,8 @@ import { FORMATTED_SUFFIX, currenciesFor, currencyDecimalPlaces, holdsMoney, isA
 import type { CurrencyDefinitions } from '../money';
 import { holdsPayouts, pairedForJson, payoutsAsMoney } from '../record-money';
 import { withIsoTimes } from '../times';
-import { appIncentiveRef, conversionTypesOf, restoreSteps } from '../feature-picks';
+import { appIncentiveRef, conversionTypesOf, nextFor, nextSays, nextSteps, programSteps } from '../feature-picks';
+import { waitingOf, waitingRefusal } from '../app-waits';
 import { awardSale, shortId } from './requests';
 import { unknownCodeFields } from '../refusal-fields';
 
@@ -1103,6 +1104,10 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     return 0;
   } catch (error) {
     if (!(error instanceof SirenError) || error.statusCode === undefined) throw error;
+    // Review round 11: Siren refuses a change that would leave open app requests behind, such as a program's move off
+    // its app or its purge, and lists them, so each gets the command that clears it. --json keeps Siren's context.
+    const waiting = plan.json ? undefined : waitingOf(error);
+    if (waiting !== undefined) throw await waitingRefusal(run, error, waiting, run.command(typedLine(input, plan.words)));
     const refusal = refusalOf(error, plan, input, orgSlug(run));
     if (!plan.json) throw refusal;
     const fix = refusal.parts.fix === undefined ? null : `${refusal.parts.fix}${refusal.parts.fixWords === undefined ? '' : ` ${refusal.parts.fixWords}`}`;
@@ -1520,41 +1525,40 @@ function registryRows(record: Record<string, unknown>): Array<Record<string, unk
  * After a program's delete, the open asks Siren still holds about its
  * sales (review round 9, C9-n6). Siren answers a program's first delete
  * with the program, now in the trash, and from PR 1188's 4ceacdc60d holds
- * its asks until a restore or a purge, and takes no answer for them
- * (review round 10, C10-2). So that delete names the restore and the
- * turn-on. Siren answers the second delete, the purge, with no body, and
- * drops the asks within five minutes, so the line says the sales earn
- * nothing, as round 9 said. The first is read only for a program whose
- * answer names an app's incentive, so other deletes cost no more reads.
+ * its asks until a restore, and takes no answer for them (review round
+ * 10, C10-2). So that delete names the steps Siren's next code gives for
+ * the ask's status: the restore and the turn-on, then the answer for an
+ * ask a person answers, or the app's own answer for one sent to it
+ * (review round 11, R11-1). From 76a3212fa0 Siren refuses a purge while an
+ * ask waits, so a purge leaves none to name. Only a program whose answer
+ * names an app's incentive is read, so other deletes cost no more reads.
  */
 async function deletedProgramAsks(input: CommandInput, run: CommandContext, path: string, answer: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<void> {
   const id = /^\/programs\/(\d+)\/?$/.exec(path)?.[1];
-  if (id === undefined) return;
-  const trashed = isObject(answer);
   // Siren answers a program's first delete with the program, and only one that paid through an app's incentive has asks.
-  if (trashed && appIncentiveRef(answer.incentiveType) === undefined) return;
+  if (id === undefined || !isObject(answer) || appIncentiveRef(answer.incentiveType) === undefined) return;
   const pages = await Promise.all(['pending', 'sent', 'needs_attention'].map((status) => read('/apps/requests', { status, limit: '100' }).catch(() => undefined)));
   const asks = pages
     .flatMap((page) => (isObject(page) && Array.isArray(page.requests) ? page.requests.filter(isObject) : []))
     .filter((row) => row.kind === 'incentiveType' && isObject(row.subject) && awardSale({ type: String(row.subject.type), id: String(row.subject.id) })?.program === Number(id));
   if (asks.length === 0) return;
   const style = styleFor(input.io, 'stdout', {});
-  const one = asks.length === 1;
-  const short = shortId(String(asks[0]!.id));
-  const subject = asks[0]!.subject as Record<string, unknown>;
-  const sale = awardSale({ type: String(subject.type), id: String(subject.id) })?.sale;
-  const shows = one ? style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`) : style.next(`${style.command(unbroken(run.command('apps requests --all')))} lists them.`);
-  if (trashed) {
-    const asked = one ? `its ask ${short} about sale ${String(sale)}` : `its ${asks.length} asks about its sales`;
-    run.aside(style, `Program ${id} is in the trash, so Siren holds ${asked} and takes no answer for ${one ? 'it' : 'them'}. Restore the program and turn it on, then answer.`);
-    for (const step of restoreSteps(Number(id), (words) => run.command(words))) run.aside(style, style.next(step.command === undefined ? step.words : `${style.command(unbroken(step.command))} ${step.words}`));
-    run.aside(style, shows);
+  const step = (one: { command?: string; words: string }) => style.next(one.command === undefined ? one.words : `${style.command(unbroken(one.command))} ${one.words}`);
+  if (asks.length === 1) {
+    const short = shortId(String(asks[0]!.id));
+    const subject = asks[0]!.subject as Record<string, unknown>;
+    const sale = awardSale({ type: String(subject.type), id: String(subject.id) })?.sale;
+    const next = nextFor('trashed', String(asks[0]!.status));
+    run.aside(style, `Program ${id} is in the trash, so Siren holds its ask ${short} about sale ${String(sale)} and takes no answer for it. ${nextSays(next)}`);
+    for (const one of nextSteps(next, Number(id), short, (words) => run.command(words))) run.aside(style, step(one));
+    run.aside(style, style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`));
     return;
   }
-  // A purge drops them within five minutes, and Siren refuses their answers, as the round 9 fix walk saw.
-  if (one) run.aside(style, `Siren drops its ask ${short} about sale ${String(sale)} within five minutes, and the sale earns nothing from the app.`);
-  else run.aside(style, `Siren drops its ${asks.length} asks about its sales within five minutes, and those sales earn nothing from the app.`);
-  run.aside(style, shows);
+  // Each ask's last step hangs on its status, so the program's steps print once, and the list shows each ask's own.
+  const next = nextFor('trashed', 'needs_attention');
+  run.aside(style, `Program ${id} is in the trash, so Siren holds its ${asks.length} asks about its sales and takes no answer for them. Restore the program and turn it on, then answer each one that needs you.`);
+  for (const one of programSteps(next, Number(id), (words) => run.command(words))) run.aside(style, step(one));
+  run.aside(style, style.next(`${style.command(unbroken(run.command('apps requests --attention')))} lists the ones that need you.`));
 }
 
 /**
@@ -1676,7 +1680,8 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
   const said = clean(error.message.replace(/^Siren: /, '')).replace(/\.?$/, '.');
   const fields = error instanceof BadRequestError && error.fieldErrors.length > 0 ? ` ${error.fieldErrors.map((field) => `${clean(field.field)}: ${clean(field.message)}`).join(' ')}` : '';
   // A code this SDK doesn't know, as a newer Siren sends, keeps the fields Siren sent with it, such as the requests that hold a delete back.
-  const sent = unknownCodeFields(error.code, error.data);
+  // Review round 11, R11-n6: the code as the SDK reads it, from `code` or, failing that, `context.reason`.
+  const sent = unknownCodeFields(appErrorCode(error), error.data);
   const why = `Siren answered ${status}${error.code ? ` ${clean(error.code)}` : ''}: ${said}${fields}${sent === undefined ? '' : ` ${sent}`}`;
   // A raw call on a route no generated list reaches, such as get /nope, points to siren resources, never to the same failing call.
   const listed = plan.resource ?? routeOf('GET', `/${path.split('/').filter(Boolean)[0] ?? ''}`)?.resource;
@@ -1838,10 +1843,12 @@ function transportOf(input: CommandInput, run: CommandContext) {
   });
 }
 
-/** Siren's refusal of a pipe write, as the record commands give it. */
-function pipeRefusal(error: unknown, input: CommandInput, resource: ResourceCommand, path: string, words: string): never {
-  if (!(error instanceof SirenError) || error.statusCode === undefined) throw error;
-  throw refusalOf(error, { outgoing: { method: 'POST', path, query: {}, body: undefined }, resource, words }, input);
+/** Siren's refusal of a pipe write, as the record commands give it, to throw. A strand guard refusal names each request. */
+async function pipeRefusal(error: unknown, input: CommandInput, resource: ResourceCommand, path: string, words: string): Promise<unknown> {
+  if (!(error instanceof SirenError) || error.statusCode === undefined) return error;
+  const waiting = input.values.json === true ? undefined : waitingOf(error);
+  if (waiting !== undefined) return waitingRefusal(contextOf(input), error, waiting, input.command(typedLine(input, words)));
+  return refusalOf(error, { outgoing: { method: 'POST', path, query: {}, body: undefined }, resource, words }, input);
 }
 
 async function sendBulk(input: CommandInput, resource: ResourceCommand, bulk: NonNullable<ResourceCommand['bulk']>): Promise<number> {
@@ -1871,7 +1878,7 @@ async function sendBulk(input: CommandInput, resource: ResourceCommand, bulk: No
       changed = changed === undefined || affected === undefined ? undefined : changed + affected;
     } catch (error) {
       if (answers.length > 0) input.io.stderr(`siren: ${answers.length} of ${bodies.length} requests went through before Siren refused one.\n`);
-      pipeRefusal(error, input, resource, path, words);
+      throw await pipeRefusal(error, input, resource, path, words);
     }
   }
   if (input.values.json === true) {
@@ -1903,7 +1910,7 @@ async function sendAdd(input: CommandInput, resource: ResourceCommand, route: { 
   try {
     answer = await parseJsonBody(await transportOf(input, run).request({ method: 'POST', path, body, retriable: false }));
   } catch (error) {
-    pipeRefusal(error, input, resource, path, words);
+    throw await pipeRefusal(error, input, resource, path, words);
   }
   if (input.values.json === true) {
     run.print(JSON.stringify(answer, null, 2));
