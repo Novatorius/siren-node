@@ -235,9 +235,9 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
       // The fix walk saw this right after a hand answer while the app was off, so it comes before the app's state.
       if (wait?.applied === true) return `${who} decides this sale's reward. Its request was answered, and Siren applied the answer a moment ago, so the reward shows when you run this again.`;
       // Review round 9, C9-1: Siren drops the ask of a program that pays another way now, so no one is waited on. The
-      // rule line names the program and what it pays now. C9-2: a deleted program's sale earns nothing, whatever the answer.
+      // rule line names the program and what it pays now. C9-2: Siren's fix on PR 1188 drops a deleted program's ask too.
       if (wait?.lost?.standing === 'moved') return `${who} was to decide this sale's reward, but its program pays another way now, so Siren drops the request, and the sale earns nothing from the app.`;
-      if (wait?.lost?.standing === 'deleted') return `${who} decides this sale's reward, but ${clean(wait.lost.program.name) || 'its program'} (program ${wait.lost.program.id}) is deleted, so the sale earns nothing from the app, whatever the answer.`;
+      if (wait?.lost?.standing === 'deleted') return `${who} was to decide this sale's reward, but ${clean(wait.lost.program.name) || 'its program'} (program ${wait.lost.program.id}) is deleted, so Siren drops the request, and the sale earns nothing from the app.`;
       // Review round 9, C9-n3: Siren applies an answer while the app is off, so the app's state is beside the point.
       if (wait?.answered === true && wait.byHand !== undefined) return `${who} decides this sale's reward. ${wait.byHand.person === null ? 'A person' : clean(wait.byHand.person)} answered its request by hand, and Siren is applying the answer.`;
       if (wait?.answered === true) return `${who} decides this sale's reward. It answered, and Siren is applying its answer.`;
@@ -1201,9 +1201,8 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   const held = deciding === undefined ? undefined : extras.requests?.find((request) => request.kind === 'incentiveType' && request.saleId === explained.sale?.id && request.status === 'needs_attention' && request.app !== null);
   if (wait?.lost !== undefined || wait?.answered === true) {
     // Review round 9, C9-1, C9-2 and C9-n3: an ask whose program no longer pays through the app earns nothing, and an
-    // answer is applied with the app off, so neither turning the app on nor a resend helps. A deleted program's held
-    // ask can be closed.
-    if (wait?.lost?.standing === 'deleted' && held !== undefined) next.push({ lead: 'Close the request, since it can pay nothing now:', commands: [run.command(`apps close ${shortId(held.id)} --yes`)] });
+    // answer is applied with the app off, so neither turning the app on nor a resend helps. Siren drops a moved or
+    // deleted program's ask on its own, so no step is printed.
   } else if (key !== undefined && wait?.held === 'off' && held !== undefined && wait.archivedToo === true) {
     // Review round 9, C9-n1: Siren refuses to send it while the feature is archived, and the app is off too.
     next.push({ lead: 'Name the feature in siren.app.json again and apply it, turn the app on, then send the request:', commands: [run.command('apps apply'), run.command(`apps on ${key}`), run.command(`apps resend ${shortId(held.id)}`)] });

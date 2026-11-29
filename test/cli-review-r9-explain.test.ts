@@ -67,15 +67,16 @@ describe('review round 9, C9-2: explain says a hand answer was taken and the sal
     expect(flat(h.out())).toContain('This sale earned no reward. Siren stopped waiting for CLI review r9, so it set the sale aside.');
   });
 
-  it('while its ask is held, explain says the program is deleted and offers the close, not a resend', async () => {
+  it('while its ask is held, explain says the program is deleted and Siren drops the ask, with no step', async () => {
     const deciding = structuredClone(r9.chain7753);
     deciding.chains[0].paths[0].notCredited = 'app_deciding';
     deciding.chains[0].outcome = null;
     const held = { ...r9.request2f353273, status: 'needs_attention', answer: null, answeredBy: null, answeredByUser: null, answeredAt: null };
     const h = await explain(7753, deciding, held, r9.program65, '--json');
     const said = JSON.parse(h.out()) as { summary: string; next: string[] };
-    expect(said.summary).toBe("CLI review r9 decides this sale's reward, but CLI review r9 f (program 65) is deleted, so the sale earns nothing from the app, whatever the answer.");
-    expect(said.next).toEqual([`siren apps close 2f353273 --yes --base-url ${UAT} --live`]);
+    // Siren's fix on PR 1188 (aefb664406) drops it within five minutes, as the fix walk saw for ask 1bbbcf48.
+    expect(said.summary).toBe("CLI review r9 was to decide this sale's reward, but CLI review r9 f (program 65) is deleted, so Siren drops the request, and the sale earns nothing from the app.");
+    expect(said.next).toEqual([]);
   });
 });
 
