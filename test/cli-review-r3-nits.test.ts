@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { harness } from './cli-fakes';
 import { APP_KEY, appMissing, appRecord, requestRow } from './apps-siren-answers';
 import { reply } from './http-fakes';
+import { FetchHttpClient, HttpClientError, SANDBOX_BASE_URL } from '../src/http';
+import { CommandContext } from '../src/cli/context';
+import { resolveTarget } from '../src/cli/targets';
 import { keyProblem } from '../src/cli/commands/apply';
 import { awardSale, subjectWords } from '../src/cli/commands/requests';
 
@@ -111,6 +114,31 @@ describe('review round 3, the small findings on feat/apps', () => {
     expect(await h.run(['apps', 'requests'])).toBe(1);
     expect(h.err()).toContain('Check the command and the Siren it went to.');
     expect(h.err()).not.toContain('Fix what it names');
+  });
+
+  it('C3-n20: a timeout says the Siren gave no answer in time, not that the connection was lost', async () => {
+    const hanging: typeof fetch = (_url, init) => new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(new DOMException('This operation was aborted', 'AbortError'))));
+    await expect(new FetchHttpClient(hanging).send({ method: 'GET', url: 'https://acme.example/', headers: {}, timeout: 2000 })).rejects.toThrow('No answer within 2 seconds');
+    const h = harness([new HttpClientError('No answer within 90 seconds')]);
+    h.signedIn();
+    expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
+    expect(h.err()).toContain("siren: sandbox.sirenaffiliates.com didn't answer within 90 seconds. The tool stopped waiting, so Siren may still finish the work.");
+    expect(h.err()).not.toContain('Lost the connection');
+    const lost = harness([new HttpClientError('Request failed: fetch failed')]);
+    lost.signedIn();
+    expect(await lost.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
+    expect(lost.err()).toMatch(/failed: fetch failed\. Try again/);
+    expect(lost.err()).not.toContain('Request failed: fetch');
+  });
+
+  it('C3-n18: a token paired with another Siren is refused before the edition read, so nothing goes to the sandbox', async () => {
+    const env = { SIREN_TOKEN: `siren_pat_${'a'.repeat(48)}`, SIREN_BASE_URL: 'http://127.0.0.1:39999/siren/v1' };
+    const h = harness([], { env });
+    const run = new CommandContext({ ...h.io, env }, resolveTarget({ sandbox: true }, env), true, undefined, 'sandbox list');
+    await expect(run.targetEdition()).rejects.toThrow('SIREN_TOKEN is for 127.0.0.1:39999, the Siren SIREN_BASE_URL names, and this command is for sandbox.sirenaffiliates.com.');
+    expect(h.editionReads).toHaveLength(0);
+    expect(h.http.requests).toHaveLength(0);
+    expect(run.target.baseUrl).toBe(SANDBOX_BASE_URL);
   });
 
   it('C3-n21: init says where SIREN_APP_URL goes in a sentence, and Next holds the command', async () => {

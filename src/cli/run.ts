@@ -750,7 +750,13 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: C
   const message = (error instanceof Error ? error.message : String(error)).replace(/^Siren: /, '');
   const host = baseUrl === undefined ? 'Siren' : hostName(baseUrl);
   if (error instanceof ConnectionError) {
-    return new CliRefusal(`Lost the connection to ${host}.`, { why: message, fixText: 'Try again. --verbose shows the request.', detail: httpDetail(error, baseUrl) });
+    // Review round 3, C3-n20: a timeout is no lost connection, and the why is one sentence, ending in a full stop.
+    const waited = /No answer within (\d+ seconds?)/.exec(message);
+    if (waited !== null) {
+      return new CliRefusal(`${host} didn't answer within ${waited[1]}.`, { why: 'The tool stopped waiting, so Siren may still finish the work.', fixText: 'Try again in a minute. --verbose shows the request.', detail: httpDetail(error, baseUrl) });
+    }
+    const said = message.replace(/ failed: Request failed: /, ' failed: ').trim();
+    return new CliRefusal(`Lost the connection to ${host}.`, { why: /[.!?]$/.test(said) ? said : `${said}.`, fixText: 'Try again. --verbose shows the request.', detail: httpDetail(error, baseUrl) });
   }
   if (!(error instanceof SirenError)) {
     return new CliRefusal('Something went wrong inside the tool.', { why: message, fixText: 'Run it again with --verbose, and send the output to Siren support.' });

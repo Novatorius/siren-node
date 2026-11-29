@@ -226,6 +226,14 @@ export class CommandContext {
    * Siren that names none counts as a sandbox ({@link editionOf}).
    */
   targetEdition(): Promise<Edition> {
+    // Review round 3, C3-n18 (Navigator problem 11684): a token paired with another Siren is refused before even the edition read.
+    if (this.editionRead === null && this.sessionOnly === undefined) {
+      try {
+        if (tokenFrom(this.io.env) !== undefined) assertTokenTarget(this.target, this.io.env);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    }
     this.editionRead ??= this.readEdition();
     return this.editionRead;
   }
