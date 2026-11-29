@@ -96,3 +96,23 @@ describe('review round 9, C9-1: explain on a held ask whose program pays another
     expect(out).not.toMatch(/apps (on|resend) /);
   });
 });
+
+describe("review round 9 fix walk: a sale whose ask Siren dropped for its program reads Siren's dropReason code", () => {
+  const dropped = (reason: string) => ({ ...r9.request2f353273, status: 'dropped', answer: null, answeredBy: null, answeredByUser: null, answeredAt: null, dropReason: reason, lastError: 'Words the tool never reads.' });
+
+  it('program_moved: names the request and the program, never "stopped waiting"', async () => {
+    const h = await explain(7753, r9.chain7753, dropped('program_moved'), { ...r9.program65, status: 'active', incentiveType: { id: 'saleTransactionPercentage', name: 'Sale percentage' } });
+    expect(flat(h.out())).toContain('This sale earned no reward. Siren dropped request 2f353273 when CLI review r9 f (program 65) stopped paying through CLI review r9, so it set the sale aside.');
+    expect(h.out()).not.toContain('Siren stopped waiting');
+  });
+
+  it('program_deleted: says the program was deleted', async () => {
+    const h = await explain(7753, r9.chain7753, dropped('program_deleted'), r9.program65);
+    expect(flat(h.out())).toContain('This sale earned no reward. Siren dropped request 2f353273 when CLI review r9 f (program 65) was deleted, so it set the sale aside.');
+  });
+
+  it('any other code reads as before', async () => {
+    const h = await explain(7753, r9.chain7753, dropped('no_answer'), r9.program65);
+    expect(flat(h.out())).toContain('Siren stopped waiting for CLI review r9, so it set the sale aside.');
+  });
+});

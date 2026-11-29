@@ -165,6 +165,11 @@ export interface AppWait {
    * stands now, when the tool could tell.
    */
   setAside?: { by: string; byHand: boolean; amount: string; request: string; program: { id: number; name: string }; standing?: 'moved' | 'deleted' };
+  /**
+   * The sale's own ask dropped because its program was deleted or moved off the app, by Siren's `dropReason` code
+   * (review round 9 fix walk), so the summary never says Siren stopped waiting.
+   */
+  droppedFor?: { reason: 'program_deleted' | 'program_moved'; request: string; program: { id: number; name: string } };
 }
 
 /** A program that pays no conversion type the sale is, so Siren never asks its app (review round 4, C4-1). */
@@ -274,6 +279,12 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
         const program = `${clean(aside.program.name) || 'its program'} (program ${aside.program.id})`;
         const why = aside.standing === 'deleted' ? `${program} is deleted, so Siren` : aside.standing === 'moved' ? `${program} pays another way now, so Siren` : 'Siren';
         return `This sale earned no reward. ${clean(aside.by)} answered ${aside.amount}${aside.byHand ? ' by hand' : ''} in request ${aside.request}, but ${why} set the sale aside and paid nothing.`;
+      }
+      const dropped = wait?.droppedFor;
+      if (dropped !== undefined) {
+        const program = `${clean(dropped.program.name) || 'its program'} (program ${dropped.program.id})`;
+        const why = dropped.reason === 'program_deleted' ? `${program} was deleted` : `${program} stopped paying through ${app ?? 'the app'}`;
+        return `This sale earned no reward. Siren dropped request ${dropped.request} when ${why}, so it set the sale aside.`;
       }
       return `This sale earned no reward. Siren stopped waiting for ${app ?? "the app that decides this program's rewards"}, so it set the sale aside.`;
     }
@@ -683,6 +694,8 @@ export interface ExplainRequest {
   answered?: { amount: number; currency: string } | null;
   /** Siren's note on the request, such as the error of the latest failed try. */
   lastError: string | null;
+  /** Why a dropped request dropped, Siren's code such as `program_moved`, when it gives one (review round 9 fix walk). */
+  dropReason?: string;
   /** What the sends of the sale's own open ask came to, from the request read whole (review round 6, C6-2). */
   sendsReached?: SendReach['reach'];
   /** The newest failed try's error, and when Siren tries again, when every send failed. */
@@ -917,6 +930,7 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
               programId: award?.program ?? null,
               answeredBy: typeof request.answeredBy === 'string' && request.answeredBy !== '' ? request.answeredBy : null,
               lastError: typeof request.lastError === 'string' && request.lastError !== '' ? request.lastError : null,
+              ...(typeof (request as { dropReason?: unknown }).dropReason === 'string' ? { dropReason: String((request as { dropReason?: unknown }).dropReason) } : {}),
             };
           });
   // Review round 6, C6-1 and C6-2: the list holds no sends and no person, so the sale's own ask is read whole when it
@@ -1051,12 +1065,16 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
       ask !== undefined && ask.status === 'applied' && ask.answered !== undefined && ask.answered !== null && !explained.obligations.some((o) => o.program?.id === programId && o.state !== 'rejected')
         ? { setAside: { by, byHand: ask.answeredBy?.startsWith('user:') === true, amount: money(ask.answered.amount, ask.answered.currency, definitions), request: shortId(ask.id), program: programWords, ...(standing === 'moved' || standing === 'deleted' ? { standing } : {}) } }
         : {};
+    const droppedFor =
+      ask !== undefined && ask.status === 'dropped' && (ask.dropReason === 'program_deleted' || ask.dropReason === 'program_moved')
+        ? { droppedFor: { reason: ask.dropReason as 'program_deleted' | 'program_moved', request: shortId(ask.id), program: programWords } }
+        : {};
     // Siren names the sale ahead. An older Siren doesn't, so a sale with no ask of its own reads the open ask of the sale on the same visit.
     const ahead = found?.find((request) => request.kind === 'incentiveType' && request.saleId !== saleId && request.programId === programId && ['pending', 'sent', 'needs_attention'].includes(request.status));
     const behind = /^\d+$/.test(String(entry?.behind ?? '')) ? Number(entry!.behind) : ask === undefined ? ahead?.saleId ?? undefined : undefined;
     // Review round 6, C6-2: Siren asked the app only once a send reached it.
     const asked = ask !== undefined && ask.status !== 'pending' && ask.sendsReached !== 'untried' && !failing;
-    return { ...(held === undefined ? {} : { held }), ...(behind === undefined || behind === null ? {} : { behind }), asked, ...attention, ...answered, ...failed, ...byHand, ...lost, ...archivedToo, ...setAside };
+    return { ...(held === undefined ? {} : { held }), ...(behind === undefined || behind === null ? {} : { behind }), asked, ...attention, ...answered, ...failed, ...byHand, ...lost, ...archivedToo, ...setAside, ...droppedFor };
   };
   const type = renewal ? 'renewal' : 'sale';
   const paysNothing = (programId: number | null): PaysNothing | undefined => {
