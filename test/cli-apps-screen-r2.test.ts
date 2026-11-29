@@ -26,18 +26,18 @@ function fileWith(features: Record<string, unknown>, url = '${SIREN_APP_URL}'): 
 }
 
 describe('Apps screen review, round 1: what Siren refuses, refused before the upload', () => {
-  it('keeps new and award-waits out of app keys, as Siren does, in the file, in init and on the command line', async () => {
-    expect(RESERVED_APP_KEYS).toEqual(['requests', 'events', 'scopes', 'kinds', 'new', 'award-waits']);
-    for (const reserved of ['new', 'award-waits']) {
+  it('keeps new, award-waits and attention out of app keys, as Siren does, in the file, in init and on the command line', async () => {
+    expect(RESERVED_APP_KEYS).toEqual(['requests', 'events', 'scopes', 'kinds', 'new', 'award-waits', 'attention']);
+    for (const reserved of ['new', 'award-waits', 'attention']) {
       const parsed = parseAppFile(appFileTemplate(reserved, 'Acme'), URL_ENV);
       expect(parsed.file).toBeNull();
       expect(parsed.problems[0]?.message).toBe(
-        `apps.${reserved}: an app key is lowercase letters and digits joined by single dashes, at most 64 characters, and never requests, events, scopes, kinds, new or award-waits.`,
+        `apps.${reserved}: an app key is lowercase letters and digits joined by single dashes, at most 64 characters, and never requests, events, scopes, kinds, new, award-waits or attention.`,
       );
       const h = harness([]);
       h.signedIn();
       expect(await h.run(['apps', 'init', '--key', reserved])).toBe(2);
-      expect(h.err()).toContain('never requests, events, scopes, kinds, new or award-waits');
+      expect(h.err()).toContain('never requests, events, scopes, kinds, new, award-waits or attention');
       expect(() => h.file('siren.app.json')).toThrow();
       expect(h.http.requests).toHaveLength(0);
     }

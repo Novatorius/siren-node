@@ -42,7 +42,8 @@
             "scopes",
             "kinds",
             "new",
-            "award-waits"
+            "award-waits",
+            "attention"
           ]
         }
       },
