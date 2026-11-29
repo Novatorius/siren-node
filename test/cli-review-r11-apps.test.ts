@@ -136,7 +136,7 @@ describe('review round 11: Siren refuses a change while app requests wait, and t
     expect(await h.run(['apps', 'off', KEY, '--yes', '--base-url', UAT, '--live'])).toBe(1);
     const err = h.err();
     // Review round 12, R12-n2: four more wait past the five lines, so the run again waits for them too.
-    expect(err).toContain(`Once the other 4 are cleared too, run siren apps off ${KEY} --yes${LIVE} again.`);
+    expect(err).toContain(`Once those 4 are cleared too, run siren apps off ${KEY} --yes${LIVE} again.`);
     expect(err).toContain(`  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\n`);
     expect(err.match(/^ {2}siren apps close /gm)).toHaveLength(5);
     expect(err).toContain(`4 more requests wait, which siren apps requests --all --base-url ${UAT} lists.`);
@@ -219,8 +219,12 @@ describe("review round 11: the program Siren's context names is the one the step
     const h = live(siren(r10.app43, [r10.ask15872cf0], grouped));
     expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT])).toBe(0);
     const out = `${h.out()}${h.err()}`;
-    expect(out).not.toMatch(/[Rr]estore|in the trash/);
-    expect(out).toContain(`siren apps answer 15872cf0 --body '{"outcome":"none"}'`);
+    expect(out).not.toMatch(/[Rr]estore/);
+    // Review round 12, R12-n1: Siren may pay the sale at another program in the group, which may be off, so the view
+    // says so and offers no answer or send, which Siren would refuse then.
+    expect(flat(out)).toContain('Program 77 is in the trash, and it sits in program group 9, so Siren may pay this sale at another program in that group.');
+    expect(out).not.toContain('apps answer');
+    expect(out).not.toContain('apps resend');
   });
 
   it('a resend in that group turns the fallback on, then sends it again', async () => {
