@@ -150,6 +150,34 @@ describe('siren explain', () => {
     expect(h.out()).toContain('This sale earned no reward, because Siren has no opportunity on record for it, so no engagement could claim it.');
   });
 
+  // Apps screen review, round 2 (Source 17022), item 6: Siren asks no app about a test sale, and its note says so.
+  it("says a test sale asks no app, in the summary as well as the notes, when Siren's note says so", async () => {
+    const test = structuredClone(recorded.chainEmptySale7514);
+    test.emptySale.reason = 'no_engagement';
+    test.emptySale.transaction.isTest = true;
+    // The note Siren's RegisterNearMissNoteBlueprints writes for SaleIngestion::REASON_TEST_SALE_ASKS_NO_APP, from the transaction.
+    const note = {
+      id: 14401,
+      renderedContent: "Siren awarded nothing for Leinendecke. It is a test sale, and a test sale asks no app, so the app that decides this program's rewards decided nothing for it. A real sale asks the app.",
+      creationSource: 'transaction',
+    };
+    const replies = () => [reply(200, test), reply(200, REGISTRY), reply(200, { items: [note], total: 1 }), reply(200, { requests: [] }), reply(200, [])];
+    const summary = "This sale earned no reward. It is a test sale, and a test sale asks no app, so the app that decides its program's rewards decided nothing for it. A real sale asks the app.";
+    const h = signedIn(replies());
+    expect(await h.run(['explain', 'sale', '7514']), h.err()).toBe(0);
+    expect(h.out()).toContain(`  ${summary}\n`);
+    expect(h.out()).toContain('Siren noted on the sale');
+    expect(h.out()).not.toContain('opportunity has no engagement');
+    const json = signedIn(replies());
+    expect(await json.run(['explain', 'sale', '7514', '--json']), json.err()).toBe(0);
+    expect(JSON.parse(json.out()).summary).toBe(summary);
+    // Siren's chain may give the reason itself one day, and explain reads it the same way.
+    test.emptySale.reason = 'test_sale_asks_no_app';
+    const coded = signedIn([reply(200, test), reply(200, REGISTRY), reply(200, { items: [], total: 0 }), reply(200, { requests: [] }), reply(200, [])]);
+    expect(await coded.run(['explain', 'sale', '7514']), coded.err()).toBe(0);
+    expect(coded.out()).toContain('This sale earned no reward, because it is a test sale, and a test sale asks no app');
+  });
+
   it('adds each currency on its own when one sale rewards in money and points', async () => {
     const h = signedIn(chain('chainThreeProgramsSale7516'));
     expect(await h.run(['explain', 'transaction:7516']), h.err()).toBe(0);

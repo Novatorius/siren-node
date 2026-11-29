@@ -54,7 +54,23 @@ const EMPTY_SALE: Readonly<Record<string, string>> = {
   unknown_tracking_id: "it names an opportunity Siren doesn't have",
   engagements_unreadable: "this sign-in can't read the engagements behind its conversions",
   unknown: "the chain was cut short, so Siren can't say",
+  test_sale_asks_no_app: "it is a test sale, and a test sale asks no app, so the app that decides its program's rewards decided nothing for it. A real sale asks the app",
 };
+
+/** Siren's words for a test sale an app's program would have paid (SaleIngestion::REASON_TEST_SALE_ASKS_NO_APP and its note). */
+const TEST_SALE_ASKS_NO_APP = /a test sale asks no app/i;
+
+/**
+ * The summary for a test sale that a program an app pays would have paid,
+ * when Siren's note on the sale says so, or undefined (Apps screen review,
+ * round 2, A2-9 and item 6). Siren asks no app about a test sale, so the
+ * program awards nothing, and the summary says why instead of that no
+ * engagement won it.
+ */
+export function testSaleSummary(explained: Pick<Explanation, 'earned'>, noted: ReadonlyArray<{ text: string }>): string | undefined {
+  if (explained.earned.length > 0 || !noted.some((note) => TEST_SALE_ASKS_NO_APP.test(note.text))) return undefined;
+  return `This sale earned no reward. ${EMPTY_SALE.test_sale_asks_no_app!.replace(/^it is/, 'It is')}.`;
+}
 
 /** How a win that no longer stands ended, by Siren's `ending`. */
 const ENDINGS: Readonly<Record<string, string>> = {
@@ -511,6 +527,7 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   const steps = explained.steps.filter((one) => wantsChain || !one.chainOnly);
   const url = link(type, id);
   const extras = await extrasFor(scope.http as unknown as Http, chain, explained, definitions);
+  explained.summary = testSaleSummary(explained, extras.noted) ?? explained.summary;
 
   if (values.json === true) {
     // Review round 2, C2-29: each sum names the rewards in it, and obligations lists each one with its collaborator and program ids.
