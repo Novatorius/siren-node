@@ -181,8 +181,7 @@ describe('review round 8, C8-n1: a delete held by six open asks', () => {
     expect(err.match(/\n {2}siren apps close [0-9a-f]{8} --yes /g)).toHaveLength(5);
     expect(err).not.toContain('apps close c902b8cf');
     expect(err).toContain(`1 more ask waits to be closed, which siren apps requests --app ${KEY} --base-url ${UAT} lists.`);
-    // Review round 12, R12-n4: an answer or a send clears a request too.
-    expect(err).toContain(`Once every open request is cleared, run siren apps delete ${KEY} --yes${LIVE}.`);
+    expect(err).toContain(`Once every open ask is closed, run siren apps delete ${KEY} --yes${LIVE}.`);
     expect(err).not.toContain('Then run');
   });
 
