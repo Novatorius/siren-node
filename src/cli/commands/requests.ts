@@ -1210,7 +1210,7 @@ function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenError, id
   const programId = request === undefined ? undefined : askProgramId(request);
   const named = programId === undefined ? 'The program this sale waits on' : `Program ${programId}`;
   const took = action === 'resend' ? 'sent nothing' : 'took no answer';
-  const headline = trashed ? `${named} is in the trash, so Siren ${took} and keeps the ask open.` : `${named} is off, so Siren ${took}, since an answer would pay nothing.`;
+  const headline = `${named} is ${trashed ? 'in the trash' : 'off'}, so Siren ${took} and keeps the ask open.`;
   const short = shortId(id);
   const see = { fix: run.command(`apps requests ${short}`), fixWords: 'to see where it stands' };
   if (programId === undefined) return new CliRefusal(headline, { why: nextSays(next), ...see });
