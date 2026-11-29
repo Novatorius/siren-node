@@ -209,6 +209,15 @@ describe('review round 5, C5-5: the feature kinds are one command away', () => {
     expect(JSON.parse(json.out()).map((one: { kind: string }) => one.kind)).toContain('incentiveResolver');
   });
 
+  it('in an 80-column terminal, each kind is its key, name and mode on one line and its sentence under them, never a thin wrapped column', async () => {
+    const h = harness([]);
+    expect(await runCli(['apps', 'kinds'], { ...h.io, stdoutTty: true, stderrTty: true, columns: 80, env: { ...h.io.env, TERM: 'xterm-256color' } } as never), h.err()).toBe(0);
+    const lines = h.out().replace(/\u001b\[[\d;?]*[A-Za-z]/g, '').split('\n');
+    expect(lines).toContain('incentiveType  Incentive structure, ask');
+    expect(lines.every((line) => line.length <= 80), lines.join('\n')).toBe(true);
+    expect(lines.length).toBeLessThan(50);
+  });
+
   it('a kind that starts several kinds names each, so the app that pays is offered, and points at siren apps kinds', () => {
     const file = JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'A', url: 'https://acme.example', features: { pays: { kind: 'incentive', name: 'Pays' } } } } });
     expect(parseAppFile(file, {}).problems[0]?.message).toBe(

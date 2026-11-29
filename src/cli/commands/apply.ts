@@ -971,11 +971,15 @@ export async function appsKinds(input: CommandInput): Promise<number> {
     return 0;
   }
   const out = styleFor(io, 'stdout', values);
-  const rows = APP_KINDS.map((entry) => [entry.kind, entry.name, entry.mode, entry.description]);
-  for (const line of out.table(['KIND', 'DASHBOARD NAME', 'SIREN', 'WHAT IT DOES'], rows, widthOf(input, out))) io.stdout(`${line}\n`);
-  const tip = `"kind" in ${APP_FILE_NAME} takes the first column. Under SIREN, tell means Siren tells the app, ask means it waits for the app's answer, and receive means the app sends Siren an event.`;
-  if (out.rich) io.stdout(`\n${out.dim(out.wrap('', tip, ''))}\n`);
-  else io.stderr(`${tip}\n`);
+  if (!out.rich) {
+    const rows = APP_KINDS.map((entry) => [entry.kind, entry.name, entry.mode, entry.description]);
+    for (const line of out.table(['KIND', 'DASHBOARD NAME', 'SIREN', 'WHAT IT DOES'], rows, widthOf(input, out))) io.stdout(`${line}\n`);
+    io.stderr(`"kind" in ${APP_FILE_NAME} takes the first column. Under SIREN, tell means Siren tells the app, ask means it waits for the app's answer, and receive means the app sends Siren an event.\n`);
+    return 0;
+  }
+  // Review round 5 fix walk: a table's last column at 80 columns was 14 wide, so each kind reads as its key and name on one line and its sentence under them.
+  const blocks = APP_KINDS.map((entry) => [`${out.bold(entry.kind)}  ${entry.name}, ${entry.mode}`, out.wrap('  ', entry.description, '  ')].join('\n'));
+  io.stdout(`${blocks.join('\n')}\n\n${out.dim(out.wrap('', `"kind" in ${APP_FILE_NAME} takes the bold key. Tell means Siren tells the app, ask means it waits for the app's answer, and receive means the app sends Siren an event.`, ''))}\n`);
   return 0;
 }
 
