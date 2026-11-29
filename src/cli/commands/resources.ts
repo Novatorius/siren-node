@@ -1550,6 +1550,15 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
   if (asks.length === 0) return;
   const style = styleFor(input.io, 'stdout', {});
   const step = (one: { command?: string; words: string }) => style.next(one.command === undefined ? one.words : `${style.command(unbroken(one.command))} ${one.words}`);
+  // A program in a group may not be the one that pays its asks' sales: the award queue goes on at the program its group
+  // order reaches, which only the refusal of an answer or a send names (PR 1188, bc8adf3bd3). So no steps for this one.
+  const group = await read(`/programs/${id}`, { fields: 'programGroupId' }).then((row) => (isObject(row) && typeof row.programGroupId === 'number' && row.programGroupId > 0 ? row.programGroupId : undefined)).catch(() => undefined);
+  if (group !== undefined) {
+    const which = asks.length === 1 ? `its ask ${shortId(String(asks[0]!.id))}'s sale` : `its ${asks.length} asks' sales`;
+    run.aside(style, style.wrap('', `Program ${id} is in the trash, and it sits in program group ${group}, so Siren may pay ${which} at another program in that group. An answer or a send that can't pay names the program to turn on.`, ''));
+    run.aside(style, style.next(`${style.command(unbroken(run.command(asks.length === 1 ? `apps requests ${shortId(String(asks[0]!.id))}` : 'apps requests --attention')))} ${asks.length === 1 ? 'shows it' : 'lists the ones that need you'}.`));
+    return;
+  }
   if (asks.length === 1) {
     const short = shortId(String(asks[0]!.id));
     const subject = asks[0]!.subject as Record<string, unknown>;
