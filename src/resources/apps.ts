@@ -160,13 +160,14 @@ const APP_KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /**
  * The words Siren keeps for its own app routes and screens,
- * `AppService::RESERVED_KEYS` on Siren's preview/apps at 3d4c5ed4ab:
- * `/apps/requests`, `/apps/events`, `/apps/scopes`, `/apps/kinds`, the
- * dashboard's `/apps/new` and `/apps/award-waits`. No app holds one as its
- * key, so a file that names one is refused before it is sent (Apps screen
- * review, round 1).
+ * `AppService::RESERVED_KEYS` on Siren's preview/apps at 91c03f5a1f:
+ * `/apps/requests`, `/apps/events`, `/apps/scopes`, `/apps/kinds`,
+ * `/apps/award-waits` and `/apps/attention`, and the dashboard's `/apps/new`.
+ * No app holds one as its key, so a file that names one is refused before
+ * it is sent (Apps screen review, rounds 1 and 3). test/reserved-app-keys.test.ts
+ * holds this list to Siren's.
  */
-export const RESERVED_APP_KEYS = ['requests', 'events', 'scopes', 'kinds', 'new', 'award-waits'] as const;
+export const RESERVED_APP_KEYS = ['requests', 'events', 'scopes', 'kinds', 'new', 'award-waits', 'attention'] as const;
 
 /** The reserved keys in a sentence, as `requests, events, scopes, kinds, new or award-waits`. */
 export const RESERVED_APP_KEY_WORDS = `${RESERVED_APP_KEYS.slice(0, -1).join(', ')} or ${RESERVED_APP_KEYS[RESERVED_APP_KEYS.length - 1]!}`;

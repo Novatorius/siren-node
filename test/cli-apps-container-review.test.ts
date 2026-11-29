@@ -255,7 +255,7 @@ describe('apps-sdk-container review fix 6: small command-line edges', () => {
         h.signedIn();
         expect(await h.run(['apps', command, word, ...(command === 'rotate-key' ? ['--yes'] : [])]), `${command} ${word}`).toBe(2);
         expect(h.http.requests, `${command} ${word}`).toHaveLength(0);
-        expect(h.err()).toContain('never requests, events, scopes, kinds, new or award-waits');
+        expect(h.err()).toContain('never requests, events, scopes, kinds, new, award-waits or attention');
         expect(h.err()).not.toContain('apps.');
       }
       const init = harness([]);
