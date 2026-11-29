@@ -1,0 +1,223 @@
+import { AppErrorCode, SirenError, appErrorCode } from '../errors';
+import type { AppRequestRecord } from '../record-types';
+import { askStandingsOf, shortId } from './commands/requests';
+import type { CommandContext } from './context';
+import type { AskStanding } from './feature-picks';
+import { clean, unbroken } from './style';
+import { CliRefusal } from './targets';
+
+/*
+ * The open app requests Siren names when it refuses a change that would
+ * strand them (PR 1188, 76a3212fa0, Alex's ruling of 2026-11-29): a program
+ * moved off its app, a feature archived or deleted, a program purged, and an
+ * app deleted. Each refusal is 409 `app_requests_waiting`, or `app_in_use`
+ * for an app's delete, with `count` and `requests` in its context. The tool
+ * reads those fields, never the message, and prints the command that clears
+ * each request: an answer or a close for an ask, a send or a close for a
+ * tell. The plan of `apps apply` reads the same requests before it sends,
+ * so it says beforehand which removals Siren will refuse.
+ */
+
+/** One request a refusal lists: its id, `ask` or `tell`, its feature's `app:{id}`, and the sale it waits on. */
+export interface WaitingRequest {
+  id: string;
+  mode: string;
+  feature: string | null;
+  saleId: number | null;
+}
+
+/** How many requests a refusal counts, and the ones it lists, the first 20 as Siren sends them. */
+export interface Waiting {
+  count: number;
+  requests: WaitingRequest[];
+}
+
+/** The most requests a refusal or a plan prints a clearing line for. The rest are counted, with the list that shows them. */
+export const SHOWN_REQUESTS = 5;
+
+/** The statuses of a request Siren counts as open when it refuses a change (AppOpenRequests::OPEN_STATUSES). */
+export const OPEN_STATUSES = ['pending', 'sent', 'answered', 'applying', 'needs_attention'] as const;
+
+/** Siren finishes a split's ask itself, so no one can close it and it holds nothing back (AppAnswerHandlers::closable). */
+const SIREN_FINISHES: readonly string[] = ['distributionResolver'];
+
+/** A payout's ask is answered with what the app did, and Siren refuses to close one (AppRequestCloser::refusal). */
+const ANSWER_ONLY: readonly string[] = ['payoutMethod', 'fulfillmentMethod'];
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The requests a refusal names, read from its code and context: 409
+ * `app_requests_waiting`, and `app_in_use` once it carries `requests`.
+ * Undefined for any other error, and for an `app_in_use` that lists none,
+ * which keeps its own words.
+ */
+export function waitingOf(error: unknown): Waiting | undefined {
+  if (!(error instanceof SirenError) || error.statusCode !== 409) return undefined;
+  const code = appErrorCode(error);
+  if (code !== AppErrorCode.RequestsWaiting && code !== AppErrorCode.AppInUse) return undefined;
+  const data = isObject(error.data) ? error.data : {};
+  if (!Array.isArray(data.requests)) return undefined;
+  const requests = data.requests
+    .filter(isObject)
+    .filter((one) => typeof one.id === 'string' && one.id !== '')
+    .map((one) => ({
+      id: one.id as string,
+      mode: typeof one.mode === 'string' ? one.mode : 'ask',
+      feature: typeof one.feature === 'string' && one.feature !== '' ? one.feature : null,
+      saleId: typeof one.saleId === 'number' && Number.isInteger(one.saleId) && one.saleId > 0 ? one.saleId : null,
+    }));
+  const count = typeof data.count === 'number' && data.count >= requests.length ? data.count : requests.length;
+  if (code === AppErrorCode.AppInUse && requests.length === 0) return undefined;
+  return { count, requests };
+}
+
+/** One open request with what the tool read of it: its status and kind, whether it holds an answer, and its program's standing. */
+export interface OpenRequest extends WaitingRequest {
+  status?: string;
+  kind?: string;
+  holdsAnswer?: boolean;
+  program?: { id: number; standing: AskStanding };
+}
+
+/** The sale an ask about a reward is for, from its `award` subject `<opportunity>:<program>:t<sale>`. */
+function saleOf(subject: unknown): number | null {
+  const match = isObject(subject) && subject.type === 'award' ? /^\d+:\d+:t(\d+)$/.exec(String(subject.id)) : null;
+  return match === null ? null : Number(match[1]);
+}
+
+/** An open request read from a request list or the request itself. */
+export function openRequestOf(row: AppRequestRecord): OpenRequest {
+  return {
+    id: row.id,
+    mode: row.mode,
+    feature: row.feature === '' ? null : row.feature,
+    saleId: saleOf(row.subject),
+    status: row.status,
+    kind: row.kind,
+    holdsAnswer: row.status === 'answered' || row.status === 'applying' || (row.answeredBy !== null && row.answeredBy !== undefined),
+  };
+}
+
+/**
+ * The requests a refusal lists, each read whole with its program's
+ * standing, the first {@link SHOWN_REQUESTS} of them, so each one's line
+ * names a command Siren takes. A request the tool couldn't read keeps what
+ * the refusal said of it.
+ */
+export async function readWaiting(run: Pick<CommandContext, 'siren'>, waiting: Waiting): Promise<OpenRequest[]> {
+  const siren = run.siren();
+  const shown = waiting.requests.slice(0, SHOWN_REQUESTS);
+  const rows = await Promise.all(shown.map(async (one) => siren.apps.requests.retrieve(one.id).catch(() => undefined)));
+  const read = shown.map((one, at) => (rows[at] === undefined ? { ...one } : { ...openRequestOf(rows[at]!), saleId: one.saleId ?? saleOf(rows[at]!.subject) }));
+  return withStandings(run, read, rows.filter((row): row is NonNullable<typeof row> => row !== undefined));
+}
+
+/** The requests with each incentive ask's program standing, read once a program. */
+export async function withStandings(run: Pick<CommandContext, 'siren'>, requests: OpenRequest[], rows: readonly AppRequestRecord[]): Promise<OpenRequest[]> {
+  const standings = rows.length === 0 ? new Map<string, { program: number; standing: AskStanding }>() : await askStandingsOf(run, rows).catch(() => new Map<string, { program: number; standing: AskStanding }>());
+  return requests.map((one) => {
+    const standing = standings.get(one.id);
+    return standing === undefined ? one : { ...one, program: { id: standing.program, standing: standing.standing } };
+  });
+}
+
+/** True for a request Siren counts as holding a change back: an open tell, or an open ask a person can resolve. */
+export function holdsBack(row: Pick<AppRequestRecord, 'mode' | 'kind' | 'status'>): boolean {
+  if (!(OPEN_STATUSES as readonly string[]).includes(row.status)) return false;
+  return row.mode === 'tell' || !SIREN_FINISHES.includes(row.kind);
+}
+
+/** ` about sale 7794`, or nothing for a request that names no sale. */
+function about(one: OpenRequest): string {
+  return one.saleId === null ? '' : ` about sale ${one.saleId}`;
+}
+
+/**
+ * The lines that clear each request, a sentence that says where it stands
+ * and what clears it, then each command on a line of its own, indented with
+ * no-break spaces so it prints whole (review round 5, C5-4). An ask that
+ * needs a person is answered or closed. An ask whose program is in the
+ * trash or off takes no answer, so it is closed. An ask the app still owes
+ * is closed, or Siren waits for the app. An ask that holds an answer is
+ * sent again to apply it, and a payout's ask is answered with what the app
+ * did, since Siren closes neither. A tell is sent again or closed. Past
+ * {@link SHOWN_REQUESTS}, the rest are counted with the command that lists
+ * them.
+ */
+export function clearingLines(requests: readonly OpenRequest[], count: number, command: (words: string) => string): string[] {
+  const lines: string[] = [];
+  const run = (words: string) => `  ${unbroken(command(words))}`;
+  for (const one of requests.slice(0, SHOWN_REQUESTS)) {
+    const short = shortId(one.id);
+    const close = run(`apps close ${short} --yes`);
+    if (one.mode === 'tell') {
+      const where = one.feature === null ? '' : ` to ${clean(one.feature)}`;
+      lines.push(`Tell ${short}${where} hasn't reached the app. Send it again, or close it:`, run(`apps resend ${short}`), close);
+      continue;
+    }
+    const sale = about(one);
+    const aside = one.saleId === null ? 'which sets aside what waits on it' : 'which sets the sale aside';
+    if (one.holdsAnswer === true && (one.status === 'answered' || one.status === 'applying')) {
+      lines.push(`Siren is applying the answer to ask ${short}${sale}, which ends it.`);
+      continue;
+    }
+    if (one.holdsAnswer === true) {
+      lines.push(`Ask ${short}${sale} holds an answer. Send it again to apply it:`, run(`apps resend ${short}`));
+      continue;
+    }
+    if (one.kind !== undefined && ANSWER_ONLY.includes(one.kind)) {
+      lines.push(`Ask ${short} is a payout's, which Siren can't close. Answer it by hand with what the app did, as this shows:`, run(`apps requests ${short}`));
+      continue;
+    }
+    const standing = one.program?.standing;
+    if (one.program !== undefined && (standing === 'trashed' || standing === 'inactive')) {
+      const why = standing === 'trashed' ? 'is in the trash' : 'is off';
+      lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren takes no answer for it. Close it, ${aside}:`, close);
+      continue;
+    }
+    // A program that pays another way, or a row gone some other way than a purge, makes Siren drop the ask on its own.
+    if (one.program !== undefined && (standing === 'moved' || standing === 'deleted')) {
+      const why = standing === 'moved' ? 'pays another way now' : 'is deleted';
+      lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren drops it within five minutes. Close it now, ${aside}:`, close);
+      continue;
+    }
+    if (one.status === 'needs_attention') {
+      // Only an incentive ask takes an answer that needs no values of its own (review round 5, C5-4).
+      if (one.kind === 'incentiveType') lines.push(`Ask ${short}${sale} needs you. Answer it, here with no reward, or close it, ${aside}:`, run(`apps answer ${short} --body '{"outcome":"none"}'`), close);
+      else lines.push(`Ask ${short}${sale} needs you. Answer it by hand, as this shows, or close it, ${aside}:`, run(`apps requests ${short}`), close);
+      continue;
+    }
+    if (one.status === undefined) {
+      lines.push(`Ask ${short}${sale} is open. Answer it if it needs you, as this shows, or close it, ${aside}:`, run(`apps requests ${short}`), close);
+      continue;
+    }
+    lines.push(`Ask ${short}${sale} waits for the app's answer. Close it, ${aside}, or wait for the app:`, close);
+  }
+  const rest = Math.max(0, count - Math.min(requests.length, SHOWN_REQUESTS));
+  if (rest > 0) lines.push(`${rest} more ${rest === 1 ? 'request waits' : 'requests wait'}, which ${unbroken(command('apps requests --all'))} lists.`);
+  return lines;
+}
+
+/** `1 app request is`, `3 app requests are`. */
+export function requestsAre(count: number): string {
+  return count === 1 ? '1 app request is' : `${count} app requests are`;
+}
+
+/**
+ * The refusal for a change Siren turned down because open requests wait on
+ * what it would remove: Siren's message, then the line that clears each
+ * request, then the command to run again. `again` is that command, or
+ * undefined for words that say to run it again.
+ */
+export async function waitingRefusal(run: Pick<CommandContext, 'siren' | 'command'>, error: SirenError, waiting: Waiting, again?: string): Promise<CliRefusal> {
+  const read = await readWaiting(run, waiting).catch(() => waiting.requests.map((one) => ({ ...one }) as OpenRequest));
+  const said = clean(error.message.replace(/^Siren: /, '')).trim();
+  const headline = said === '' ? `Siren refused it, since ${requestsAre(waiting.count)} still open.` : /[.!?]$/.test(said) ? said : `${said}.`;
+  const steps = clearingLines(read, waiting.count, (words) => run.command(words));
+  const why = `Nothing changed. Clear ${waiting.count === 1 ? 'it' : 'each one'} first:`;
+  if (again === undefined) return new CliRefusal(headline, { why, steps, fixText: 'Then run the command again.' });
+  return new CliRefusal(headline, { why, steps, fixLead: 'Then run', fix: again, fixWords: 'again' });
+}

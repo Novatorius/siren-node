@@ -55,59 +55,67 @@ function siren(app: Record<string, any>, asks: Array<Record<string, any>>, progr
 
 const flat = (text: string) => text.replace(/\n {4,}/g, ' ');
 
-describe('review round 9, C9-1: the archive plan says Siren drops the open asks of a program that pays another way now', () => {
-  it('with program 60 picking pays and program 63 moved, it says Siren drops the asks of program 63 and no sale waits on a person', async () => {
+/*
+ * Review round 11 (Source 17156): from PR 1188's 76a3212fa0 Siren refuses to archive or delete a feature while an open
+ * ask waits on it, so it no longer drops, holds or sets aside those asks itself. Round 9's archive plan said what Siren
+ * did with each ask. These tests now pin that the plan says Siren refuses the removal, and names what clears each ask,
+ * by its program's standing: an ask whose program pays another way still drops on its own (C9-1), a trashed program's
+ * ask takes no answer (C10-2), and the programs in the trash are still counted apart (C9-n5).
+ */
+describe('review round 9, C9-1: the archive plan, now a refusal Siren gives while open asks wait', () => {
+  it('with program 60 picking pays and program 63 moved, the plan says Siren refuses, and that it drops the asks of program 63', async () => {
     const h = live(siren(r9.app40Two, [r9.held068b2570, r9.heldD5308966]));
     h.write('siren.app.json', FILE);
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
     const out = h.out();
-    expect(flat(out)).toContain('Program 63 pays another way now, so Siren drops its 2 open asks, and those sales earn nothing from the app.\n');
+    expect(out).toContain('  - removes feature pays (incentiveType): Siren refuses to archive it while 2 app requests are open on it\n');
+    expect(flat(out)).toContain('Ask 068b2570 about sale 7749 waits on program 63, which pays another way now, so Siren drops it within five minutes. Close it now, which sets the sale aside:');
     expect(out).not.toContain('wait on a person');
-    // Review round 9, C9-n5: the programs in the trash are counted apart, with what they cost.
-    expect(out).toContain('  - archives feature pays (incentiveType): 1 record selects it, and 2 in the trash do too. Siren stops asking CLI review r9.');
-    // Review round 10, C10-2: a restore brings a trashed program back, so the line claims nothing it earns.
+    // Review round 9, C9-n5, and round 10, C10-2: the programs in the trash are counted apart, and claim nothing they earn.
     expect(out).toContain('    Programs 61 and 62 are in the trash, and keep pays archived until you give each another incentiveType.');
   });
 
-  it('--json splits the open asks between a person and the drop', async () => {
+  it('--json says Siren refuses, with each open ask and what clears it', async () => {
     const h = live(siren(r9.app40Two, [r9.held068b2570, r9.heldD5308966]));
     h.write('siren.app.json', FILE);
     expect(await h.run(['apps', 'diff', '--json', '--base-url', UAT, '--live'])).toBe(3);
     const removal = (JSON.parse(h.out()) as { changes: Array<Record<string, unknown>> }).changes.find((change) => change.op === 'remove')!;
-    expect(removal).toMatchObject({ openAsks: 2, waitingAsks: 0, droppedAsks: 2 });
+    expect(removal).toMatchObject({ openAsks: 2, refused: true });
+    expect((removal.waitingRequests as Array<{ id: string; status: string }>).map((one) => one.status)).toEqual(['needs_attention', 'needs_attention']);
+    expect((removal.clear as string[]).filter((line) => line.startsWith('siren apps close '))).toHaveLength(2);
   });
 
-  it('an ask of a program that still pays through pays waits on a person, beside one Siren drops', async () => {
+  it('an ask of a program that still pays through pays gets its answer and its close, beside one Siren drops', async () => {
     const own = { ...r9.held068b2570, id: 'apr_02e1c2f159ef2bbe8184cbd7cffa0a55', subject: { type: 'award', id: '39850:60:t7739' } };
     const h = live(siren(r9.app40Two, [own, r9.heldD5308966]));
     h.write('siren.app.json', FILE);
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
-    expect(flat(h.out())).toContain(
-      `Then 1 sale waits on a person, since Siren holds an archived feature's open asks. siren apps requests --app ${KEY} --attention --base-url ${UAT} lists it. Program 63 pays another way now, so Siren drops its open ask, and that sale earns nothing from the app.`,
-    );
+    const out = flat(h.out());
+    expect(out).toContain(`Ask 02e1c2f1 about sale 7739 needs you. Answer it, here with no reward, or close it, which sets the sale aside: siren apps answer 02e1c2f1 --body '{"outcome":"none"}' --base-url ${UAT} --live siren apps close 02e1c2f1 --yes --base-url ${UAT} --live`);
+    expect(out).toContain('which pays another way now, so Siren drops it within five minutes.');
   });
 
-  // Review round 10, C10-2: from PR 1188's 4ceacdc60d Siren holds a trashed program's ask until a restore or a purge.
-  it("a trashed program's ask is said to be held until a restore, and the trashed program is no record that keeps its asks waiting", async () => {
+  // Review round 10, C10-2, and round 11: Siren takes no answer for a trashed program's ask, so only the close clears it.
+  it("a trashed program's ask gets the close alone, and the trashed program is still counted apart", async () => {
     const app = { ...r9.app40Two, features: r9.app40Two.features.map((item: Record<string, unknown>) => (item.key === 'pays' ? { ...item, uses: 2, openRequests: 1, usedBy: [{ record: 'program', id: 65, name: 'CLI review r9 f', trashed: true }] } : item)) };
     const ask = { ...r9.held068b2570, id: r9.request2f353273.id, subject: r9.request2f353273.subject };
     const h = live(siren(app, [ask]));
     h.write('siren.app.json', FILE);
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
     const out = flat(h.out());
-    expect(out).toContain('archives feature pays (incentiveType): only a record in the trash selects it, so Siren keeps it:');
-    expect(out).toContain('Program 65 is in the trash, so Siren holds its open ask and takes no answer for it until the program is restored and on.');
-    expect(out).not.toContain('Siren drops its open ask');
+    expect(out).toContain('removes feature pays (incentiveType): Siren refuses to archive it while 1 app request is open on it');
+    expect(out).toContain(`Ask 2f353273 about sale 7753 waits on program 65, which is in the trash, so Siren takes no answer for it. Close it, which sets the sale aside: siren apps close 2f353273 --yes --base-url ${UAT} --live`);
+    expect(out).not.toContain('apps answer');
     expect(out).not.toContain('wait on a person');
-    expect(out).not.toContain('waits on a person');
   });
 
-  it("with the asks unread, a feature only records in the trash select reads round 8's drop line", async () => {
+  it("with the asks unread, the plan still says Siren refuses while Siren's count of open asks waits", async () => {
     const app = { ...r9.app40Two, features: r9.app40Two.features.map((item: Record<string, unknown>) => (item.key === 'pays' ? { ...item, uses: 4, usedBy: (item.usedBy as unknown[]).slice(1) } : item)) };
     const h = live(siren(app, [], PROGRAMS, (_request, path) => (path === '/apps/requests' ? reply(403, { error: { message: 'down' } }) : undefined)));
     h.write('siren.app.json', FILE);
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
-    expect(flat(h.out())).toContain('No program pays through it now, so Siren drops its 2 open asks, and those sales earn nothing from the app.');
+    expect(flat(h.out())).toContain('Siren refuses to archive it while 2 app requests are open on it');
+    expect(flat(h.out())).toContain('Siren refuses the whole apply until each is answered, sent again or closed.');
   });
 });
 

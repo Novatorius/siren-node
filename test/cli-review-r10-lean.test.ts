@@ -74,9 +74,11 @@ describe("review round 10, C10-2: a program delete with a held ask", () => {
  * know yet. The record refusal keeps the code and the fields Siren sent.
  */
 describe("a record refusal whose code the SDK doesn't know keeps Siren's fields", () => {
-  it('programs delete answered 409 app_requests_waiting', async () => {
-    const h = route(reply(409, { error: { message: 'Open app requests wait on this program.', code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requestIds: ['apr_15872cf0'], sales: [7794] } } }));
+  // Review round 11: the SDK knows app_requests_waiting now (PR 1188, 76a3212fa0), and test/cli-review-r11-lean.test.ts
+  // covers it. This keeps the unknown-code path for any newer code, with a name the SDK doesn't know.
+  it('programs delete answered 409 with a code the SDK does not know', async () => {
+    const h = route(reply(409, { error: { message: 'Open app requests wait on this program.', code: 'app_requests_pending_review', context: { reason: 'app_requests_pending_review', count: 1, requestIds: ['apr_15872cf0'], sales: [7794] } } }));
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live'])).toBe(1);
-    expect(flat(h.err())).toContain('Siren answered 409 app_requests_waiting: Open app requests wait on this program. Siren sent count: 1, requestIds: apr_15872cf0, sales: 7794.');
+    expect(flat(h.err())).toContain('Siren answered 409 app_requests_pending_review: Open app requests wait on this program. Siren sent count: 1, requestIds: apr_15872cf0, sales: 7794.');
   });
 });

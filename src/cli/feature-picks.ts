@@ -1,3 +1,4 @@
+import { AppRequestNext } from '../errors';
 import type { AppFeature } from '../record-types';
 import { unbroken } from './style';
 
@@ -247,27 +248,31 @@ export function pickingRecords(item: AppFeature | undefined): PickingRecord[] {
 
 /**
  * Where an app's incentive ask stands by its program (review round 9, C9-1
- * and C9-2, and round 10, C10-2): `pays` while the program still pays
- * through the ask's feature, `moved` once it pays another way, `trashed`
- * while it sits in the trash, and `deleted` once it is purged. Siren drops a
- * moved program's ask within five minutes and sets its sale aside (PR
- * 1188's 289fa1603d). From PR 1188's 4ceacdc60d, Siren holds a trashed
- * program's ask until a restore or a purge, and refuses an answer to it with
- * 409 `app_request_program_trashed`. Only a purge drops it, with the
- * `dropReason` `program_deleted`. Read from the program's `status` and
- * `incentiveType` as `GET /programs/{id}` answers them: Siren serves a
- * trashed program with the status `deleted`, and answers 404 for a purged
- * one, which is null here. A program the tool couldn't read stands
- * undefined.
+ * and C9-2, round 10, C10-2, and round 11, R11-2): `pays` while the program
+ * still pays through the ask's feature and is on, `inactive` while it pays
+ * through it and is off, `moved` once it pays another way, `trashed` while
+ * it sits in the trash, and `deleted` once it is purged. From PR 1188's
+ * f639f0922a Siren refuses every answer and resend for a trashed program's
+ * ask with 409 `app_request_program_trashed`, and for an off program's with
+ * `app_request_program_inactive`, the app's answer too, and the ask keeps
+ * waiting. A program restored from the trash comes back off. Siren refuses
+ * to move a program off its app or purge it while an ask waits (76a3212fa0),
+ * so `moved` and `deleted` come only from a save that raced a new ask, or a
+ * program row removed some other way, and Siren then drops the ask. Read
+ * from the program's `status` and `incentiveType` as `GET /programs/{id}`
+ * answers them: Siren serves a trashed program with the status `deleted`,
+ * and answers 404 for a purged one, which is null here. A program the tool
+ * couldn't read stands undefined.
  */
-export type AskStanding = 'pays' | 'moved' | 'trashed' | 'deleted';
+export type AskStanding = 'pays' | 'inactive' | 'moved' | 'trashed' | 'deleted';
 
 export function askStanding(program: { status?: unknown; incentiveType?: unknown } | null | undefined, feature: string): AskStanding | undefined {
   if (program === undefined) return undefined;
   if (program === null) return 'deleted';
   if (program.status === 'deleted') return 'trashed';
   if (program.incentiveType === undefined) return undefined;
-  return appIncentiveRef(program.incentiveType) === feature ? 'pays' : 'moved';
+  if (appIncentiveRef(program.incentiveType) !== feature) return 'moved';
+  return program.status === 'inactive' ? 'inactive' : 'pays';
 }
 
 /** True for a standing Siren drops the ask for: a program that pays another way now, or one purged. */
@@ -275,12 +280,67 @@ export function dropsAsk(standing: AskStanding | undefined): standing is 'moved'
   return standing === 'moved' || standing === 'deleted';
 }
 
-/** What becomes of one ask whose program no longer pays through its app, or undefined for one that still does. */
-export function askStandingWords(programId: number, standing: AskStanding | undefined): string | undefined {
+/** True for a standing whose program can't pay, so Siren takes no answer and sends nothing until the program is back on. */
+export function cantPay(standing: AskStanding | undefined): standing is 'trashed' | 'inactive' {
+  return standing === 'trashed' || standing === 'inactive';
+}
+
+/**
+ * The `next` code Siren gives an answer to an open ask whose program can't
+ * pay (AppRequestService::programRefusal on PR 1188, f639f0922a), worked out
+ * from the program's standing and the ask's status, so a view says before
+ * any answer what Siren's refusal would say after one. An ask that needs
+ * attention is the person's to answer, and any other open ask is the app's.
+ */
+export function nextFor(standing: 'trashed' | 'inactive', status: string): AppRequestNext {
+  const person = status === 'needs_attention';
+  if (standing === 'trashed') return person ? AppRequestNext.RestoreTurnOnAnswer : AppRequestNext.RestoreTurnOnAwaitApp;
+  return person ? AppRequestNext.TurnOnAnswer : AppRequestNext.TurnOnAwaitApp;
+}
+
+/** Each `next` code as the sentence a view or a refusal says, so the two say the same. */
+const NEXT_SAYS: Readonly<Record<AppRequestNext, string>> = {
+  [AppRequestNext.RestoreTurnOnAnswer]: 'Restore the program and turn it on, then answer it.',
+  [AppRequestNext.RestoreTurnOnAwaitApp]: "Restore the program and turn it on. Siren then waits for the app's answer.",
+  [AppRequestNext.RestoreTurnOnResend]: 'Restore the program and turn it on, then send it again.',
+  [AppRequestNext.TurnOnAnswer]: 'Turn the program on, then answer it.',
+  [AppRequestNext.TurnOnAwaitApp]: "Turn the program on. Siren then waits for the app's answer.",
+  [AppRequestNext.TurnOnResend]: 'Turn the program on, then send it again.',
+};
+
+/** The sentence for a `next` code. */
+export function nextSays(next: AppRequestNext): string {
+  return NEXT_SAYS[next];
+}
+
+/** The `next` code a refusal carries in `data.next`, or undefined when it carries none this build knows. */
+export function nextOf(data: unknown): AppRequestNext | undefined {
+  const next = typeof data === 'object' && data !== null && !Array.isArray(data) ? (data as { next?: unknown }).next : undefined;
+  return typeof next === 'string' && (Object.values(AppRequestNext) as string[]).includes(next) ? (next as AppRequestNext) : undefined;
+}
+
+/** True for a `next` code whose program is in the trash, so it comes back with a restore first. */
+export function restoresFirst(next: AppRequestNext): boolean {
+  return next.startsWith('restore_');
+}
+
+/** Why Siren holds an ask whose program can't pay, as the views' reason says it. */
+function cantPayCause(programId: number, standing: 'trashed' | 'inactive'): string {
+  return standing === 'trashed'
+    ? `Program ${programId} is in the trash, so Siren holds this ask and takes no answer for it.`
+    : `Program ${programId} is off, so Siren holds this ask and takes no answer for it, since an answer would pay nothing.`;
+}
+
+/**
+ * What becomes of one ask whose program no longer pays through its app, or
+ * can't pay now, or undefined for one that pays. `status` is the ask's,
+ * which says whose answer Siren waits for once the program can pay again
+ * (review round 11, R11-1).
+ */
+export function askStandingWords(programId: number, standing: AskStanding | undefined, status = 'needs_attention'): string | undefined {
   if (standing === 'moved') return `Program ${programId} pays another way now, so Siren drops this ask, and its sale earns nothing from the app.`;
-  // Review round 10, C10-2: Siren holds a trashed program's ask, and a restored program comes back off, which pays nothing.
-  if (standing === 'trashed') return `Program ${programId} is in the trash, so Siren holds this ask and takes no answer for it. Restore the program and turn it on, then answer it.`;
-  // A purge drops the ask, as Siren's fix on PR 1188 (aefb664406) dropped a deleted program's, and refuses its answer.
+  if (cantPay(standing)) return `${cantPayCause(programId, standing)} ${nextSays(nextFor(standing, status))}`;
+  // A program row gone some other way than a purge, which Siren refuses while an ask waits, drops the ask.
   if (standing === 'deleted') return `Program ${programId} is deleted, so Siren drops this ask, and its sale earns nothing from the app.`;
   return undefined;
 }
@@ -304,4 +364,31 @@ export function restoreSteps(programId: number, command: (words: string) => stri
     { command: command(`programs bulk restore ${programId} --yes`), words: `restores program ${programId}.` },
     { command: command(`programs update ${programId} -d status=active`), words: 'then turns it on, since a restored program comes back off.' },
   ];
+}
+
+/**
+ * The step that turns an off program on, so Siren takes an answer for its
+ * ask again (review round 11, R11-2). feat/apps does it in the dashboard,
+ * and pkt/cli-lean gives the command.
+ */
+export function turnOnSteps(programId: number, command: (words: string) => string): Step[] {
+  return [{ command: command(`programs update ${programId} -d status=active`), words: 'turns it on.' }];
+}
+
+/** The steps that let a program pay again for a `next` code: a restore and a turn-on, or a turn-on alone. */
+export function programSteps(next: AppRequestNext, programId: number, command: (words: string) => string): Step[] {
+  return restoresFirst(next) ? restoreSteps(programId, command) : turnOnSteps(programId, command);
+}
+
+/**
+ * Every step for a `next` code: the program's, then the answer or the send
+ * when the person gives it. Siren waits for the app's own answer after an
+ * `*_await_app` code, so none is offered then. `short` is the request's id
+ * as the commands take it.
+ */
+export function nextSteps(next: AppRequestNext, programId: number, short: string, command: (words: string) => string): Step[] {
+  const steps = programSteps(next, programId, command);
+  if (next.endsWith('_answer')) steps.push({ command: command(`apps answer ${short} --body '{"outcome":"none"}'`), words: 'then answers it with no reward. Put the award in --body to pay one.' });
+  if (next.endsWith('_resend')) steps.push({ command: command(`apps resend ${short}`), words: 'then sends it again.' });
+  return steps;
 }

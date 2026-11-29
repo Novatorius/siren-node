@@ -59,23 +59,27 @@ describe("review round 8, C8-1: the archive plan reads a feature's open asks apa
     const h = live(appRoute(r8.app38));
     h.write('siren.app.json', FILE);
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
+    // Review round 11 (Source 17156): from PR 1188's 76a3212fa0 Siren refuses to archive or delete a feature while an open
+    // ask waits on it, so the plan says so in place of what Siren used to do with the asks. This fake lists no requests,
+    // so the line rests on Siren's openRequests count, which still counts the asks apart from the records (C8-1).
     const out = h.out();
-    expect(out).toContain(
-      '  - archives feature pays (incentiveType): 1 record selects it. Siren stops asking CLI review r8. This program earns no reward from it until you pick another way to pay on it:\n',
-    );
+    expect(out).toContain('  - removes feature pays (incentiveType): Siren refuses to archive it while 3 app requests are open on it\n');
     expect(out).toContain('      program 58 · CLI review r8 ');
     expect(out).not.toContain('4 records');
     expect(out).not.toContain('and 3 more');
-    expect(out).toContain(`    Then 3 sales wait on a person, since Siren holds an archived feature's open asks. siren apps requests --app ${KEY} --attention --base-url ${UAT} lists them.\n`);
+    expect(out).toContain('    Siren refuses the whole apply until each is answered, sent again or closed.\n');
+    expect(out).not.toContain('wait on a person');
   });
 
   it('with no record left, it says Siren keeps the feature for its open asks, never that records select it', async () => {
     const h = live(appRoute(r8.app38Repaid));
     h.write('siren.app.json', FILE);
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
-    expect(h.out()).toContain('  - archives feature pays (incentiveType): no record selects it, and Siren keeps it while its open asks wait\n');
-    // The fix walk saw Siren drop all three within five minutes of program 58 paying another way, and set their sales aside.
-    expect(h.out()).toContain('    No program pays through it now, so Siren drops its 3 open asks, and those sales earn nothing from the app.\n');
+    // Review round 11 (Source 17156): from PR 1188's 76a3212fa0 Siren refuses to archive or delete a feature while an open
+    // ask waits on it, so the plan says so in place of what Siren used to do with the asks. This fake lists no requests,
+    // so the line rests on Siren's openRequests count, which still counts the asks apart from the records (C8-1).
+    expect(h.out()).toContain('  - removes feature pays (incentiveType): Siren refuses to delete it while 3 app requests are open on it\n');
+    expect(h.out()).not.toContain('drops');
     expect(h.out()).not.toContain('wait on a person');
     expect(h.out()).not.toMatch(/\d+ records? selects?/);
   });
@@ -88,7 +92,8 @@ describe("review round 8, C8-1: the archive plan reads a feature's open asks apa
     const removal = plan.changes.find((change) => change.op === 'remove')!;
     expect(removal).toMatchObject({ openAsks: 3, moreRecords: 0 });
     expect(removal.records).toHaveLength(1);
-    expect(removal.waiting).toBe(`Then 3 sales wait on a person, since Siren holds an archived feature's open asks. siren apps requests --app ${KEY} --attention --base-url ${UAT} lists them.`);
+    // Review round 11: the removal Siren will refuse, and why.
+    expect(removal).toMatchObject({ refused: true, why: 'Siren refuses the whole apply until each is answered, sent again or closed.', waitingRequests: [], clear: [] });
   });
 
   it('a feature with neither records nor open asks is still deleted, and one with no openRequests reads uses as records, as before', async () => {
@@ -105,12 +110,15 @@ describe("review round 8, C8-1: the archive plan reads a feature's open asks apa
     expect(o.out()).toContain('  - archives feature pays (incentiveType): 2 records select it, so Siren keeps it and never calls it\n');
   });
 
-  it("apply's answer says Siren keeps an archived feature for an open ask too", async () => {
+  // Review round 11: Siren refuses to archive a feature an open ask waits on (PR 1188, 76a3212fa0), so the tip names
+  // only a record, which is what still keeps a feature archived.
+  it("apply's answer says only a record keeps a feature archived now", async () => {
     const archived = { ...r8.app38Repaid, created: false, features: r8.app38Repaid.features.map((item: Record<string, unknown>) => (item.key === 'pays' ? { ...item, status: 'archived' } : item)) };
     const h = live(appRoute(r8.app38Repaid, (request, path) => (request.method === 'PUT' && path === `/apps/${KEY}` ? reply(200, archived) : undefined)));
     h.write('siren.app.json', FILE);
     expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live']), h.err()).toBe(0);
-    expect(flat(h.err())).toContain('Siren keeps an archived feature while a record selects it or an open ask waits on it, and never calls it.');
+    expect(flat(h.err())).toContain('Siren keeps an archived feature while a record selects it, and never calls it.');
+    expect(flat(h.err())).not.toContain('open ask');
   });
 
   it("a kind change counts the record that selects the feature, never its open asks", async () => {
@@ -139,7 +147,8 @@ describe('review round 8, C8-n2: apps show never says Siren never calls a featur
     const d = live(appRoute(payout));
     d.write('siren.app.json', FILE);
     expect(await d.run(['apps', 'diff', '--base-url', UAT, '--live']), d.err()).toBe(3);
-    expect(d.out()).toContain(`    Then 1 payout waits on a person, since Siren holds an archived feature's open asks. siren apps requests --app ${KEY} --attention --base-url ${UAT} lists it.\n`);
+    // Review round 11: Siren refuses the removal while the payout's ask is open.
+    expect(d.out()).toContain('  - removes feature pays (payoutMethod): Siren refuses to delete it while 1 app request is open on it\n');
   });
 });
 
