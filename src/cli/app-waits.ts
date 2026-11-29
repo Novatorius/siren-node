@@ -170,7 +170,8 @@ function about(one: OpenRequest): string {
  */
 export function clearingLines(requests: readonly OpenRequest[], count: number, command: (words: string) => string): string[] {
   const lines: string[] = [];
-  const run = (words: string) => `  ${unbroken(command(words))}`;
+  // A command that is already whole, such as a program's step, takes the same indent (review round 12 fix walk).
+  const run = (words: string, build = true) => `  ${unbroken(build ? command(words) : words)}`;
   for (const one of requests.slice(0, SHOWN_REQUESTS)) {
     const short = shortId(one.id);
     const close = run(`apps close ${short} --yes`);
@@ -202,7 +203,7 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
       const why = standing === 'trashed' ? 'is in the trash' : 'is off';
       const next = nextFor(standing, one.status ?? 'needs_attention');
       lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren takes no answer for it yet. ${nextSays(next).replace(/\.$/, ':')}`);
-      for (const step of nextSteps(next, one.program.id, short, command)) lines.push(step.command === undefined ? `  ${step.words}` : `  ${unbroken(step.command)}`);
+      for (const step of nextSteps(next, one.program.id, short, command)) lines.push(step.command === undefined ? `  ${step.words}` : run(step.command, false));
       lines.push(`Or close it, which can't be undone and ${aside.replace(/^which /, '')}:`, close);
       continue;
     }

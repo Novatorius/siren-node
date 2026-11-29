@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { HttpRequest, HttpResponse } from '../src/http';
+import { runCli } from '../src/cli/run';
 import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
 
@@ -137,6 +138,20 @@ describe('review round 12, R12-2: an ask on an off or trashed program gets its s
     expect(err).toContain('waits on program 77, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it:');
     expect(err).toContain(`${GUARD_RESTORE}\n  siren apps answer 15872cf0`);
     expect(err.indexOf(GUARD_RESTORE)).toBeLessThan(err.indexOf('siren apps close 15872cf0'));
+  });
+
+  // The fix walk on PR 1188's b8c8021850: in a terminal the program's steps printed two columns left of the answer and
+  // the close, since they lacked the no-break indent every other command line takes.
+  it('in a terminal, the steps, the answer and the close start in one column', async () => {
+    const h = live(siren(ON_APP, [r10.ask15872cf0], INACTIVE, guard));
+    h.write('siren.app.json', NO_PAYS);
+    const io = { ...h.io, stdoutTty: true, stderrTty: true, env: { ...h.io.env, TERM: 'xterm-256color', TZ: 'UTC' } };
+    expect(await runCli(['apps', 'apply', '--yes', '--base-url', UAT, '--live'], io)).toBe(1);
+    const lines = h.err().replace(/\u001b\[[\d;?]*[A-Za-z]/g, '').split('\n');
+    const column = (start: string) => lines.find((line) => line.trimStart().startsWith(start))?.search(/\S/);
+    expect(column('siren apps close 15872cf0')).toBe(4);
+    expect(column('siren apps answer 15872cf0')).toBe(4);
+    expect(column(TURN_ON)).toBe(4);
   });
 
   it('a sent ask on an off program: the turn-on, then Siren waits for the app, with no answer offered', async () => {
