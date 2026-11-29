@@ -326,8 +326,9 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     const counted = (n: number) => `${n} ${n === 1 ? 'request' : 'requests'}${appKey === undefined ? '' : ` for ${appKey}`}`;
     if (!attention) run.aside(out, `${out.bold(counted(rows.length))} in ${org}`);
     else if (dropping === 0) run.aside(out, `${out.bold(counted(rows.length))} ${out.amber(rows.length === 1 ? 'needs you' : 'need you')} in ${org}`);
-    else if (needing === 0) run.aside(out, `Siren drops ${dropping === 1 ? 'the' : `the ${dropping}`} ${out.bold(counted(dropping).replace(/^\d+ /, ''))} in ${org}, and none needs you`);
-    else run.aside(out, `${out.bold(counted(needing))} ${out.amber(needing === 1 ? 'needs you' : 'need you')} in ${org}, and Siren drops ${dropping} more`);
+    // The longer headlines wrap at the terminal's width.
+    else if (needing === 0) run.aside(out, out.wrap('', `Siren drops ${dropping === 1 ? 'the' : `the ${dropping}`} ${out.bold(counted(dropping).replace(/^\d+ /, ''))} in ${org}, and none needs you`, ''));
+    else run.aside(out, out.wrap('', `${out.bold(counted(needing))} ${out.amber(needing === 1 ? 'needs you' : 'need you')} in ${org}, and Siren drops ${dropping} more`, ''));
     if (out.rich) run.print('');
     // Review round 6, C6-2, and round 7: an open request's word comes from its sends, which only the request read
     // whole lists. An ask Siren sent reads "waiting" only once a send reached the app, so its sends are read. A tell
