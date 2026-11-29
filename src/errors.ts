@@ -189,6 +189,26 @@ export const AppErrorCode = {
    * is restored or purged (Siren PR 1188, 4ceacdc60d). A purge drops it.
    */
   ProgramTrashed: 'app_request_program_trashed',
+  /**
+   * 409 from the answer and resend routes: the program the ask's sale waits
+   * on is off, so an answer would pay nothing, and Siren used none and sent
+   * nothing (Siren PR 1188, f639f0922a). A program restored from the trash
+   * comes back off. The ask keeps waiting. `data.next` says what comes
+   * after, as one of {@link AppRequestNext}, and `data.status` is the ask's
+   * status.
+   */
+  ProgramInactive: 'app_request_program_inactive',
+  /**
+   * 409 from a change that would strand open app requests (Siren PR 1188,
+   * 76a3212fa0): a program save that moves the program off a feature its
+   * asks wait on, archiving or deleting a feature with open asks or tells
+   * not yet delivered, and a program's permanent delete. `data.count` counts
+   * them, and `data.requests` lists the first 20, each as
+   * `{ id, mode, feature, saleId }`, with `saleId` null where no sale waits.
+   * A person answers or closes each ask, and sends each tell again or
+   * closes it, then makes the change again.
+   */
+  RequestsWaiting: 'app_requests_waiting',
   /** 409 from the answer route: a person closed the request without a reward, so Siren went on without an answer (Siren PR 1188, A4-4). */
   RequestClosed: 'app_request_closed',
   /** 409 from the answer route: the request's feature is archived, so Siren holds the request for a person and uses no answer (Siren PR 1188, A4-1). */
@@ -248,6 +268,26 @@ export const AppErrorCode = {
 
 /** Union of the {@link AppErrorCode} strings. */
 export type AppErrorCode = (typeof AppErrorCode)[keyof typeof AppErrorCode];
+
+/**
+ * What comes next for an ask Siren refused an answer or a resend for,
+ * because its sale's program is in the trash or off: `data.next` on 409
+ * `app_request_program_trashed` and `app_request_program_inactive` (Siren
+ * PR 1188, f639f0922a). An `*_answer` value means a person answers once the
+ * program can pay, `*_await_app` that Siren then waits for the app's
+ * answer, and `*_resend` that the person sends the request again.
+ */
+export const AppRequestNext = {
+  RestoreTurnOnAnswer: 'restore_turn_on_answer',
+  RestoreTurnOnAwaitApp: 'restore_turn_on_await_app',
+  RestoreTurnOnResend: 'restore_turn_on_resend',
+  TurnOnAnswer: 'turn_on_answer',
+  TurnOnAwaitApp: 'turn_on_await_app',
+  TurnOnResend: 'turn_on_resend',
+} as const;
+
+/** Union of the {@link AppRequestNext} strings. */
+export type AppRequestNext = (typeof AppRequestNext)[keyof typeof AppRequestNext];
 
 /**
  * The machine-readable code of an error from an app route: the error's

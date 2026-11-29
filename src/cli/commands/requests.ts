@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
-import { AppErrorCode, BadRequestError, ConflictError, ErrorCode, NotFoundError, SirenError, ValidationError, appErrorCode } from '../../errors';
+import { AppErrorCode, AppRequestNext, BadRequestError, ConflictError, ErrorCode, NotFoundError, SirenError, ValidationError, appErrorCode } from '../../errors';
 import type { App, AppAnswer, AppRequestDetail, AppRequestListParams, AppRequestRecord } from '../../record-types';
 import { MAX_APP_ANSWER_BYTES } from '../../resources/apps';
 import { appKeyArgument, appKeyInFolder, orgNamed } from './apply';
 import { APP_FILE_NAME } from '../app-file';
-import { appIncentiveRef, askStanding, askStandingWords, restoreSteps } from '../feature-picks';
+import { appIncentiveRef, askStanding, askStandingWords, cantPay, nextFor, nextOf, nextSays, nextSteps, programSteps } from '../feature-picks';
 import type { AskStanding, Step } from '../feature-picks';
 import { kindLabel, kindName } from '../app-kinds';
 import { KNOWN_REFUSAL_CODES as KNOWN_CODES, unknownCodeWords } from '../refusal-fields';
@@ -53,6 +53,27 @@ async function attentionRows(siren: ReturnType<CommandContext['siren']>, scope: 
     before = some.at(-1)!.id;
   }
   return rows;
+}
+
+/**
+ * The open asks the app still owes, `pending` or `sent`, whose program is in
+ * the trash or off (review round 11, R11-1 and R11-2). Siren refuses every
+ * answer to such an ask, the app's included, and every resend, until the
+ * program is back on (PR 1188, f639f0922a), so the attention list holds them
+ * beside the ones Siren gives a person. One page of each status is read,
+ * and each program once. A read that fails adds none.
+ */
+async function stuckAsks(run: CommandContext, scope: AppRequestListParams): Promise<AppRequestRecord[]> {
+  const siren = run.siren();
+  try {
+    const pages = await Promise.all(['pending', 'sent'].map((status) => siren.apps.requests.list({ ...scope, status: status as 'pending' | 'sent', limit: PAGE_SIZE })));
+    const asks = pages.flat().filter((row) => row.kind === 'incentiveType' && row.mode !== 'tell');
+    if (asks.length === 0) return [];
+    const standings = await askStandingsOf(run, asks);
+    return asks.filter((row) => cantPay(standings.get(row.id)?.standing));
+  } catch {
+    return [];
+  }
 }
 
 /** A page of the request lists, the most Siren answers (ListAppRequests::MAX_LIMIT). */
@@ -223,6 +244,11 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     attentionFound = needing.length;
     const held = new Set(rows.map((row) => row.id));
     rows.push(...needing.filter((row) => !held.has(row.id)));
+    // Review round 11, R11-1 and R11-2: an ask the app still owes waits on the person too once its program can't pay,
+    // since Siren then takes no answer for it, the app's included, until the program is back on.
+    // Only an app that pays through an incentive structure has such asks, and --follow watches state changes alone.
+    const pays = [...appsById.values()].some((app) => (listedApp === undefined || app.id === listedApp.id) && app.features.some((item) => item.kind === 'incentiveType'));
+    if (attention && pays && values.follow !== true) for (const row of await stuckAsks(run, scope)) if (!rows.some((one) => one.id === row.id)) rows.push(row);
     rows.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
     return rows;
   };
@@ -265,7 +291,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
   /** The tool's own words for an ask whose program no longer pays through its app, in place of Siren's reason. */
   const standingWhy = (row: AppRequestRecord) => {
     const one = standings.get(row.id);
-    return one === undefined ? undefined : askStandingWords(one.program, one.standing);
+    return one === undefined ? undefined : askStandingWords(one.program, one.standing, row.status);
   };
   // Short ids until a lookup shows this Siren can't find one, then whole ones.
   let label: IdLabel = shortId;
@@ -356,8 +382,12 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     // Review round 10, C10-1: Siren can't send a request whose feature it deleted, so the tip closes it.
     const gone = attention && featureGone(newestApp, rows.at(-1)!);
     const offered = attention && newestStanding === undefined && !gone;
-    // Review round 10, C10-2: Siren holds a trashed program's ask, so the tip brings the program back.
-    if (attention && newestStanding === 'trashed') for (const step of restoreSteps(standings.get(rows.at(-1)!.id)!.program, (words) => run.command(words))) run.aside(out, out.next(stepLine(out, step)));
+    // Review round 10, C10-2, and round 11, R11-1 and R11-2: Siren takes no answer while the program is in the trash or
+    // off, so the tip brings it back, then answers only an ask that needs a person, as Siren's next code says.
+    if (attention && cantPay(newestStanding)) {
+      const next = nextFor(newestStanding, rows.at(-1)!.status);
+      for (const step of nextSteps(next, standings.get(rows.at(-1)!.id)!.program, newest, (words) => run.command(words))) run.aside(out, out.next(stepLine(out, step)));
+    }
     if (gone) run.aside(out, out.next(`${out.command(unbroken(run.command(`apps close ${newest} --yes`)))} closes it.`));
     if (offered && newestApp?.status === 'active' && archived !== undefined) {
       run.aside(out, out.next(`${out.command(unbroken(run.command('apps apply')))} brings back ${clean(archived.key)} once ${APP_FILE_NAME} names it again.`));
@@ -745,7 +775,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   // Review round 9, C9-1 and C9-2: an open ask whose program pays another way now or is deleted earns nothing from the
   // app, so the view says so in place of Siren's reason, which may still say to turn the app on and send it again.
   const standing = (await askStandingsOf(run, [request])).get(request.id);
-  const lost = standing === undefined ? undefined : askStandingWords(standing.program, standing.standing);
+  const lost = standing === undefined ? undefined : askStandingWords(standing.program, standing.standing, request.status);
   const [mark, word, paint] = stateOf(out, request, reach, standing?.standing);
   // Review round 10, C10-1: a request whose feature Siren deleted can't be sent, whatever Siren's note says.
   const gone = resendable(request) && request.status !== 'answered' && featureGone(app, request);
@@ -833,15 +863,19 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
     run.print(out.next(`${out.command(unbroken(run.command(`apps close ${closing} --yes`)))} closes it.`));
     return 0;
   }
-  // Review round 10, C10-2: Siren holds a trashed program's ask and takes no answer until the program is back and on.
-  const restore = standing?.standing === 'trashed' && STANDING_STATUSES.includes(request.status) ? restoreSteps(standing.program, (words) => run.command(words)) : [];
-  if (restore.length > 0) {
+  // Review round 10, C10-2, and round 11, R11-2: Siren takes no answer for a trashed or off program's ask until the
+  // program is back and on, so those steps come first.
+  // The steps are the ones Siren's next code names for the ask's status, and nothing else: an answer for an ask a person
+  // answers, a send for one Siren sends again, and for one the app owes, only the program's steps.
+  if (cantPay(standing?.standing) && STANDING_STATUSES.includes(request.status)) {
+    const short = (await idLabelFor(run, id, start))(id);
     run.print('');
-    for (const step of restore) run.print(out.next(stepLine(out, step)));
+    for (const step of nextSteps(nextFor(standing!.standing as 'trashed' | 'inactive', request.status), standing!.program, short, (words) => run.command(words))) run.print(out.next(stepLine(out, step)));
+    return 0;
   }
   if (request.status === 'answered' || !resendable(request) || app === undefined || standing?.standing === 'moved' || standing?.standing === 'deleted' || (queued && app.status === 'active' && feature?.status !== 'archived')) return 0;
   const short = (await idLabelFor(run, id, start))(id);
-  if (restore.length === 0) run.print('');
+  run.print('');
   // Review round 9, C9-n1: Siren sends nothing while the feature is archived, so it comes back first, then the app goes
   // on if it is off, then the send. An archived feature takes no answer, so none is offered.
   if (feature?.status === 'archived') {
@@ -942,6 +976,11 @@ export async function appsResend(input: CommandInput): Promise<number> {
     row = await siren.apps.requests.resend(id);
   } catch (error) {
     if (error instanceof ConflictError && appErrorCode(error) === AppErrorCode.NotResendable) throw await notResendableRefusal(run, id, error);
+    // Review round 11, S11-1: Siren sends nothing while the ask's program is in the trash or off.
+    if (error instanceof SirenError) {
+      const cannot = cantPayRefusal(run, error, id, await siren.apps.requests.retrieve(id).catch(() => undefined), 'resend');
+      if (cannot !== undefined) throw cannot;
+    }
     throw error;
   }
   const out = styleFor(input.io, 'stdout', input.values);
@@ -1139,6 +1178,38 @@ async function notResendableRefusal(run: ReturnType<typeof contextOf>, id: strin
 const WORDED_ANSWER_CODES: ReadonlySet<string> = new Set<string>([AppErrorCode.NotNeedingAttention, AppErrorCode.RequestClosed, AppErrorCode.FeatureArchived, AppErrorCode.AlreadyAnswered]);
 
 /**
+ * The refusal for an answer or a resend Siren turned down because the ask's
+ * program can't pay (PR 1188, f639f0922a): 409 `app_request_program_trashed`
+ * for a program in the trash, and `app_request_program_inactive` for one
+ * that is off, as a restored program comes back. Siren's `data.next` says
+ * what follows, and the steps are that code's, read from the code and never
+ * from the message (review round 11, R11-1 and R11-2). An older Siren that
+ * sends no `next` gets the one its refusal would have sent. Undefined for
+ * any other error.
+ */
+function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenError, id: string, request: Pick<AppRequestRecord, 'kind' | 'subject' | 'status'> | undefined, action: 'answer' | 'resend'): CliRefusal | undefined {
+  const code = appErrorCode(error);
+  if (code !== AppErrorCode.ProgramTrashed && code !== AppErrorCode.ProgramInactive) return undefined;
+  const trashed = code === AppErrorCode.ProgramTrashed;
+  const status = typeof (error.data as { status?: unknown } | undefined)?.status === 'string' ? String((error.data as { status: string }).status) : (request?.status ?? 'needs_attention');
+  const next =
+    nextOf(error.data) ??
+    (action === 'resend' ? (trashed ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend) : nextFor(trashed ? 'trashed' : 'inactive', status));
+  const programId = request === undefined ? undefined : askProgramId(request);
+  const named = programId === undefined ? 'The program this sale waits on' : `Program ${programId}`;
+  const took = action === 'resend' ? 'sent nothing' : 'took no answer';
+  const headline = trashed ? `${named} is in the trash, so Siren ${took} and keeps the ask open.` : `${named} is off, so Siren ${took}, since an answer would pay nothing.`;
+  const short = shortId(id);
+  const see = { fix: run.command(`apps requests ${short}`), fixWords: 'to see where it stands' };
+  if (programId === undefined) return new CliRefusal(headline, { why: nextSays(next), ...see });
+  // The program's steps print one to a line, and the answer or the send Siren then takes is the last line.
+  const steps = programSteps(next, programId, (words) => run.command(words)).map((step) => (step.command === undefined ? step.words : `${unbroken(step.command)} ${step.words}`));
+  if (next.endsWith('_answer')) return new CliRefusal(headline, { why: nextSays(next), steps, fixLead: 'Then run', fix: run.command(`apps answer ${short} --body '{"outcome":"none"}'`), fixWords: 'to answer it with no reward, or put the award in --body' });
+  if (next.endsWith('_resend')) return new CliRefusal(headline, { why: nextSays(next), steps, fixLead: 'Then run', fix: run.command(`apps resend ${short}`), fixWords: 'to send it again' });
+  return new CliRefusal(headline, { why: nextSays(next), steps, ...see });
+}
+
+/**
  * The refusal for an answer Siren turned down because the ask's program no
  * longer pays through the ask's feature (review round 8, C8-2), or was
  * deleted (review round 9, C9-2), or undefined for any other refusal. Siren took such an answer before and
@@ -1155,23 +1226,15 @@ async function movedProgramRefusal(run: ReturnType<typeof contextOf>, error: unk
   if (code !== undefined && WORDED_ANSWER_CODES.has(code)) return undefined;
   const siren = run.siren();
   const request = await siren.apps.requests.retrieve(id).catch(() => undefined);
-  // Review round 10, C10-2: Siren's code says the program is in the trash and the ask is still open. A restore brings
-  // the program back off, and an answer to an inactive program pays nothing, so the tool says to turn it on too.
-  if (code === AppErrorCode.ProgramTrashed) {
-    const trashedId = request === undefined ? undefined : askProgramId(request);
-    const named = trashedId === undefined ? 'The program this sale waits on' : `Program ${trashedId}`;
-    return new CliRefusal(`${named} is in the trash, so Siren took no answer and keeps the ask open.`, {
-      why: `Restore ${trashedId === undefined ? 'the program' : `program ${trashedId}`} and turn it on, then answer again. A restored program comes back off, and an answer then pays nothing.`,
-      fix: run.command(`apps requests ${id}`),
-      fixWords: 'to see where it stands',
-    });
-  }
+  // Review round 10, C10-2, and round 11: Siren's code says the program is in the trash or off, and the ask still waits.
+  const cannot = cantPayRefusal(run, error, id, request, 'answer');
+  if (cannot !== undefined) return cannot;
   if (request === undefined || request.kind !== 'incentiveType') return undefined;
   const programId = askProgramId(request);
   if (programId === undefined) return undefined;
   // Review round 9, C9-2: from the Siren fix on PR 1188, an answer to an ask whose program was deleted gets the same 409.
   const standing = askStanding((await askProgramsOf(run, [programId])).get(programId), request.feature);
-  if (standing === undefined || standing === 'pays' || standing === 'trashed') return undefined;
+  if (standing === undefined || standing === 'pays' || cantPay(standing)) return undefined;
   const said = sentence(clean(error.message.replace(/^Siren: /, '')));
   const headline = standing === 'deleted' ? `Program ${programId} is deleted, so Siren took no answer.` : `Program ${programId} no longer pays through ${clean(request.feature)}, so Siren took no answer.`;
   return new CliRefusal(headline, {

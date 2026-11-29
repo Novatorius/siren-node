@@ -134,7 +134,7 @@ export { FulfillmentsResource } from './resources/fulfillments';
 export { FeatureKind, AppStatus, AppRequestStatus, AppRequestMode } from './taxonomy';
 export type { FeatureQuestions, FeatureAnswers, FeatureTells, FeatureQuestion, FeatureAnswer, FeatureTell } from './feature-kind';
 export { AppSource } from './taxonomy';
-export { AppErrorCode, appErrorCode } from './errors';
+export { AppErrorCode, AppRequestNext, appErrorCode } from './errors';
 export type {
   AppRequestHandler,
   AppRequestHandlerWith,

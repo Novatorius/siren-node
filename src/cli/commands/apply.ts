@@ -4,13 +4,15 @@ import { access, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'nod
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { CallbackAccessTokenSource } from '../../auth/callback-access-token-source';
 import { createHttpTransport } from '../../client';
-import { ConflictError, NotFoundError, appErrorCode } from '../../errors';
+import { ConflictError, NotFoundError, SirenError, appErrorCode } from '../../errors';
 import { RESERVED_APP_KEYS, RESERVED_APP_KEY_WORDS } from '../../resources/apps';
 import type { App, AppFeature, AppFeatureDeclaration, AppRequestRecord } from '../../record-types';
 import { FeatureKind } from '../../taxonomy';
 import { APP_FILE_NAME, APP_FILE_SCHEMA_PATH, RECIPE_NOTE, appFileTemplate, declarationFor, parseAppFile, placeIn } from '../app-file';
 import { appChanges, changeFeature, droppedLine, droppedRecordWords, droppedRecords, storedScopes } from '../app-changes';
-import type { AskSplit, ChangeFeature, DroppedRecord, HeldTells } from '../app-changes';
+import type { ChangeFeature, DroppedRecord, HeldBack } from '../app-changes';
+import { clearingLines, holdsBack, openRequestOf, readWaiting, waitingOf, waitingRefusal, withStandings } from '../app-waits';
+import type { OpenRequest } from '../app-waits';
 import { recordLink } from '../links';
 import { APP_KINDS, kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
@@ -455,6 +457,11 @@ export async function appsApply(input: CommandInput): Promise<number> {
   let app: Awaited<ReturnType<typeof siren.apps.declare>>;
   try {
     app = await siren.apps.declare(key, params);
+  } catch (error) {
+    // Review round 11: Siren refuses a removal while open requests wait on the feature, and names each one.
+    const waiting = waitingOf(error);
+    if (waiting !== undefined) throw await waitingRefusal(run, error as SirenError, waiting, run.command(`apps apply${fileWord(input)}`));
+    throw error;
   } finally {
     spinner?.cancel();
   }
@@ -489,8 +496,8 @@ export async function appsApply(input: CommandInput): Promise<number> {
   if (addressChanged) for (const name of parsed.filled) rows.push(['URL from', `${name}${shell(name) ? '' : ' in .env'}`]);
   if (app.features.some((item) => item.status === 'archived')) {
     const again = unbroken(run.command(input.args[0] === undefined ? 'apps apply' : `apps apply ${shown}`));
-    // Review round 8, C8-1: Siren keeps it for an open ask too, which it holds for a person.
-    tips.push(`Siren keeps an archived feature while a record selects it or an open ask waits on it, and never calls it. Name it in ${shown} again and run ${again} to bring it back.`);
+    // Review round 11: Siren refuses to archive a feature an open request waits on, so only a record keeps one archived.
+    tips.push(`Siren keeps an archived feature while a record selects it, and never calls it. Name it in ${shown} again and run ${again} to bring it back.`);
   }
   if (!app.created) {
     const tip = await missingKeyTip(run, key, envName, envPath, app.apiKey !== null && app.apiKey !== undefined);
@@ -538,7 +545,7 @@ interface Plan {
   /** Beside each of `lines`, the feature it is about, or null for a line about the app. */
   lineFeatures: Array<ChangeFeature | null>;
   /** Under each line, the records it names: for a dropped feature, each record that selects it, and how many more `usedBy` left out. */
-  details: Array<{ records: DroppedRecord[]; more: number; openAsks: number; waitingAsks?: number; droppedAsks?: number; trashedAsks?: number; heldTells?: string[]; after?: string }>;
+  details: Array<{ records: DroppedRecord[]; more: number; openAsks: number; refused?: boolean; waiting?: OpenRequest[]; after?: string; steps?: string[] }>;
   envPath: string;
   /** False when Siren holds the app and it is off, true when it is on, undefined for a new app. */
   on: boolean | undefined;
@@ -652,18 +659,11 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   // asks apart, so the records are the difference, as the delete reads them (review round 7, C7-2).
   const open = changes.dropped.map(({ item }) => (typeof item.uses === 'number' && typeof item.openRequests === 'number' ? Math.max(0, Math.min(item.openRequests, item.uses)) : 0));
   const uses = changes.dropped.map(({ item }, at) => (typeof item.uses === 'number' ? item.uses - open[at]! : undefined));
-  const waiting = unbroken(run.command(`apps requests --app ${key} --attention`));
   changes.dropped.forEach(({ item }, at) => refuseKindChange(item, uses[at], params.features ?? [], shown));
-  const splits = await askSplits(run, current, changes.dropped.map(({ item }) => item), open);
-  // Review round 10, C10-1: Siren deletes a feature nothing selects even while it holds a tell for it, so the plan reads
-  // the app's held tells, as apps show does, for each feature it deletes.
-  const deleting = current !== undefined && attentionCount(current) > 0 && changes.dropped.some((_, at) => uses[at] === 0 && open[at] === 0);
-  const tells = deleting ? await heldTellsOf(run, current!.id) : [];
-  const tellsOf = (item: AppFeature): HeldTells | undefined => {
-    const mine = tells.filter((tell) => tell.feature === item.ref);
-    if (mine.length === 0) return undefined;
-    return { ids: mine.map((tell) => tell.id), shorts: mine.map((tell) => shortId(tell.id)), close: (short) => unbroken(run.command(`apps close ${short} --yes`)), list: unbroken(run.command(`apps requests --app ${key} --attention`)) };
-  };
+  // Review round 11, R11-3: Siren refuses to archive or delete a feature while an open ask or a tell not yet delivered
+  // waits on it (PR 1188, 76a3212fa0 and 7cf342c255), so the plan reads every open request of the app, of every open
+  // status and both modes, and says beforehand which removals Siren will refuse, with what clears each request.
+  const held = await heldBackBy(run, current, changes.dropped.map(({ item }) => item));
   // Apps screen review, round 2, item 2: each record that selects a dropped feature, named and linked, with what it loses.
   const org = session.orgSlug;
   const pages: Readonly<Record<string, string>> = { program: 'program', distributor: 'distributor', programGroup: 'program_group', collaboratorGroup: 'collaborator_group' };
@@ -678,9 +678,7 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
         return { ...use, ...(use.name === undefined ? {} : { name: clean(use.name) }), ...(url === undefined ? {} : { url }) };
       }),
       open[at],
-      waiting,
-      splits[at],
-      tellsOf(item),
+      held[at],
     ),
   );
   const on = current === undefined ? undefined : current.status === 'active';
@@ -697,15 +695,14 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
     lineFeatures: [...changes.lineFeatures, ...changes.dropped.map(({ item }) => changeFeature(item))],
     details: [
       ...changes.lines.map(() => ({ records: [], more: 0, openAsks: 0 })),
-      ...removals.map(({ records, more, openAsks, waitingAsks, droppedAsks, trashedAsks, heldTells, after }) => ({
+      ...removals.map(({ records, more, openAsks, refused, waiting, after, steps }) => ({
         records,
         more,
         openAsks,
-        ...(waitingAsks === undefined ? {} : { waitingAsks }),
-        ...(droppedAsks === undefined ? {} : { droppedAsks }),
-        ...(trashedAsks === undefined ? {} : { trashedAsks }),
-        ...(heldTells === undefined ? {} : { heldTells }),
+        ...(refused === true ? { refused } : {}),
+        ...(waiting === undefined ? {} : { waiting }),
         ...(after === undefined ? {} : { after }),
+        ...(steps === undefined ? {} : { steps }),
       })),
     ],
     envPath,
@@ -715,48 +712,31 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
 }
 
 /**
- * For each dropped incentive type with open asks, which of them wait on a
- * person once it is archived and which Siren drops or pays nothing for
- * (review round 9, C9-1). Siren drops the ask of a program that pays
- * another way now, within five minutes, whatever else selects the feature,
- * and a deleted program's sale earns nothing from the app whatever the
- * answer. So the plan reads the app's open asks, as the delete does, and
- * each one's program, as `apps answer` does. Undefined for any other
- * feature, and for one whose asks or programs the tool couldn't read, so
- * the line falls back to the count.
+ * For each dropped feature, the open requests that make Siren refuse its
+ * removal, or undefined when none waits or the read failed (review round
+ * 11, R11-3). The plan read only the tells Siren held for a person before,
+ * and only when Siren's `needsAttention` counted one, so a tell still being
+ * sent was deleted with its feature in silence. It reads every open status
+ * now, asks and tells, as Siren's guard counts them, each ask with its
+ * program's standing, so each line names a command Siren takes.
  */
-async function askSplits(run: CommandContext, app: App | undefined, dropped: readonly AppFeature[], open: readonly number[]): Promise<Array<AskSplit | undefined>> {
-  const asked = dropped.map((item, at) => app !== undefined && item.kind === FeatureKind.IncentiveType && (open[at] ?? 0) > 0);
-  if (!asked.some(Boolean)) return dropped.map(() => undefined);
-  const asks = await openAsksOf(run, app!.id);
-  if (asks === undefined) return dropped.map(() => undefined);
-  const programs = await askProgramsOf(run, asks.map(askProgramId).filter((id): id is number => id !== undefined));
-  return dropped.map((item, at) => {
-    if (!asked[at]) return undefined;
-    const mine = asks.filter((ask) => ask.feature === item.ref);
-    const split: AskSplit = { waiting: 0, dropping: [], trashed: [] };
-    for (const ask of mine) {
-      const program = askProgramId(ask);
-      const standing = program === undefined || !programs.has(program) ? undefined : askStanding(programs.get(program), item.ref);
-      if (standing === undefined) return undefined;
-      if (standing === 'pays') {
-        split.waiting += 1;
-        continue;
-      }
-      // Review round 10, C10-2: Siren holds a trashed program's ask until a restore or a purge.
-      if (standing === 'trashed') {
-        const held = split.trashed!.find((one) => one.program === program);
-        if (held === undefined) split.trashed!.push({ program: program!, asks: 1 });
-        else held.asks += 1;
-        continue;
-      }
-      const entry = split.dropping.find((one) => one.program === program);
-      if (entry === undefined) split.dropping.push({ program: program!, standing, asks: 1 });
-      else entry.asks += 1;
-    }
-    // Asks Siren counts that the read didn't find, as one that opened between the reads, wait on a person as before.
-    split.waiting += Math.max(0, (open[at] ?? 0) - mine.length);
-    return split;
+async function heldBackBy(run: CommandContext, app: App | undefined, dropped: readonly AppFeature[]): Promise<Array<HeldBack | undefined>> {
+  if (app === undefined || dropped.length === 0) return dropped.map(() => undefined);
+  // Siren's `openRequests` counts a feature's open asks, and a tell kind's tells are counted nowhere, so the read
+  // runs for a feature with open asks and any feature Siren tells through. A Siren that counts no open asks is one
+  // from before the guard, which refuses nothing.
+  const tells = new Set(APP_KINDS.filter((entry) => entry.mode === 'tell').map((entry) => entry.kind));
+  const mayWait = (item: AppFeature) => tells.has(item.kind) || (typeof item.openRequests === 'number' && item.openRequests > 0);
+  if (!dropped.some(mayWait)) return dropped.map(() => undefined);
+  const rows = await openRequestsOf(run, app.id);
+  if (rows === undefined) return dropped.map(() => undefined);
+  const mine = dropped.map((item) => rows.filter((row) => row.feature === item.ref));
+  const read = await withStandings(run, mine.flat().map(openRequestOf), mine.flat());
+  const byId = new Map(read.map((one) => [one.id, one]));
+  return mine.map((own) => {
+    if (own.length === 0) return undefined;
+    const requests = own.map((row) => byId.get(row.id)!);
+    return { requests, count: requests.length, steps: clearingLines(requests, requests.length, (words) => run.command(words)) };
   });
 }
 
@@ -857,8 +837,13 @@ function printPlan(run: CommandContext, out: Style, plan: Plan): void {
       run.print(`      ${head}`);
       for (const more of tail) run.print(`        ${more}`);
     }
-    // Review round 8, C8-1: the sales an archived feature's open asks hold, which then wait on a person.
+    // Review round 11, R11-3: why Siren refuses the removal, then the line that clears each request it waits on.
     if (detail.after !== undefined) for (const more of out.rich ? wrapWords(detail.after, out.width - 4) : [detail.after]) run.print(`    ${more.replace(/\u00a0/g, ' ')}`);
+    for (const step of detail.steps ?? []) {
+      const [head = '', ...tail] = out.rich ? wrapWords(step, out.width - 6) : [step];
+      run.print(`      ${head.replace(/\u00a0/g, ' ')}`);
+      for (const more of tail) run.print(`        ${more.replace(/\u00a0/g, ' ')}`);
+    }
   }
   keptLines(run, out, plan);
   const address = plan.params.url == null ? undefined : shownUrl(plan.params.url);
@@ -908,16 +893,18 @@ function planData(plan: Plan): Record<string, unknown> {
       text,
       feature: plan.lineFeatures[at] ?? null,
       ...((plan.details[at]?.records.length ?? 0) > 0 ? { records: plan.details[at]!.records, moreRecords: plan.details[at]!.more } : {}),
-      ...((plan.details[at]?.openAsks ?? 0) > 0
+      ...((plan.details[at]?.openAsks ?? 0) > 0 ? { openAsks: plan.details[at]!.openAsks } : {}),
+      // Review round 11, R11-3: Siren refuses this removal, and so the apply, while these requests are open.
+      ...(plan.details[at]?.refused === true
         ? {
-            openAsks: plan.details[at]!.openAsks,
-            ...(plan.details[at]!.waitingAsks === undefined ? {} : { waitingAsks: plan.details[at]!.waitingAsks, droppedAsks: plan.details[at]!.droppedAsks ?? 0 }),
-            ...(plan.details[at]!.trashedAsks === undefined ? {} : { trashedAsks: plan.details[at]!.trashedAsks }),
-            waiting: plan.details[at]!.after?.replace(/\u00a0/g, ' '),
+            refused: true,
+            why: plan.details[at]!.after!.replace(/\u00a0/g, ' '),
+            waitingRequests: (plan.details[at]!.waiting ?? []).map((one) => ({ id: one.id, mode: one.mode, status: one.status ?? null, feature: one.feature, saleId: one.saleId })),
+            clear: (plan.details[at]!.steps ?? []).map((step) => step.replace(/\u00a0/g, ' ').trim()),
           }
-        : {}),
-      // Review round 10, C10-1: the held tells a delete strands, and what clears them.
-      ...((plan.details[at]?.heldTells?.length ?? 0) > 0 ? { heldTells: plan.details[at]!.heldTells, stranded: plan.details[at]!.after?.replace(/\u00a0/g, ' ') } : {}),
+        : plan.details[at]?.after !== undefined
+          ? { note: plan.details[at]!.after!.replace(/\u00a0/g, ' ') }
+          : {}),
     })),
     kept: plan.changes.kept.map((text, at) => ({ text, feature: plan.changes.keptFeatures[at] ?? null })),
     sendsTo: plan.changes.isNew ? origin : null,
@@ -1790,6 +1777,23 @@ async function openAsksOf(run: CommandContext, appId: number): Promise<AppReques
 }
 
 /**
+ * Every open request of the app that holds a removal back, asks and tells,
+ * oldest first, or undefined when a read fails (review round 11, R11-3).
+ */
+async function openRequestsOf(run: CommandContext, appId: number): Promise<AppRequestRecord[] | undefined> {
+  const siren = run.siren();
+  try {
+    const pages = await Promise.all(OPEN_ASK_STATUSES.map((status) => siren.apps.requests.list({ appId, status, limit: 100 })));
+    return pages
+      .flat()
+      .filter(holdsBack)
+      .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The app's tells Siren holds for a person, or none when the read fails
  * (review round 9, C9-n2). A resend still sends one, whatever picks its
  * feature now.
@@ -1873,18 +1877,28 @@ async function inUseRefusal(run: CommandContext, key: string, error: ConflictErr
     return Math.max(0, item.uses - (typeof item.openRequests === 'number' ? item.openRequests : 0));
   };
   const uses = counted.map(([ref, count]) => [ref, recordsOf(ref, count)] as const).filter(([, count]) => count > 0);
-  const open = typeof data.openRequests === 'number' ? data.openRequests : 0;
-  const asks = open > 0 && app !== undefined ? await openAsksOf(run, app.id) : undefined;
-  const ending = asks === undefined || asks.length === 0 ? { steps: [], closing: [], rest: 0 } : openAskSteps(run, key, asks);
+  const listed = waitingOf(error);
+  const open = listed?.count ?? (typeof data.openRequests === 'number' ? data.openRequests : 0);
+  const asks = listed === undefined && open > 0 && app !== undefined ? await openAsksOf(run, app.id) : undefined;
+  // Review round 11: a Siren whose app_in_use lists the requests that wait gets each one's own clearing line, as
+  // app_requests_waiting does.
+  const ending =
+    listed !== undefined
+      ? { steps: clearingLines(await readWaiting(run, listed), listed.count, (words) => run.command(words)), closing: listed.requests.slice(0, 5).map((one) => shortId(one.id)), rest: Math.max(0, listed.count - 5) }
+      : asks === undefined || asks.length === 0
+        ? { steps: [], closing: [], rest: 0 }
+        : openAskSteps(run, key, asks);
   // Review round 8, C8-n1: with more asks than close lines, the delete waits for the rest too, so its lead says so.
   const thenRun = ending.rest > 0 ? 'Once every open ask is closed, run' : 'Then run';
   const why: string[] = [];
   if (uses.length > 0) why.push(`Records still select its features: ${uses.map(([ref, count]) => `${ref} (${String(count)})`).join(', ')}.`);
   if (open > 0) {
     // The asks as read, when they were, since an ask may end or start between the 409 and the read.
-    const count = asks !== undefined && asks.length > 0 ? asks.length : open;
-    const named = asks !== undefined && asks.length > 0 && asks.length <= CLOSE_LINES ? `: ${listedWords(asks.map((ask) => shortId(ask.id)))}` : '';
-    why.push(named === '' ? `It has ${count} open ${count === 1 ? 'ask' : 'asks'}, which ${run.command(`apps requests --app ${key}`)} lists.` : `It has ${count} open ${count === 1 ? 'ask' : 'asks'}${named}.`);
+    const ids = listed !== undefined ? listed.requests.map((one) => one.id) : (asks ?? []).map((ask) => ask.id);
+    const count = listed !== undefined ? listed.count : asks !== undefined && asks.length > 0 ? asks.length : open;
+    const noun = listed !== undefined ? (count === 1 ? 'open request' : 'open requests') : count === 1 ? 'open ask' : 'open asks';
+    const named = ids.length > 0 && ids.length <= CLOSE_LINES && ids.length === count ? `: ${listedWords(ids.map(shortId))}` : '';
+    why.push(named === '' ? `It has ${count} ${noun}, which ${run.command(`apps requests --app ${key}`)} lists.` : `It has ${count} ${noun}${named}.`);
   }
   if (why.length === 0) why.push(error.message);
   const headline = `${key} is still in use, so Siren kept it.`;

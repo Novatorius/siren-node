@@ -63,13 +63,16 @@ const ON = (app: Record<string, any>) => ({ ...app, status: 'active' });
 const TRASHED = { '/programs/77': r10.program77Trashed };
 
 describe('review round 10, C10-1: a delete that strands a held tell', () => {
-  it("the plan says Siren holds the tell, that it can't be sent once notify is gone, and that apps close clears it", async () => {
+  it('the plan says Siren refuses to delete notify while its held tell is open, and names the send and the close', async () => {
+    // Review round 11 (Source 17156): from PR 1188's 7cf342c255 Siren refuses to delete a feature while a tell not yet
+    // delivered waits on it, so the tell no longer strands. The plan says Siren refuses, with the send and the close.
     const h = live(siren(r10.app43WithNotify, [r10.tell788ff2c9]));
     h.write('siren.app.json', NO_NOTIFY);
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
     const out = flat(h.out());
-    expect(out).toContain('removes feature notify (postConversionAction): nothing selects it, so Siren deletes it');
-    expect(out).toContain(`Siren holds its tell 788ff2c9 for you, and once the feature is gone the tell can't be sent and stays open. siren apps close 788ff2c9 --yes${LIVE} clears it.`);
+    expect(out).toContain('removes feature notify (postConversionAction): Siren refuses to delete it while 1 app request is open on it');
+    expect(out).toContain(`Tell 788ff2c9 to app:94 hasn't reached the app. Send it again, or close it: siren apps resend 788ff2c9${LIVE} siren apps close 788ff2c9 --yes${LIVE}`);
+    expect(out).not.toContain("can't be sent");
   });
 
   it('--json names the held tell and what clears it', async () => {
@@ -77,8 +80,10 @@ describe('review round 10, C10-1: a delete that strands a held tell', () => {
     h.write('siren.app.json', NO_NOTIFY);
     expect(await h.run(['apps', 'diff', '--json', '--base-url', UAT, '--live'])).toBe(3);
     const removal = (JSON.parse(h.out()) as { changes: Array<Record<string, any>> }).changes.find((change) => change.op === 'remove')!;
-    expect(removal.heldTells).toEqual([r10.tell788ff2c9.id]);
-    expect(removal.stranded).toContain('apps close 788ff2c9 --yes');
+    // Review round 11: the refusal Siren will give, with the request and the lines that clear it.
+    expect(removal.refused).toBe(true);
+    expect(removal.waitingRequests.map((one: { id: string }) => one.id)).toEqual([r10.tell788ff2c9.id]);
+    expect(removal.clear).toEqual([expect.stringContaining('Tell 788ff2c9'), `siren apps resend 788ff2c9${LIVE}`, `siren apps close 788ff2c9 --yes${LIVE}`]);
   });
 
   it('with no held tell, the delete line is as before', async () => {
@@ -141,13 +146,17 @@ describe("review round 10, C10-2: Siren holds a trashed program's ask until a re
   });
 
   it("apps answer words app_request_program_trashed: the ask stays open, with the restore and the turn-on, and never says deleted", async () => {
+    // Review round 10's refusal carries no next code, as ab862414a6 sent it. Review round 11: the tool then gives the
+    // one Siren's f639f0922a sends for a held ask, restore_turn_on_answer, so the steps end in the answer.
     const refused = reply(409, r10.refusalTrashed);
     const h = live(siren(r10.app43, [r10.ask15872cf0], TRASHED, (request, path) => (request.method === 'POST' && path.endsWith('/answer') ? refused : undefined)));
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
     expect(h.err()).toBe(
-      'siren: Program 77 is in the trash, so Siren took no answer and keeps the ask open. Restore program 77 and turn it on, then answer again. ' +
-        `A restored program comes back off, and an answer then pays nothing. Run siren apps requests ${String(r10.ask15872cf0.id)} --base-url ${UAT} to see where it stands.\n`,
+      'siren: Program 77 is in the trash, so Siren took no answer and keeps the ask open. Restore the program and turn it on, then answer it. ' +
+        `Then run siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.\n` +
+        'Restore program 77 in the dashboard and turn it on, since a restored program comes back off.\n',
     );
+    expect(h.err()).not.toContain('deleted');
   });
 
   it('the archive plan says Siren holds the trashed program\'s ask until a restore', async () => {
@@ -156,14 +165,18 @@ describe("review round 10, C10-2: Siren holds a trashed program's ask until a re
     h.write('siren.app.json', NO_PAYS);
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
     const out = flat(h.out());
-    expect(out).toContain('Program 77 is in the trash, so Siren holds its open ask and takes no answer for it until the program is restored and on.');
+    // Review round 11: Siren refuses the archive while the ask waits, and a trashed program's ask takes no answer, so
+    // only the close clears it from here.
+    expect(out).toContain(`Ask 15872cf0 about sale 7794 waits on program 77, which is in the trash, so Siren takes no answer for it. Close it, which sets the sale aside: siren apps close 15872cf0 --yes${LIVE}`);
     expect(out).toContain('Program 77 is in the trash, and keeps pays archived until you give it another incentiveType.');
+    // Review round 11, R11-n4: one sentence about program 77's trash, never two in a row.
+    expect(out.match(/Program 77 is in the trash/g)).toHaveLength(1);
     expect(out).not.toMatch(/earns? nothing either way|is deleted, so Siren drops/);
     h.write('siren.app.json', NO_PAYS);
     expect(await h.run(['apps', 'diff', '--json', '--base-url', UAT, '--live'])).toBe(3);
     const json = h.out().slice(h.out().indexOf('{'));
     const removal = (JSON.parse(json) as { changes: Array<Record<string, unknown>> }).changes.find((change) => change.op === 'remove')!;
-    expect(removal).toMatchObject({ openAsks: 1, waitingAsks: 0, droppedAsks: 0, trashedAsks: 1 });
+    expect(removal).toMatchObject({ openAsks: 1, refused: true });
   });
 });
 
@@ -175,12 +188,14 @@ describe('review round 10, C10-2: a purged program, which Siren answers 404 for,
     expect(`${h.out()}${h.err()}`).not.toMatch(/apps (resend|on|answer|close) |Restore/);
   });
 
-  it('the archive plan says Siren drops it', async () => {
+  it('the archive plan says Siren refuses while the ask waits, and that Siren drops it', async () => {
+    // Review round 11: Siren refuses a purge while an ask waits, so a purged program comes only from a row removed some
+    // other way. Siren still drops that ask, and refuses the feature's removal until it does.
     const app = { ...r10.app43, features: r10.app43.features.map((item: Record<string, unknown>) => ({ ...item, uses: 1, openRequests: 1, usedBy: [] })) };
     const h = live(siren(app, [r10.ask15872cf0]));
     h.write('siren.app.json', NO_PAYS);
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
-    expect(flat(h.out())).toContain('Program 77 is deleted, so Siren drops its open ask, and that sale earns nothing from the app.');
+    expect(flat(h.out())).toContain('Ask 15872cf0 about sale 7794 waits on program 77, which is deleted, so Siren drops it within five minutes.');
   });
 });
 
@@ -191,20 +206,22 @@ describe('review round 10, C10-2: a purged program, which Siren answers 404 for,
  * request ids and the sales. The refusal shows Siren's message, its code
  * and its fields, so it reads well before the tool knows the code by name.
  */
+// Review round 11: the SDK knows app_requests_waiting now (PR 1188, 76a3212fa0), and test/cli-review-r11-apps.test.ts
+// covers it. These keep the unknown-code path for any newer code, with a name the SDK doesn't know.
 describe("a 409 whose code the SDK doesn't know shows Siren's message, code and fields", () => {
-  const WAITING = { error: { message: 'Open app requests wait on this app.', code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 2, requestIds: ['apr_be00c4ed', 'apr_e86dfe82'], sales: [7802, 7804] } } };
+  const WAITING = { error: { message: 'Open app requests wait on this app.', code: 'app_requests_pending_review', context: { reason: 'app_requests_pending_review', count: 2, requestIds: ['apr_be00c4ed', 'apr_e86dfe82'], sales: [7802, 7804] } } };
 
   it('apps delete', async () => {
     const h = live(siren(r10.app43, [], {}, (request, path) => (request.method === 'DELETE' && path === `/apps/${KEY}` ? reply(409, WAITING) : undefined)));
     expect(await h.run(['apps', 'delete', KEY, '--yes', '--base-url', UAT, '--live'])).toBe(1);
     const said = flat(h.err());
     expect(said).toContain('Open app requests wait on this app.');
-    expect(said).toContain("Siren's code: app_requests_waiting. Siren sent count: 2, requestIds: apr_be00c4ed and apr_e86dfe82, sales: 7802 and 7804.");
+    expect(said).toContain("Siren's code: app_requests_pending_review. Siren sent count: 2, requestIds: apr_be00c4ed and apr_e86dfe82, sales: 7802 and 7804.");
   });
 
   it('apps answer', async () => {
     const h = live(siren(r10.app43, [r10.ask15872cf0], { '/programs/77': r10.program77Restored }, (request, path) => (request.method === 'POST' && path.endsWith('/answer') ? reply(409, WAITING) : undefined)));
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
-    expect(flat(h.err())).toContain("Siren's code: app_requests_waiting. Siren sent count: 2, requestIds: apr_be00c4ed and apr_e86dfe82, sales: 7802 and 7804.");
+    expect(flat(h.err())).toContain("Siren's code: app_requests_pending_review. Siren sent count: 2, requestIds: apr_be00c4ed and apr_e86dfe82, sales: 7802 and 7804.");
   });
 });

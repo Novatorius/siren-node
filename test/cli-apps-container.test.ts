@@ -117,13 +117,15 @@ describe('apps-sdk-container item 4: apply shows what it will change and asks', 
       ],
     });
     const h = harness(
-      [reply(200, changed), reply(200, appRecord())],
+      // Review round 11, R11-3: the plan drops a post-conversion action, so it reads the app's open requests, five
+      // statuses, to say whether Siren will refuse the removal. None is open here.
+      [reply(200, changed), ...Array.from({ length: 5 }, () => reply(200, { requests: [] })), reply(200, appRecord())],
       { env: URL_ENV, interactive: true, typed: ['yes'] },
     );
     h.signedIn();
     h.write('siren.app.json', exampleFile);
     expect(await h.run(['apps', 'apply']), h.err()).toBe(0);
-    expect(h.paths()).toEqual([`GET /apps/${KEY}`, `PUT /apps/${KEY}`]);
+    expect(h.paths()).toEqual([`GET /apps/${KEY}`, ...Array.from({ length: 5 }, () => 'GET /apps/requests'), `PUT /apps/${KEY}`]);
     const out = h.out();
     for (const line of [
       `Plan  ${KEY} → Acme (3), sandbox`,
