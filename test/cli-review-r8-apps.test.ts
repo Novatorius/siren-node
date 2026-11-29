@@ -245,11 +245,37 @@ describe('review round 8, C8-2, the apps side: an answer Siren refuses because t
     });
   const refused = (code: string) => reply(409, { error: { message: 'Program 58 no longer pays through this app, so Siren takes no answer to this ask.', code, context: { reason: code } } });
 
-  it('names the program and that Siren took no answer, with the command that shows the ask', async () => {
+  /** Siren's refusal from PR 1188's 289fa1603d (AppIncentiveTypeAnswerHandler), which drops the ask. */
+  const dropped = () =>
+    reply(409, {
+      error: {
+        message: "The program this sale waits on no longer pays through this app, so Siren stopped waiting for this answer and didn't use it. The sale earns nothing from the app.",
+        code: 'app_request_dropped',
+        context: {},
+      },
+    });
+
+  it("names the program on Siren's 409 app_request_dropped, with Siren's words and the command that shows the ask", async () => {
+    const h = live(route(dropped(), r8.program58Percent));
+    expect(await h.run(['apps', 'answer', '0444827d', '--body', ANSWER, '--base-url', UAT, '--live'])).toBe(1);
+    expect(h.err()).toBe(
+      "siren: Program 58 no longer pays through app:85, so Siren took no answer. The program this sale waits on no longer pays through this app, so Siren stopped waiting for this answer and didn't use it. The sale earns nothing from the app. " +
+        `Run siren apps requests ${String(held.id)} --base-url ${UAT} to see where it stands.\n`,
+    );
+  });
+
+  it('an ask Siren dropped for its wait, with the program still the app, keeps the dropped words', async () => {
+    const stillApp = { ...r8.program58Percent, incentiveType: { id: 'app:85', name: 'Your apps' } };
+    const h = live(route(dropped(), stillApp));
+    expect(await h.run(['apps', 'answer', '0444827d', '--body', ANSWER, '--base-url', UAT, '--live'])).toBe(1);
+    expect(h.err()).toContain('siren: Siren stopped waiting for this request, so it takes no answer.');
+  });
+
+  it("a code this tool doesn't know names the program too, with Siren's code", async () => {
     const h = live(route(refused('app_request_program_moved'), r8.program58Percent));
     expect(await h.run(['apps', 'answer', '0444827d', '--body', ANSWER, '--base-url', UAT, '--live'])).toBe(1);
     expect(h.err()).toBe(
-      "siren: Program 58 no longer pays through app:85, so Siren took no answer. Program 58 no longer pays through this app, so Siren takes no answer to this ask. Siren's code: app_request_program_moved. The program pays by its own rule now. " +
+      "siren: Program 58 no longer pays through app:85, so Siren took no answer. Program 58 no longer pays through this app, so Siren takes no answer to this ask. Siren's code: app_request_program_moved. " +
         `Run siren apps requests ${String(held.id)} --base-url ${UAT} to see where it stands.\n`,
     );
   });
