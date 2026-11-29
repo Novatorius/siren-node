@@ -171,7 +171,7 @@ function argvOf(hint: string): string[] | undefined {
 }
 
 /** Words that start the sentence after a command in a hint. No command, argument or flag of the tool is one of them. */
-const PROSE = new Set(['to', 'again', 'without', 'lists', 'shows', 'sends', 'would', 'watches', 'and', 'or', 'for', 'so', 'then', 'which', 'first', 'once', 'when', 'here', 'there', 'now']);
+const PROSE = new Set(['to', 'again', 'without', 'lists', 'shows', 'sends', 'saves', 'would', 'watches', 'and', 'or', 'for', 'so', 'then', 'which', 'first', 'once', 'when', 'here', 'there', 'now']);
 
 /**
  * What a printed command must never meet when it is run as printed (review
@@ -225,6 +225,6 @@ describe('apps-cli: every hint names a command the person can run as printed', (
     plain.signedIn();
     plain.write('siren.app.json', exampleFile);
     expect(await plain.run(['apps', 'apply', '--yes']), plain.err()).toBe(0);
-    expect(plain.err().replace(/\n  /g, ' ')).toContain(`siren apps rotate-key ${KEY} would save a new one here and revoke the one in use.`);
+    expect(plain.err().replace(/\n  /g, ' ')).toContain(`siren apps rotate-key ${KEY} saves a new one here and revokes the one in use.`);
   });
 });

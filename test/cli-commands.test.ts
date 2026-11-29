@@ -502,6 +502,8 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
 
   it('turns an app on and off, lists the apps and shows one', async () => {
     const h = harness([
+      // Review round 3, C3-7: off reads the app first, to say what waits on it.
+      reply(200, app),
       reply(200, { ...app, status: 'inactive' }),
       reply(200, app),
       reply(200, [app]),
@@ -516,9 +518,9 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
     const before = h.out().length;
     expect(await h.run(['apps', 'list', '--json']), h.err()).toBe(0);
 
-    expect(h.paths()).toEqual([`POST /apps/${KEY}/status`, `POST /apps/${KEY}/status`, 'GET /apps', `GET /apps/${KEY}`, 'GET /apps']);
-    expect(bodyOf(h.http.requests[0])).toEqual({ status: 'inactive' });
-    expect(bodyOf(h.http.requests[1])).toEqual({ status: 'active' });
+    expect(h.paths()).toEqual([`GET /apps/${KEY}`, `POST /apps/${KEY}/status`, `POST /apps/${KEY}/status`, 'GET /apps', `GET /apps/${KEY}`, 'GET /apps']);
+    expect(bodyOf(h.http.requests[1])).toEqual({ status: 'inactive' });
+    expect(bodyOf(h.http.requests[2])).toEqual({ status: 'active' });
     expect(h.out()).toContain(KEY);
     expect(h.out()).toContain('app:11');
     // Review round 2, C2-11 (Source 16956): Siren's record, with each time as ISO 8601 and its offset.

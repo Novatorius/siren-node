@@ -164,6 +164,17 @@ export function parseAppFile(
   return { file, problems: [], filled: [...check.filled], ...(check.unset.size > 0 ? { unset: [...check.unset] } : {}) };
 }
 
+/** Where `path`, such as `apps.acme.features.notify.name`, sits in the app file `text`, or undefined when it can't be found. */
+export function placeIn(text: string, path: string): Place | undefined {
+  const reader = new JsonReader(text);
+  try {
+    reader.readDocument();
+  } catch {
+    return undefined;
+  }
+  return reader.places.get(path);
+}
+
 /**
  * The declaration `PUT /apps/{key}` takes for the file's one app: its
  * fields as they are, and `items` turned from a map into a list in the
@@ -659,7 +670,7 @@ class AppFileCheck {
     if (this.unset.size > 0 && this.unfilled.has(urlPath)) delete app.url;
     if (app.url !== undefined && !this.unfilled.has(urlPath) && (typeof app.url !== 'string' || !isAppUrl(app.url))) {
       const variables = [...new Set(this.urlVariables.get(urlPath) ?? [])];
-      const rule = 'an https address, or http to localhost, 127.0.0.1 or host.docker.internal for a local Cloud';
+      const rule = 'an https address, or http to localhost, 127.0.0.1 or host.docker.internal';
       if (variables.length === 0) {
         this.problem(urlPath, this.where(urlPath), `${urlPath} must be ${rule}.`);
       } else {

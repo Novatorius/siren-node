@@ -1,4 +1,5 @@
 import type { AppFeature } from '../record-types';
+import { unbroken } from './style';
 
 /**
  * Where an organization picks each feature kind, and the recipe field that
@@ -52,6 +53,27 @@ export function unpickedLine(item: AppFeature): string | undefined {
   return `No ${who} picks ${item.key} yet, so Siren never sends it. Pick it on ${pick.on} in the dashboard${recipe}.`;
 }
 
+/** `a`, `a and b`, `a, b and c`. */
+function listed(words: readonly string[]): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)!}`;
+}
+
+/**
+ * One line for every active feature no record picks yet, or undefined when
+ * the tool knows no picker for any of them (review round 3, C3-12). It
+ * replaced a line per feature, which printed three long lines in one
+ * apply. Features picked in different places say where each one goes.
+ */
+export function unpickedSummary(items: readonly AppFeature[]): string | undefined {
+  const known = items.filter((item) => PICKS[item.kind] !== undefined);
+  if (known.length === 0) return undefined;
+  const places = new Map<string, string[]>();
+  for (const item of known) places.set(PICKS[item.kind]!.on, [...(places.get(PICKS[item.kind]!.on) ?? []), item.key]);
+  const one = known.length === 1;
+  const where = places.size === 1 ? `${one ? 'it' : 'them'} on ${[...places.keys()][0]!}` : listed([...places].map(([on, keys]) => `${listed(keys)} on ${on}`));
+  return `Nothing picks ${listed(known.map((item) => item.key))} yet, so Siren never calls ${one ? 'it' : 'them'}. Pick ${where} in the dashboard.`;
+}
+
 /** One record that picks a feature, with its name and status when the tool could read them. */
 export interface PickingRecord {
   record: string;
@@ -94,43 +116,59 @@ const OTHER_WAY_TO_PAY = { incentiveType: 'saleTransactionPercentage', incentive
 const shellQuoted = (value: unknown): string => `'${JSON.stringify(value).replace(/'/g, `'\\''`)}'`;
 
 /**
- * The sentence that takes `feature` off `use`, with the command that does
- * it, or undefined when there is no record command for that record or kind
- * (review round 2, C2-4). The feature's kind says which field picks it
- * (Apps screen review, round 2, item 4). An action is dropped from the
- * record's list: the line reads that list with `read`, so it keeps every
- * other pick, deleted records included, since a deleted program still holds
- * its picks. An incentive structure is the one way a program pays, so the
- * line names another way to pay and the command that lists the rest.
- * `command` turns words into a command line with the flags that reach the
- * same Siren.
+ * The command that takes every one of `features` off `use` at once, as a
+ * sentence, or undefined when there is no record command for that record
+ * or kind. One line per record, since a line per feature that kept the
+ * record's other picks as they stood put back what the line before took off
+ * (review round 3, C3-3). The features' kinds say which of the record's
+ * fields pick them (Apps screen review, round 2, item 4). An action is
+ * dropped from the record's list: the line reads that list with `read`, so
+ * it keeps every other pick, deleted records included, since a deleted
+ * program still holds its picks. An incentive structure is the one way a
+ * program pays, so the same --data moves the program to another way to pay,
+ * and the sentence names the command that lists the rest. `command` turns
+ * words into a command line with the flags that reach the same Siren.
  */
 export async function unpickLine(
   use: PickingRecord,
-  feature: { ref: string; kind: string },
+  features: ReadonlyArray<{ ref: string; kind: string }>,
   command: (words: string) => string,
   read?: (path: string, query: Record<string, string>) => Promise<unknown>,
 ): Promise<string | undefined> {
   const id = String(use.id);
-  if (!/^\d+$/.test(id)) return undefined;
-  const { ref, kind } = feature;
-  if (kind === 'incentiveType' && use.record === 'program') {
-    return `To take ${ref} off program ${id}, pick another way to pay on it, such as with ${command(`programs update ${id} --data ${shellQuoted(OTHER_WAY_TO_PAY)}`)}. ${command('get /incentives/types')} lists the others.`;
+  if (!/^\d+$/.test(id) || features.length === 0) return undefined;
+  const data: Record<string, unknown> = {};
+  let paysAnotherWay = false;
+  const lists = new Map<string, Set<string>>();
+  for (const { ref, kind } of features) {
+    if (kind === 'incentiveType' && use.record === 'program') {
+      Object.assign(data, OTHER_WAY_TO_PAY);
+      paysAnotherWay = true;
+      continue;
+    }
+    const pick = PICK_LISTS[kind];
+    if (pick === undefined || pick.record !== use.record || read === undefined) return undefined;
+    lists.set(pick.field, (lists.get(pick.field) ?? new Set()).add(ref));
   }
-  const pick = PICK_LISTS[kind];
-  if (pick === undefined || pick.record !== use.record || read === undefined) return undefined;
-  let current: unknown;
-  try {
-    current = await read(pick.path.replace('{id}', id), { fields: pick.field });
-  } catch {
-    return undefined;
-  }
-  const list = (current as Record<string, unknown> | null)?.[pick.field];
-  if (!Array.isArray(list)) return undefined;
   const typeOf = (entry: unknown) => (typeof entry === 'string' ? entry : typeof entry === 'object' && entry !== null ? (entry as { type?: unknown }).type : undefined);
-  const kept = list.filter((entry) => typeOf(entry) !== ref);
+  for (const [field, refs] of lists) {
+    const path = Object.values(PICK_LISTS).find((pick) => pick.field === field)!.path.replace('{id}', id);
+    let current: unknown;
+    try {
+      current = await read!(path, { fields: field });
+    } catch {
+      return undefined;
+    }
+    const list = (current as Record<string, unknown> | null)?.[field];
+    if (!Array.isArray(list)) return undefined;
+    data[field] = list.filter((entry) => !refs.has(String(typeOf(entry))));
+  }
+  const refs = features.map((feature) => feature.ref);
+  const named = refs.length === 1 ? refs[0]! : `${refs.slice(0, -1).join(', ')} and ${refs.at(-1)!}`;
   const plural = use.record === 'program' ? 'programs' : 'distributors';
-  return `To take ${ref} off ${use.record} ${id}, run ${command(`${plural} update ${id} --data ${shellQuoted({ [pick.field]: kept })}`)}.`;
+  const run = unbroken(command(`${plural} update ${id} --data ${shellQuoted(data)}`));
+  if (!paysAnotherWay) return `To take ${named} off ${use.record} ${id}, run ${run}.`;
+  return `To take ${named} off ${use.record} ${id}, run ${run}, which also pays the program another way. ${unbroken(command('get /incentives/types'))} lists the others.`;
 }
 
 /** The records that pick `item`, from `usedBy` as `GET /apps/{key}` answers it. */

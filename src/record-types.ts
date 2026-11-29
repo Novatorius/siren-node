@@ -1195,6 +1195,12 @@ export interface App {
   eventsAccess: AppPlanAccess;
   /** How many of the app's requests need a person now, as Siren's AppAttention counts them. */
   needsAttention: number;
+  /**
+   * How many sales wait on the app's answer now, from
+   * `AppAwardAttention::countWaitingForApp()`, the count the dashboard's
+   * Turn off dialog shows. A Siren older than the field leaves it out.
+   */
+  waitingSales?: number;
   dateCreated?: string | null;
   dateModified?: string | null;
   [field: string]: unknown;

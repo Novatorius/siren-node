@@ -35,7 +35,7 @@ export function tokenFrom(env: Readonly<Record<string, string | undefined>>): st
   if (value === undefined || value === '') return undefined;
   if (!PERSONAL_TOKEN.test(value.trim())) {
     throw new CliRefusal("SIREN_TOKEN isn't a Siren personal access token.", {
-      why: 'A personal access token starts siren_pat_. Nothing was sent.',
+      why: 'A personal access token is siren_pat_ and 48 characters from 0 to 9 and a to f. Nothing was sent.',
       fixText: 'Make one under API keys in the Siren dashboard, or unset SIREN_TOKEN.',
     });
   }
@@ -592,8 +592,19 @@ export async function notSignedIn(store: CredentialStore, target: Target, typed:
   const none = `The tool keeps no session for ${hostName(target.baseUrl)}.`;
   if (base === undefined || other === undefined) return new CliRefusal('Not logged in.', { why: none, fix: login, fixWords: 'to log in', detail });
   const live = other.edition === 'production' ? ' --live' : '';
+  const org = other.orgSlug ?? other.orgName;
+  // Review round 3, C3-11: SIREN_BASE_URL chose this Siren, and anything in the environment may have set it, so the
+  // hint offers the session first and names the login there last, as a choice and never as the next step.
+  if (target.fromEnv === true) {
+    return new CliRefusal('Not logged in.', {
+      why: `SIREN_BASE_URL names ${hostName(target.baseUrl)}, where you have no session. Unset it to use ${org} on ${hostName(base)}.`,
+      fixLead: `To log in to ${hostName(target.baseUrl)} instead, run`,
+      fix: login,
+      detail,
+    });
+  }
   return new CliRefusal('Not logged in.', {
-    why: `${none} You're logged in to ${other.orgSlug ?? other.orgName} on ${hostName(base)}, which --base-url ${shortAddress(base)}${live} uses.`,
+    why: `${none} You're logged in to ${org} on ${hostName(base)}. Add --base-url ${shortAddress(base)}${live} to use it.`,
     fix: login,
     fixWords: 'to log in here',
     detail,
