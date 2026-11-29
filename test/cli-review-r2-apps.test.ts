@@ -63,6 +63,41 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     expect(h.err()).not.toContain('postConversionActions');
   });
 
+  // The brief for round 2's fixes: a test runs the hint as printed, so a hint that edits the wrong field, or can't run, fails here.
+  it('runs each unpick line as printed, and it sends the field that frees the feature', async () => {
+    /** The words a shell passes for `line`, quotes taken off. */
+    const words = (line: string) => [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2] ?? match[3]!);
+    const record = appRecord();
+    const [notify, ledger] = record.features as Array<Record<string, unknown>>;
+    const cases = [
+      {
+        app: appRecord({ status: 'inactive', features: [{ ...notify, kind: 'incentiveType', key: 'acme-pay', uses: 1, openRequests: 0, usedBy: [{ record: 'program', id: 26 }] }, { ...ledger, uses: 0, openRequests: 0, usedBy: [] }] }),
+        reads: [reply(200, { id: 26, name: 'Spring partners' })],
+        sent: { incentiveType: 'saleTransactionPercentage', incentiveTypeArgs: { transactionPercent: 10 } },
+      },
+      {
+        app: pickedBy([{ record: 'program', id: 26 }]),
+        reads: [reply(200, { id: 26, name: 'Spring partners' }), reply(200, { postConversionActions: [{ type: 'app:11' }, { type: 'app:3' }] })],
+        sent: { postConversionActions: [{ type: 'app:3' }] },
+      },
+    ];
+    for (const { app, reads, sent } of cases) {
+      const refused = harness([reply(409, IN_USE), reply(200, app), ...reads]);
+      refused.signedIn();
+      expect(await refused.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
+      const printed = /(siren programs update 26 --data '[^']*')/.exec(flat(refused.err()))?.[1];
+      expect(printed, refused.err()).toBeDefined();
+      const argv = words(printed!).slice(1);
+      const run = harness([reply(200, { id: 26, name: 'Spring partners', status: 'active' })]);
+      run.signedIn();
+      expect(await run.run(argv), run.err()).toBe(0);
+      const write = run.http.requests.find((request) => request.method !== 'GET');
+      expect(write, run.paths().join(', ')).toBeDefined();
+      expect(new URL(write!.url).pathname).toBe('/siren/v1/programs/26');
+      expect(JSON.parse(String(write!.body))).toEqual(sent);
+    }
+  });
+
   it('apps delete names no line for a kind with no record command, rather than one that edits the wrong field', async () => {
     const record = appRecord();
     const [notify, ledger] = record.features as Array<Record<string, unknown>>;
