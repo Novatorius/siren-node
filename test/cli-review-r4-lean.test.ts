@@ -39,7 +39,8 @@ describe('review round 4, C4-1: a program paid by an app names the conversion ty
     expect(sentBody(h, 'POST').incentiveTypeArgs).toEqual({ activeConversionTypes: ['sale'] });
     const said = h.err().trim().split('\n');
     expect(said).toHaveLength(1);
-    expect(said[0]).toBe("siren: The program pays sale through Acme's CLI fix r4 pays (app:61), the types it names, so Siren asks Acme about them.");
+    // Review round 5, C5-6: one short line, printed after the create.
+    expect(said[0]).toBe('Filled activeConversionTypes with ["sale"] from pays (app:61).');
     // The view names the app's feature, as it names the post-conversion actions, and drops the empty description.
     expect(h.out()).toContain('Acme: CLI fix r4 pays (app:61)');
     expect(h.out()).not.toMatch(/^\s*description\s*$/m);

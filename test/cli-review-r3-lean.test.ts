@@ -121,7 +121,9 @@ describe('review round 3, C3-12: the lean cuts', () => {
     h.signedIn();
     expect(await h.run(['conversions', 'list', '--limit', '3'])).toBe(0);
     expect(h.err()).toContain('1 of 5670 conversions  page 1 of 1890\n');
-    expect(h.err()).toContain('--all reads every page.');
+    // Review round 5, C5-n10: --all would read 1,890 pages, so a long list names the next page instead.
+    expect(h.err()).toContain('--offset 1 reads the next page.');
+    expect(h.err()).not.toContain('--all');
     expect(h.err()).not.toContain('--ids prints');
     expect(await h.run(['conversions', 'list', '--limit', '3'])).toBe(0);
     expect(h.err().split('1 conversion\n').at(-1)).not.toContain('--all');
