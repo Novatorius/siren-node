@@ -1188,7 +1188,8 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
   }
 
   const style = styleFor(input.io, 'stdout', {});
-  const name = plan.resource?.name ?? (plan.outgoing.path.split('/').filter(Boolean)[0] ?? 'records');
+  // Review round 3, C3-10: a feature's route sits under its app's, so it names a feature, not an app.
+  const name = plan.resource?.name ?? (/^\/apps\/[^/]+\/features(\/|$)/.test(plan.outgoing.path) ? 'features' : (plan.outgoing.path.split('/').filter(Boolean)[0] ?? 'records'));
   const rows = isEnvelope(body) ? body.items : Array.isArray(body) ? body : undefined;
   if (rows !== undefined) {
     const records = rows.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && !Array.isArray(row));
@@ -1228,7 +1229,9 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     const id = record.id;
     const viewOptions = { what: singular(name), words: name, zone: input.io.env.TZ, iso: !style.rich, resources: RESOURCE_COMMANDS.filter((resource) => resource.ops.get !== undefined).map((resource) => resource.name) };
     if (plan.outgoing.method === 'DELETE') {
-      out(style.success(deletedWords(record, singular(name), id)));
+      // A feature no record selects is deleted outright, and Siren's answer may not name it, so the path's id does.
+      const featureId = /^\/apps\/[^/]+\/features\/(\d+)$/.exec(plan.outgoing.path)?.[1];
+      out(style.success(deletedWords(record, singular(name), id ?? (featureId === undefined ? undefined : `app:${featureId}`))));
       return;
     }
     if (plan.outgoing.method !== 'GET') {
