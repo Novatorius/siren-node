@@ -14,7 +14,8 @@ import { gated } from './condition-sets';
 import { recordArgs } from './open';
 import { awardSale, needsSends, requestStateWord, sendReach, shortId, subjectWords } from './requests';
 import type { SendReach } from './requests';
-import { askStanding, cantPay, nextFor, nextSays, nextSteps } from '../feature-picks';
+import { askStanding, cantPay, groupedWhere, nextFor, nextSays, nextSteps } from '../feature-picks';
+import type { GroupedWhere } from '../feature-picks';
 import type { AppRequestNext } from '../../errors';
 
 /*
@@ -166,6 +167,13 @@ export interface AppWait {
    * the program.
    */
   cantPay?: { standing: 'trashed' | 'inactive'; next: AppRequestNext; request: string; program: { id: number; name: string } };
+  /**
+   * The sale's own ask is open, and its program sits in a program group and
+   * is in the trash or off (review round 12, R12-n1). Siren may pay the sale
+   * at another program in the group and refuses every answer and send while
+   * that one is off, and only its refusal names it, so no step is offered.
+   */
+  grouped?: GroupedWhere & { program: { id: number; name: string } };
   /** The app is off and the ask's feature archived at once, so both come back before a send (review round 9, C9-n1). */
   archivedToo?: boolean;
   /**
@@ -252,6 +260,11 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
       if (wait?.cantPay !== undefined) {
         const where = wait.cantPay.standing === 'trashed' ? 'is in the trash' : 'is off';
         return `${who} decides this sale's reward, but ${clean(wait.cantPay.program.name) || 'its program'} (program ${wait.cantPay.program.id}) ${where}, so Siren holds the request and takes no answer for it. ${nextSays(wait.cantPay.next)}`;
+      }
+      // Review round 12, R12-n1: a grouped program's sale may be paid at another program in its group, which may be off.
+      if (wait?.grouped !== undefined) {
+        const { own, group, program } = wait.grouped;
+        return `${who} decides this sale's reward, but ${clean(program.name) || 'its program'} (program ${program.id}) ${own === 'trashed' ? 'is in the trash' : 'is off'}, and it sits in program group ${group}, so Siren may pay this sale at another program in that group. If that program is off too, Siren takes no answer for the request, the app's included, and sends nothing, and an answer it refuses names the program to turn on.`;
       }
       if (wait?.lost?.standing === 'deleted') return `${who} was to decide this sale's reward, but ${clean(wait.lost.program.name) || 'its program'} (program ${wait.lost.program.id}) is deleted, so Siren drops the request, and the sale earns nothing from the app.`;
       // Review round 9, C9-n3: Siren applies an answer while the app is off, so the app's state is beside the point.
@@ -1124,6 +1137,8 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     const open = ask !== undefined && ['pending', 'sent', 'needs_attention'].includes(ask.status);
     const lost = open && (standing === 'moved' || standing === 'deleted') ? { lost: { standing, program: programWords } } : {};
     const unpaid = open && cantPay(standing) ? { cantPay: { standing, next: nextFor(standing, ask.status), request: shortId(ask.id), program: programWords } } : {};
+    const where = open && standing === 'grouped' ? groupedWhere(program, ask.feature) : undefined;
+    const grouped = where === undefined ? {} : { grouped: { ...where, program: programWords } };
     const archivedToo = held === 'off' && app?.featureStatus === 'archived' ? { archivedToo: true } : {};
     const by = ask?.answeredBy?.startsWith('user:') === true ? (ask.person ?? 'A person') : (ask?.appName ?? 'The app');
     const setAside =
@@ -1149,7 +1164,7 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     const behind = /^\d+$/.test(String(entry?.behind ?? '')) ? Number(entry!.behind) : ask === undefined ? ahead?.saleId ?? undefined : undefined;
     // Review round 6, C6-2: Siren asked the app only once a send reached it.
     const asked = ask !== undefined && ask.status !== 'pending' && ask.sendsReached !== 'untried' && !failing;
-    return { ...(held === undefined ? {} : { held }), ...(behind === undefined || behind === null ? {} : { behind }), asked, ...attention, ...answered, ...failed, ...byHand, ...lost, ...unpaid, ...archivedToo, ...setAside, ...droppedFor };
+    return { ...(held === undefined ? {} : { held }), ...(behind === undefined || behind === null ? {} : { behind }), asked, ...attention, ...answered, ...failed, ...byHand, ...lost, ...unpaid, ...grouped, ...archivedToo, ...setAside, ...droppedFor };
   };
   const type = renewal ? 'renewal' : 'sale';
   const paysNothing = (programId: number | null): PaysNothing | undefined => {
@@ -1284,10 +1299,11 @@ export async function explainRecord(input: CommandInput): Promise<number> {
     const run1 = commands.length === 1 ? 'Run this' : 'Run these in turn';
     const lead = code.endsWith('_answer') ? `${run1}. The answer gives no reward, so put the award in --body to pay one:` : `${run1}:`;
     next.push({ lead, commands });
-  } else if (wait?.lost !== undefined || wait?.answered === true) {
+  } else if (wait?.lost !== undefined || wait?.answered === true || wait?.grouped !== undefined) {
     // Review round 9, C9-1, C9-2 and C9-n3: an ask whose program no longer pays through the app earns nothing, and an
     // answer is applied with the app off, so neither turning the app on nor a resend helps. Siren drops a moved or
-    // deleted program's ask on its own, so no step is printed.
+    // deleted program's ask on its own, so no step is printed. Round 12, R12-n1: Siren may refuse every step for a
+    // grouped program's ask until the program its refusal names is on, so none is printed there either.
   } else if (key !== undefined && wait?.held === 'off' && held !== undefined && wait.archivedToo === true) {
     // Review round 9, C9-n1: Siren refuses to send it while the feature is archived, and the app is off too.
     next.push({ lead: 'Name the feature in siren.app.json again and apply it, turn the app on, then send the request:', commands: [run.command('apps apply'), run.command(`apps on ${key}`), run.command(`apps resend ${shortId(held.id)}`)] });

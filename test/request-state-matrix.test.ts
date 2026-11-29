@@ -451,7 +451,7 @@ describe("the request state matrix: explain's rule line for an answered reward",
     expect(GUARD_CELLS.map((one) => one.name)).toEqual(Object.keys(GUARD_REFUSALS));
     expect(GROUP_CELLS.map((one) => one.next)).toEqual(Object.keys(GROUP_REFUSALS));
     expect(R12_CELLS.map((one) => one.name)).toEqual(Object.keys(R12_REFUSALS));
-    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length).toBe(112);
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1).toBe(113);
   });
 
   for (const rule of RULE_CASES) {
@@ -741,14 +741,26 @@ describe("the request state matrix: a group's fallback that is off, named in Sir
 });
 
 describe("the request state matrix: a grouped program's own ask, which no view guesses for", () => {
-  // The views read no refusal, so for program 48 in program group 3, in the trash, they name no restore of it.
+  // The views read no refusal, so for program 48 in program group 3, in the trash, they name no restore of it. Review
+  // round 12, R12-n1: Siren may pay the sale at another program in the group, and refuses every answer and send while
+  // that one is off, so the views say so and offer no answer, send or wait. The two cells changed on purpose.
   const grouped = { ...state('held while its program is in the trash'), program: { ...DELETED, programGroupId: 3 } } as StateCase;
+  const GROUPED = "Program 48 is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. If that program is off too, Siren takes no answer for this ask, the app's included, and sends nothing, and an answer it refuses names the program to turn on.";
   it('the view and explain name no restore of program 48', async () => {
     const view = await run(grouped, ['apps', 'requests', ID]);
     const explain = await run(grouped, ['explain', 'sale', '7658']);
-    expect(view.split('\n').find((line) => line.startsWith('  State'))).toBe('  State     needs attention: The app was turned off while Siren waited on this. Turn it on, then send this again.');
-    expect(explain.split('\n')[2]).toBe("  CLI review r6 decides this sale's reward, but it is off. Siren holds its request for you, so it hasn't asked it. The sale's wait is paused while it's off.");
-    expect(`${view}${explain}`).not.toMatch(/[Rr]estore|in the trash/);
+    expect(view.split('\n').find((line) => line.startsWith('  State'))).toBe(`  State     needs attention: ${GROUPED}`);
+    expect(explain.split('\n')[2]).toBe("  CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. If that program is off too, Siren takes no answer for the request, the app's included, and sends nothing, and an answer it refuses names the program to turn on.");
+    expect(`${view}${explain}`).not.toMatch(/[Rr]estore|apps answer|apps resend|apps on|wait for the app/);
+  });
+
+  it('a sent ask in that group: no wait for the app, and no send', async () => {
+    const sent = { ...state('sent while its program is in the trash'), program: { ...DELETED, programGroupId: 3 } } as StateCase;
+    const view = await run(sent, ['apps', 'requests', ID]);
+    const explain = JSON.parse(await run(sent, ['explain', 'sale', '7658', '--json'])) as { summary: string; next: string[] };
+    expect(view).toContain(GROUPED);
+    expect(explain.next).toEqual([]);
+    expect(`${view}${explain.summary}`).not.toMatch(/[Rr]estore|apps answer|apps resend|wait for the app|waits for the app/);
   });
 });
 
@@ -887,7 +899,7 @@ const R12_REFUSALS: Record<string, string> = {
     `  siren apps requests dddddddd${READ}\n` +
     `  siren apps close dddddddd --yes${LIVE}\n` +
     `1 more request waits, which siren apps requests --all${READ} lists.\n` +
-    `Once the other 1 is cleared too, run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
+    `Once that one is cleared too, run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
   'R12-n4, six requests on an app delete':
     `siren: cli-review-r6 is still in use, so Siren kept it. It has 6 open requests, which siren apps requests --app cli-review-r6${READ} lists.\n` +
     `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
