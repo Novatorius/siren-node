@@ -451,7 +451,7 @@ describe("the request state matrix: explain's rule line for an answered reward",
     expect(GUARD_CELLS.map((one) => one.name)).toEqual(Object.keys(GUARD_REFUSALS));
     expect(GROUP_CELLS.map((one) => one.next)).toEqual(Object.keys(GROUP_REFUSALS));
     expect(R12_CELLS.map((one) => one.name)).toEqual(Object.keys(R12_REFUSALS));
-    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1 + Object.keys(R13_REFUSALS).length + 1).toBe(123);
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1 + Object.keys(R13_REFUSALS).length + 1 + Object.keys(R14_VIEWS).length).toBe(129);
   });
 
   for (const rule of RULE_CASES) {
@@ -679,7 +679,7 @@ const NEXT_REFUSALS: Record<string, string> = {
     `siren programs update 48 -d status=active${LIVE} then turns it on, since a restored program comes back off.\n` +
     `Run siren apps requests 488bcfb6${READ} to see where it stands.\n`,
   restore_turn_on_resend:
-    `siren: Program 48 is in the trash, so Siren sent nothing and keeps the ask open. Restore the program and turn it on, then send it again.\n` +
+    `siren: Program 48 is in the trash, so Siren sent nothing and keeps the ask open. Restore the program and turn it on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
     `siren programs bulk restore 48 --yes${LIVE} restores program 48.\n` +
     `siren programs update 48 -d status=active${LIVE} then turns it on, since a restored program comes back off.\n` +
     `Then run siren apps resend 488bcfb6${LIVE} to send it again.\n`,
@@ -692,7 +692,7 @@ const NEXT_REFUSALS: Record<string, string> = {
     `siren programs update 48 -d status=active${LIVE} turns it on.\n` +
     `Run siren apps requests 488bcfb6${READ} to see where it stands.\n`,
   turn_on_resend:
-    `siren: Program 48 is off, so Siren sent nothing and keeps the ask open. Turn the program on, then send it again.\n` +
+    `siren: Program 48 is off, so Siren sent nothing and keeps the ask open. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
     `siren programs update 48 -d status=active${LIVE} turns it on.\n` +
     `Then run siren apps resend 488bcfb6${LIVE} to send it again.\n`,
   restore_turn_on_app_on_resend:
@@ -735,7 +735,7 @@ const GROUP_REFUSALS: Record<string, string> = {
     `siren programs update 49 -d status=active${LIVE} turns it on.\n` +
     `Then run siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.\n`,
   turn_on_resend:
-    `${GROUP_LEAD} sent nothing and keeps the ask open. Turn the program on, then send it again.\n` +
+    `${GROUP_LEAD} sent nothing and keeps the ask open. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
     `siren programs update 49 -d status=active${LIVE} turns it on.\n` +
     `Then run siren apps resend 488bcfb6${LIVE} to send it again.\n`,
 };
@@ -992,7 +992,7 @@ const R13_REFUSALS: Record<string, string> = {
     `Then run siren programs delete 48 --yes${LIVE} again.\n`,
   'R13-n1, an ask holding an answer Siren takes no close for':
     `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
-    `Ask 488bcfb6 about sale 7658 waits on program 48 · CLI review r6, which is off, so Siren takes no answer for it yet. Turn program 48 on, then send it again:\n` +
+    `Ask 488bcfb6 about sale 7658 waits on program 48 · CLI review r6, which is off, so Siren keeps the answer it holds and doesn't apply it yet. Turn program 48 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:\n` +
     `  siren programs update 48 -d status=active${LIVE}\n` +
     `  siren apps resend 488bcfb6${LIVE}\n` +
     `Then run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
@@ -1056,3 +1056,147 @@ describe("the request state matrix: round 13's strand guard cells", () => {
   }
 });
 
+/*
+ * Review round 14 (Source 17180). R14-1: an ask that holds an answer Siren's job kept while its program can't pay gets
+ * the program's steps, then the send, in the view and explain, and a second answer is refused with them. From PR 1188's
+ * 7dfc4579b726 Siren applies it by itself within a few minutes of the program coming on. R14-n1: with the program on
+ * and the app off, the send needs no turn-on of the app.
+ */
+const KEPT = { answeredBy: 'user:1', answeredAt: '2026-11-30T07:14:58+00:00', answer: { outcome: 'none' }, lastError: "The program this sale waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, and Siren applies it within a few minutes, or send this again to apply it at once." };
+const kept = (name: string) => ({ ...state(name), request: { ...state(name).request, ...KEPT } }) as StateCase;
+const R14_CELLS: Array<{ name: string; state: string; argv: string[] }> = [
+  { name: 'R14-1, the view of a held answer on an off program', state: 'held while its program is off', argv: ['apps', 'requests', ID] },
+  { name: 'R14-1, explain of a held answer on an off program', state: 'held while its program is off', argv: ['explain', 'sale', '7658'] },
+  { name: 'R14-1, the view of a held answer on a program in the trash', state: 'held while its program is in the trash', argv: ['apps', 'requests', ID] },
+  { name: 'R14-n1, the view of a held answer with the app off', state: 'held while the app is off', argv: ['apps', 'requests', ID] },
+  { name: 'R14-n1, explain of a held answer with the app off', state: 'held while the app is off', argv: ['explain', 'sale', '7658'] },
+];
+const R14_VIEWS: Record<string, string> = {
+  'R14-1, the view of a held answer on an off program':
+    `apr_488bcfb68006a89f756252e1b0a39c4c\n` +
+    `\n` +
+    `  State     needs attention: Program 48 is off, so Siren keeps the answer this ask holds and doesn't apply it, since it would pay nothing. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
+    `  Kind      ask · Incentive structure (incentiveType)\n` +
+    `  App       cli-review-r6 · pays (app:74)\n` +
+    `  About     sale 7658\n` +
+    `  Created   2026-11-29T06:54:00+00:00\n` +
+    `  Answer    {"outcome":"none"}\n` +
+    `  From      user:1 at 2026-11-30T07:14:58+00:00\n` +
+    `\n` +
+    `SENDS\n` +
+    `Siren hasn't sent it yet.\n` +
+    `\n` +
+    `DATA\n` +
+    `  reason          sale\n` +
+    `  program         id 48, name CLI review r6, units USD\n` +
+    `  conversionType  sale\n` +
+    `  opportunity     id 39798\n` +
+    `  transaction     id 7658, status complete, units USD, currency USD, total 500, lines (1)\n` +
+    `  binding         null\n` +
+    `  engagements\n` +
+    `    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n` +
+    `\n` +
+    `siren programs update 48 -d status=active${LIVE} turns it on.\n` +
+    `siren apps resend 488bcfb6${LIVE} then applies the answer it holds now.\n`,
+  'R14-1, explain of a held answer on an off program':
+    `sale 7658 · Order, $5.00 USD\n` +
+    `\n` +
+    `  CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is off, so Siren keeps the answer the request holds and doesn't apply it. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
+    `  Run these in turn:\n` +
+    `  siren programs update 48 -d status=active${LIVE}\n` +
+    `  siren apps resend 488bcfb6${LIVE}\n` +
+    `\n` +
+    `  1  engagement 41647  cli-review-r6@example.com (collaborator 496) on CLI review r6 (program 48), not credited yet\n` +
+    `\n` +
+    `Apps\n` +
+    `  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658\n` +
+    `  siren apps requests 488bcfb6${READ}\n` +
+    `\n` +
+    `https://uat.example.com/transactions/7658?org=uat-org\n`,
+  'R14-1, the view of a held answer on a program in the trash':
+    `apr_488bcfb68006a89f756252e1b0a39c4c\n` +
+    `\n` +
+    `  State     needs attention: Program 48 is in the trash, so Siren keeps the answer this ask holds and doesn't apply it. Restore the program and turn it on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
+    `  Kind      ask · Incentive structure (incentiveType)\n` +
+    `  App       cli-review-r6 · pays (app:74)\n` +
+    `  About     sale 7658\n` +
+    `  Created   2026-11-29T06:54:00+00:00\n` +
+    `  Answer    {"outcome":"none"}\n` +
+    `  From      user:1 at 2026-11-30T07:14:58+00:00\n` +
+    `\n` +
+    `SENDS\n` +
+    `Siren hasn't sent it yet.\n` +
+    `\n` +
+    `DATA\n` +
+    `  reason          sale\n` +
+    `  program         id 48, name CLI review r6, units USD\n` +
+    `  conversionType  sale\n` +
+    `  opportunity     id 39798\n` +
+    `  transaction     id 7658, status complete, units USD, currency USD, total 500, lines (1)\n` +
+    `  binding         null\n` +
+    `  engagements\n` +
+    `    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n` +
+    `\n` +
+    `siren programs bulk restore 48 --yes${LIVE} restores program 48.\n` +
+    `siren programs update 48 -d status=active${LIVE} then turns it on, since a restored program comes back off.\n` +
+    `siren apps resend 488bcfb6${LIVE} then applies the answer it holds now.\n`,
+  'R14-n1, the view of a held answer with the app off':
+    `apr_488bcfb68006a89f756252e1b0a39c4c\n` +
+    `\n` +
+    `  State     needs attention: The program this sale waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, and Siren applies it within a few minutes, or send this again to apply it at once.\n` +
+    `  Kind      ask · Incentive structure (incentiveType)\n` +
+    `  App       cli-review-r6 · pays (app:74)\n` +
+    `  About     sale 7658\n` +
+    `  Created   2026-11-29T06:54:00+00:00\n` +
+    `  Answer    {"outcome":"none"}\n` +
+    `  From      user:1 at 2026-11-30T07:14:58+00:00\n` +
+    `\n` +
+    `SENDS\n` +
+    `#	STATUS	HTTP	RESULT\n` +
+    `1	failed	–	The host name in the URL could not be found.\n` +
+    `\n` +
+    `DATA\n` +
+    `  reason          sale\n` +
+    `  program         id 48, name CLI review r6, units USD\n` +
+    `  conversionType  sale\n` +
+    `  opportunity     id 39798\n` +
+    `  transaction     id 7658, status complete, units USD, currency USD, total 500, lines (1)\n` +
+    `  binding         null\n` +
+    `  engagements\n` +
+    `    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n` +
+    `\n` +
+    `siren apps resend 488bcfb6${LIVE} applies the answer it holds now, or Siren does within a few minutes.\n`,
+  'R14-n1, explain of a held answer with the app off':
+    `sale 7658 · Order, $5.00 USD\n` +
+    `\n` +
+    `  CLI review r6 decides this sale's reward. Its request holds an answer Siren hasn't applied, and Siren applies it within a few minutes, or a send applies it now.\n` +
+    `  Send it to apply the answer now:\n` +
+    `  siren apps resend 488bcfb6${LIVE}\n` +
+    `\n` +
+    `  1  engagement 41647  cli-review-r6@example.com (collaborator 496) on CLI review r6 (program 48), not credited yet\n` +
+    `\n` +
+    `Apps\n` +
+    `  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658\n` +
+    `  siren apps requests 488bcfb6${READ}\n` +
+    `\n` +
+    `https://uat.example.com/transactions/7658?org=uat-org\n`,
+  'R14-1, a second answer':
+    `siren: Siren already holds an answer for 488bcfb6 and hasn't applied it, so this answer changed nothing. Program 48 is off. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
+    `siren programs update 48 -d status=active${LIVE} turns it on.\n` +
+    `siren apps resend 488bcfb6${LIVE} then applies the answer it holds now.\n` +
+    `Run siren apps requests 488bcfb6${READ} to see where it stands.\n`,
+};
+
+describe("the request state matrix: round 14's held answers", () => {
+  for (const cell of R14_CELLS) {
+    it(cell.name, async () => {
+      const said = await run(kept(cell.state), cell.argv);
+      expect(said).toBe(R14_VIEWS[cell.name]);
+    });
+  }
+
+  it('R14-1, a second answer to a held answer on an off program', async () => {
+    const said = await refused(kept('held while its program is off'), ['apps', 'answer', ID, '--body', '{"outcome":"none"}'], (request, path) => (request.method === 'POST' && path.endsWith('/answer') ? reply(200, { status: 'accepted', duplicate: true }) : undefined));
+    expect(said).toBe(R14_VIEWS['R14-1, a second answer']);
+  });
+});

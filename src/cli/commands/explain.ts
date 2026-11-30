@@ -14,7 +14,7 @@ import { gated } from './condition-sets';
 import { recordArgs } from './open';
 import { awardSale, needsSends, requestStateWord, sendReach, shortId, subjectWords } from './requests';
 import type { SendReach } from './requests';
-import { askStanding, cantPay, groupedWhere, nextFor, nextSays, nextSteps } from '../feature-picks';
+import { askStanding, cantPay, groupedWhere, holdsHeldAnswer, nextFor, nextSays, nextSteps } from '../feature-picks';
 import type { GroupedWhere } from '../feature-picks';
 import type { AppRequestNext } from '../../errors';
 
@@ -139,7 +139,7 @@ export interface AppWait {
    * with how many times Siren sent it (review round 5, C5-2). Siren sends
    * such an ask again only when a person resends it, whatever the chain says.
    */
-  attention?: { sends: number };
+  attention?: { sends: number; heldAnswer?: boolean };
   /** The app answered, and Siren is applying its answer. */
   answered?: boolean;
   /** Siren applied the answer, though the chain read just before still said the app decides (review round 6, C6-n2). */
@@ -166,7 +166,7 @@ export interface AppWait {
    * what follows the program's steps. With the short id of the request and
    * the program.
    */
-  cantPay?: { standing: 'trashed' | 'inactive'; next: AppRequestNext; request: string; program: { id: number; name: string } };
+  cantPay?: { standing: 'trashed' | 'inactive'; next: AppRequestNext; request: string; program: { id: number; name: string }; held?: boolean };
   /**
    * The sale's own ask is open, and its program sits in a program group and
    * is in the trash or off (review round 12, R12-n1). Siren may pay the sale
@@ -259,7 +259,9 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
       // the last sentence is what Siren's next code names for the ask's status.
       if (wait?.cantPay !== undefined) {
         const where = wait.cantPay.standing === 'trashed' ? 'is in the trash' : 'is off';
-        return `${who} decides this sale's reward, but ${clean(wait.cantPay.program.name) || 'its program'} (program ${wait.cantPay.program.id}) ${where}, so Siren holds the request and takes no answer for it. ${nextSays(wait.cantPay.next)}`;
+        // Review round 14, R14-1: a request that holds an answer has had it, and Siren keeps it unapplied.
+        const holds = wait.cantPay.held === true ? 'so Siren keeps the answer the request holds and doesn\'t apply it' : 'so Siren holds the request and takes no answer for it';
+        return `${who} decides this sale's reward, but ${clean(wait.cantPay.program.name) || 'its program'} (program ${wait.cantPay.program.id}) ${where}, ${holds}. ${nextSays(wait.cantPay.next)}`;
       }
       // Review round 12, R12-n1: a grouped program's sale may be paid at another program in its group, which may be off.
       if (wait?.grouped !== undefined) {
@@ -270,6 +272,7 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
       // Review round 9, C9-n3: Siren applies an answer while the app is off, so the app's state is beside the point.
       if (wait?.answered === true && wait.byHand !== undefined) return `${who} decides this sale's reward. ${wait.byHand.person === null ? 'A person' : clean(wait.byHand.person)} answered its request by hand, and Siren is applying the answer.`;
       if (wait?.answered === true) return `${who} decides this sale's reward. It answered, and Siren is applying its answer.`;
+      if (wait?.attention?.heldAnswer === true) return `${who} decides this sale's reward. Its request holds an answer Siren hasn't applied, and Siren applies it within a few minutes, or a send applies it now.`;
       if (wait?.attention !== undefined && wait.held === 'off' && wait.archivedToo === true) {
         return `${who} decides this sale's reward, but it is off and its feature is archived, so Siren holds the request for you. Bring the feature back and turn the app on, then send the request again.`;
       }
@@ -1120,7 +1123,10 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     // Review round 5, C5-1: the app's status and Siren's pause reason say it is off, never the words of the request's note.
     const held = paused === 'off' || paused === 'archived' ? paused : app?.status === 'inactive' ? 'off' : app?.featureStatus === 'archived' ? 'archived' : undefined;
     // Review round 5, C5-2: an ask that needs a person stays held until a person sends it, whatever the chain says.
-    const attention = ask?.status === 'needs_attention' ? { attention: { sends: ask.sends ?? 0 } } : {};
+    // Review round 14, R14-1: an ask that holds an answer Siren kept needs a send, not an answer, and from PR 1188's
+    // 7dfc4579b726 Siren applies it by itself within a few minutes of the program coming on.
+    const keptAnswer = ask !== undefined && holdsHeldAnswer({ mode: 'ask', status: ask.status, answeredBy: ask.answeredBy ?? null, lastError: ask.lastError ?? null });
+    const attention = ask?.status === 'needs_attention' ? { attention: { sends: ask.sends ?? 0, ...(keptAnswer ? { heldAnswer: true } : {}) } } : {};
     const answered = ask?.status === 'answered' || ask?.status === 'applying' ? { answered: true } : ask?.status === 'applied' ? { applied: true } : {};
     // Review round 6, C6-2: an open ask whose every send failed never reached the app, as its sends say. A resend leaves
     // the old lastError in place until the new send's try ends, so lastError alone never says a send failed.
@@ -1136,7 +1142,9 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
     const standing = ask === undefined || program === undefined ? undefined : askStanding(program, ask.feature);
     const open = ask !== undefined && ['pending', 'sent', 'needs_attention'].includes(ask.status);
     const lost = open && (standing === 'moved' || standing === 'deleted') ? { lost: { standing, program: programWords } } : {};
-    const unpaid = open && cantPay(standing) ? { cantPay: { standing, next: nextFor(standing, ask.status), request: shortId(ask.id), program: programWords } } : {};
+    // Review round 14, R14-1: an ask that holds an answer Siren kept is sent again, never answered again.
+    const heldAnswer = ask !== undefined && holdsHeldAnswer({ mode: 'ask', status: ask.status, answeredBy: ask.answeredBy ?? null, lastError: ask.lastError ?? null });
+    const unpaid = open && cantPay(standing) ? { cantPay: { standing, next: nextFor(standing, ask.status, heldAnswer), request: shortId(ask.id), program: programWords, ...(heldAnswer ? { held: true } : {}) } } : {};
     const where = open && standing === 'grouped' ? groupedWhere(program, ask.feature) : undefined;
     const grouped = where === undefined ? {} : { grouped: { ...where, program: programWords } };
     const archivedToo = held === 'off' && app?.featureStatus === 'archived' ? { archivedToo: true } : {};
@@ -1307,6 +1315,9 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   } else if (key !== undefined && wait?.held === 'off' && held !== undefined && wait.archivedToo === true) {
     // Review round 9, C9-n1: Siren refuses to send it while the feature is archived, and the app is off too.
     next.push({ lead: 'Name the feature in siren.app.json again and apply it, turn the app on, then send the request:', commands: [run.command('apps apply'), run.command(`apps on ${key}`), run.command(`apps resend ${shortId(held.id)}`)] });
+  } else if (held !== undefined && wait?.attention?.heldAnswer === true) {
+    // Review round 14, R14-n1: Siren applies a stored answer with the app off, so the send needs no turn-on.
+    next.push({ lead: 'Send it to apply the answer now:', commands: [run.command(`apps resend ${shortId(held.id)}`)] });
   } else if (key !== undefined && wait?.held === 'off') {
     next.push(held === undefined ? { lead: 'Turn it on:', commands: [run.command(`apps on ${key}`)] } : { lead: 'Turn it on, then send the request:', commands: [run.command(`apps on ${key}`), run.command(`apps resend ${shortId(held.id)}`)] });
   } else if (held !== undefined && wait?.attention !== undefined && wait.held === 'archived') {
