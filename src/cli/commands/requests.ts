@@ -1019,6 +1019,10 @@ async function heldAnswerRefusal(run: ReturnType<typeof contextOf>, request: App
   return new CliRefusal(headline, { why: 'Siren applies it within a few minutes, or a send applies it now.', fix: run.command(`apps resend ${short}`), fixWords: 'to apply it now' });
 }
 
+/** How many times, and how far apart, a resend of a held answer reads the request again for the apply Siren queued. */
+const HELD_APPLY_READS = 5;
+const HELD_APPLY_WAIT_MS = 600;
+
 /** `siren apps resend <id>`: sends the request again and prints it as it now stands. */
 export async function appsResend(input: CommandInput): Promise<number> {
   const run = contextOf(input);
@@ -1043,8 +1047,13 @@ export async function appsResend(input: CommandInput): Promise<number> {
   // Review round 14, R14-n2: a resend of an ask that holds an answer sends the app nothing and applies the answer, so the
   // tool says so and reads the request again for where it stands.
   if (holdsHeldAnswer(row) || (row.mode === 'ask' && typeof row.answeredBy === 'string' && ['answered', 'applying', 'applied'].includes(row.status))) {
-    const now = await siren.apps.requests.retrieve(id).catch(() => row);
-    const said = now.status === 'applied' ? `Siren applied the answer ${out.bold(short)} held` : now.status === 'answered' || now.status === 'applying' ? `Siren is applying the answer ${out.bold(short)} holds` : `Siren took the send of ${out.bold(short)}, and it still holds its answer`;
+    // Siren queues the apply, so the read waits a moment for it, as the walk on 7dfc4579b726 saw it land within seconds.
+    let now = await siren.apps.requests.retrieve(id).catch(() => row);
+    for (let tries = 0; tries < HELD_APPLY_READS && holdsHeldAnswer(now); tries += 1) {
+      await input.io.sleep(HELD_APPLY_WAIT_MS);
+      now = await siren.apps.requests.retrieve(id).catch(() => now);
+    }
+    const said = now.status === 'applied' ? `Siren applied the answer ${out.bold(short)} held` : now.status === 'answered' || now.status === 'applying' ? `Siren is applying the answer ${out.bold(short)} holds` : `Siren queued the answer ${out.bold(short)} holds to apply, and hasn't applied it yet`;
     run.report(out, { headline: said, rows: [['State', stateCell(out, now)]], tips: [`${out.command(run.command(`apps requests ${short}`))} shows it.`] });
     return 0;
   }
