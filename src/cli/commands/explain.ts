@@ -261,7 +261,7 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
         const where = wait.cantPay.standing === 'trashed' ? 'is in the trash' : 'is off';
         // Review round 14, R14-1: a request that holds an answer has had it, and Siren keeps it unapplied.
         const holds = wait.cantPay.held === true ? 'so Siren keeps the answer the request holds and doesn\'t apply it' : 'so Siren holds the request and takes no answer for it';
-        return `${who} decides this sale's reward, but ${clean(wait.cantPay.program.name) || 'its program'} (program ${wait.cantPay.program.id}) ${where}, ${holds}. ${nextSays(wait.cantPay.next)}`;
+        return `${who} decides this sale's reward, but ${clean(wait.cantPay.program.name) || 'its program'} (program ${wait.cantPay.program.id}) ${where}, ${holds}. ${nextSays(wait.cantPay.next, wait.cantPay.held === true)}`;
       }
       // Review round 12, R12-n1: a grouped program's sale may be paid at another program in its group, which may be off.
       if (wait?.grouped !== undefined) {
@@ -1301,7 +1301,7 @@ export async function explainRecord(input: CommandInput): Promise<number> {
     // Review round 10, C10-2, and round 11: the steps of Siren's next code, the program's first. The summary already
     // says them in words, so the lead doesn't again (R11-n1).
     const { next: code, program, request } = wait.cantPay;
-    const commands = nextSteps(code, program.id, request, (words) => run.command(words)).flatMap((step) => (step.command === undefined ? [] : [step.command]));
+    const commands = nextSteps(code, program.id, request, (words) => run.command(words), undefined, wait.cantPay.held === true).flatMap((step) => (step.command === undefined ? [] : [step.command]));
     // Review round 12, R12-n3: the summary says Siren then waits for the app, so the lead doesn't, and one command is
     // run, not run in turn.
     const run1 = commands.length === 1 ? 'Run this' : 'Run these in turn';

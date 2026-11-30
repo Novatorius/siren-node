@@ -451,7 +451,7 @@ describe("the request state matrix: explain's rule line for an answered reward",
     expect(GUARD_CELLS.map((one) => one.name)).toEqual(Object.keys(GUARD_REFUSALS));
     expect(GROUP_CELLS.map((one) => one.next)).toEqual(Object.keys(GROUP_REFUSALS));
     expect(R12_CELLS.map((one) => one.name)).toEqual(Object.keys(R12_REFUSALS));
-    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1 + Object.keys(R13_REFUSALS).length + 1 + Object.keys(R14_VIEWS).length).toBe(129);
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1 + Object.keys(R13_REFUSALS).length + 1 + Object.keys(R14_VIEWS).length + Object.keys(R15_REFUSALS).length).toBe(133);
   });
 
   for (const rule of RULE_CASES) {
@@ -679,7 +679,7 @@ const NEXT_REFUSALS: Record<string, string> = {
     `siren programs update 48 -d status=active${LIVE} then turns it on, since a restored program comes back off.\n` +
     `Run siren apps requests 488bcfb6${READ} to see where it stands.\n`,
   restore_turn_on_resend:
-    `siren: Program 48 is in the trash, so Siren sent nothing and keeps the ask open. Restore the program and turn it on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
+    `siren: Program 48 is in the trash, so Siren sent nothing and keeps the ask open. Restore the program and turn it on, then send it again.\n` +
     `siren programs bulk restore 48 --yes${LIVE} restores program 48.\n` +
     `siren programs update 48 -d status=active${LIVE} then turns it on, since a restored program comes back off.\n` +
     `Then run siren apps resend 488bcfb6${LIVE} to send it again.\n`,
@@ -692,7 +692,7 @@ const NEXT_REFUSALS: Record<string, string> = {
     `siren programs update 48 -d status=active${LIVE} turns it on.\n` +
     `Run siren apps requests 488bcfb6${READ} to see where it stands.\n`,
   turn_on_resend:
-    `siren: Program 48 is off, so Siren sent nothing and keeps the ask open. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
+    `siren: Program 48 is off, so Siren sent nothing and keeps the ask open. Turn the program on, then send it again.\n` +
     `siren programs update 48 -d status=active${LIVE} turns it on.\n` +
     `Then run siren apps resend 488bcfb6${LIVE} to send it again.\n`,
   restore_turn_on_app_on_resend:
@@ -735,7 +735,7 @@ const GROUP_REFUSALS: Record<string, string> = {
     `siren programs update 49 -d status=active${LIVE} turns it on.\n` +
     `Then run siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.\n`,
   turn_on_resend:
-    `${GROUP_LEAD} sent nothing and keeps the ask open. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
+    `${GROUP_LEAD} sent nothing and keeps the ask open. Turn the program on, then send it again.\n` +
     `siren programs update 49 -d status=active${LIVE} turns it on.\n` +
     `Then run siren apps resend 488bcfb6${LIVE} to send it again.\n`,
 };
@@ -972,11 +972,12 @@ describe("the request state matrix: round 12's strand guard cells", () => {
  * that is off, whose app the tool can't find, gets the list of apps before its send. R13-n3: past five requests to more
  * than one app, the count line names every app's list.
  */
-const R13_CELLS: Array<{ name: string; state: string; group?: number; argv: string[]; method: string; path: string; body: Record<string, unknown> }> = [
+const R13_CELLS: Array<{ name: string; state: string; kept?: boolean; group?: number; argv: string[]; method: string; path: string; body: Record<string, unknown> }> = [
   // R13-n1, PR 1188's f58dc03348: Siren names the program the code turns on, the group's fallback for a grouped ask,
   // and says whether its close takes the request.
   { name: "R13-n1, a grouped ask with the fallback Siren names", state: 'held while its program is in the trash', group: 3, argv: ['programs', 'delete', '48', '--yes'], method: 'DELETE', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'turn_on_answer', closable: true, program: { id: 49, name: 'Fallback', status: 'inactive' } }] } } },
-  { name: 'R13-n1, an ask holding an answer Siren takes no close for', state: 'held while its program is off', argv: ['programs', 'update', '48', '-d', 'incentiveType=saleTransactionPercentage'], method: 'PUT', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'turn_on_resend', closable: false, program: { id: 48, name: 'CLI review r6', status: 'inactive' } }] } } },
+  // Review round 15, R15-1: the ask's read holds the answer, so the held words name it.
+  { name: 'R13-n1, an ask holding an answer Siren takes no close for', state: 'held while its program is off', kept: true, argv: ['programs', 'update', '48', '-d', 'incentiveType=saleTransactionPercentage'], method: 'PUT', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'turn_on_resend', closable: false, program: { id: 48, name: 'CLI review r6', status: 'inactive' } }] } } },
   { name: 'R13-1, a sent ask on a trashed program, on a purge', state: 'sent while its program is in the trash', argv: ['delete', '/programs/48', '--yes'], method: 'DELETE', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'sent', next: 'restore_turn_on_await_app' }] } } },
   { name: "R13-n2, a tell to an app the tool can't find", state: 'held while the app is off', argv: ['programs', 'update', '48', '-d', 'incentiveType=saleTransactionPercentage'], method: 'PUT', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'move_program', count: 1, requests: [{ id: 'apr_529036fb00000000000000000000000a', mode: 'tell', feature: 'app:9999', saleId: null, status: 'needs_attention', next: 'app_on_resend' }] } } },
   { name: 'R13-n3, six requests to two apps', state: 'held while the app is off', argv: ['programs', 'update', '48', '-d', 'incentiveType=saleTransactionPercentage'], method: 'PUT', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'move_program', count: 6, requests: [WAITING_ROWS[0]!, ...Array.from({ length: 5 }, (_, at) => ({ id: `apr_${'abcde'[at]!.repeat(8)}${'0'.repeat(24)}`, mode: 'ask', feature: 'app:9999', saleId: 7900 + at }))] } } },
@@ -1048,7 +1049,7 @@ describe("the request state matrix: round 13's strand guard cells", () => {
 
   for (const cell of R13_CELLS) {
     it(cell.name, async () => {
-      const base = state(cell.state);
+      const base = cell.kept === true ? kept(cell.state) : state(cell.state);
       const at = cell.group === undefined ? base : ({ ...base, program: { ...(base as { program: Record<string, unknown> }).program, programGroupId: cell.group } } as StateCase);
       const said = await refused(at, cell.argv, (request, path) => (request.method === cell.method && path === cell.path ? reply(409, { error: { message: 'Open app requests wait on this.', ...cell.body } }) : undefined));
       expect(said).toBe(R13_REFUSALS[cell.name]);
@@ -1143,7 +1144,7 @@ const R14_VIEWS: Record<string, string> = {
   'R14-n1, the view of a held answer with the app off':
     `apr_488bcfb68006a89f756252e1b0a39c4c\n` +
     `\n` +
-    `  State     needs attention: The program this sale waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, and Siren applies it within a few minutes, or send this again to apply it at once.\n` +
+    `  State     needs attention: It holds an answer Siren hasn't applied yet. Siren applies it within a few minutes, or a send applies it now.\n` +
     `  Kind      ask · Incentive structure (incentiveType)\n` +
     `  App       cli-review-r6 · pays (app:74)\n` +
     `  About     sale 7658\n` +
@@ -1198,5 +1199,43 @@ describe("the request state matrix: round 14's held answers", () => {
   it('R14-1, a second answer to a held answer on an off program', async () => {
     const said = await refused(kept('held while its program is off'), ['apps', 'answer', ID, '--body', '{"outcome":"none"}'], (request, path) => (request.method === 'POST' && path.endsWith('/answer') ? reply(200, { status: 'accepted', duplicate: true }) : undefined));
     expect(said).toBe(R14_VIEWS['R14-1, a second answer']);
+  });
+});
+
+/*
+ * Review round 15 (Source 17182). R15-1: Siren gives the resend codes to an ask that holds no answer too, so only an
+ * ask whose read holds one is told Siren applies it by itself. R15-n3: a grouped ask in the guard that holds an answer
+ * says Siren keeps it until the fallback is on.
+ */
+const R15_CELLS: Array<{ name: string; state: string; kept: boolean; argv: string[]; route: string; code: string; next: string; body?: Record<string, unknown> }> = [
+  { name: 'R15-1, a refused resend of a sent ask on an off program', state: 'sent while its program is off', kept: false, argv: ['apps', 'resend', ID], route: '/resend', code: 'app_request_program_inactive', next: 'turn_on_resend' },
+  { name: 'R15-1, a refused resend of a sent ask in the trash', state: 'sent while its program is in the trash', kept: false, argv: ['apps', 'resend', ID], route: '/resend', code: 'app_request_program_trashed', next: 'restore_turn_on_resend' },
+  { name: 'R15-1, a refused resend of a held answer on an off program', state: 'held while its program is off', kept: true, argv: ['apps', 'resend', ID], route: '/resend', code: 'app_request_program_inactive', next: 'turn_on_resend' },
+];
+const R15_REFUSALS: Record<string, string> = {
+  'R15-1, a refused resend of a sent ask on an off program':
+    `siren: Program 48 is off, so Siren sent nothing and keeps the ask open. Turn the program on, then send it again.\nsiren programs update 48 -d status=active${LIVE} turns it on.\nThen run siren apps resend 488bcfb6${LIVE} to send it again.\n`,
+  'R15-1, a refused resend of a sent ask in the trash':
+    `siren: Program 48 is in the trash, so Siren sent nothing and keeps the ask open. Restore the program and turn it on, then send it again.\nsiren programs bulk restore 48 --yes${LIVE} restores program 48.\nsiren programs update 48 -d status=active${LIVE} then turns it on, since a restored program comes back off.\nThen run siren apps resend 488bcfb6${LIVE} to send it again.\n`,
+  'R15-1, a refused resend of a held answer on an off program':
+    `siren: Program 48 is off, so Siren sent nothing and keeps the ask open. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\nsiren programs update 48 -d status=active${LIVE} turns it on.\nThen run siren apps resend 488bcfb6${LIVE} to apply it now.\n`,
+  'R15-n3':
+    `siren: Open app requests wait on this. Nothing changed. Clear it first:\nAsk 488bcfb6 about sale 7658 waits on program 48, which is in the trash, so Siren pays the sale at program 49 · Fallback, the fallback in program group 3, which is off too. Siren keeps the answer it holds and doesn't apply it until that program is on. Turn program 49 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:\n  siren programs update 49 -d status=active${LIVE}\n  siren apps resend 488bcfb6${LIVE}\nThen run siren programs delete 48 --yes${LIVE} again.\n`,
+};
+
+describe("the request state matrix: round 15's resend words", () => {
+  for (const cell of R15_CELLS) {
+    it(cell.name, async () => {
+      const said = await refused(cell.kept ? kept(cell.state) : state(cell.state), cell.argv, (request, path) => (path.endsWith(cell.route) ? program(cell.code, cell.next, cell.code)() : undefined));
+      expect(said).toBe(R15_REFUSALS[cell.name]);
+    });
+  }
+
+  it('R15-n3, a grouped held answer in the guard', async () => {
+    const base = kept('held while its program is in the trash');
+    const at = { ...base, program: { ...(base as { program: Record<string, unknown> }).program, programGroupId: 3 } } as StateCase;
+    const body = { code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'turn_on_resend', closable: false, program: { id: 49, name: 'Fallback', status: 'inactive' } }] } };
+    const said = await refused(at, ['programs', 'delete', '48', '--yes'], (request, path) => (request.method === 'DELETE' && path === '/programs/48' ? reply(409, { error: { message: 'Open app requests wait on this.', ...body } }) : undefined));
+    expect(said).toBe(R15_REFUSALS['R15-n3']);
   });
 });
