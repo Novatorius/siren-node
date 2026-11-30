@@ -266,6 +266,9 @@ export function appDecidedSummary(code: AppDecided, app: string | undefined, wai
       // Review round 12, R12-n1: a grouped program's sale may be paid at another program in its group, which may be off.
       if (wait?.grouped !== undefined) {
         const { own, group, program } = wait.grouped;
+        // Review round 16, R16-n1: a request that already holds an answer says so, and Siren applies it once the program
+        // the group pays at is on.
+        if (wait.attention?.heldAnswer === true) return `${who} decides this sale's reward, but ${clean(program.name) || 'its program'} (program ${program.id}) ${own === 'trashed' ? 'is in the trash' : 'is off'}, and it sits in program group ${group}, so Siren may pay this sale at another program in that group. Its request already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.`;
         return `${who} decides this sale's reward, but ${clean(program.name) || 'its program'} (program ${program.id}) ${own === 'trashed' ? 'is in the trash' : 'is off'}, and it sits in program group ${group}, so Siren may pay this sale at another program in that group. If that program is off too, Siren takes no answer for the request, the app's included, and sends nothing, and an answer it refuses names the program to turn on.`;
       }
       if (wait?.lost?.standing === 'deleted') return `${who} was to decide this sale's reward, but ${clean(wait.lost.program.name) || 'its program'} (program ${wait.lost.program.id}) is deleted, so Siren drops the request, and the sale earns nothing from the app.`;
@@ -1307,6 +1310,10 @@ export async function explainRecord(input: CommandInput): Promise<number> {
     const run1 = commands.length === 1 ? 'Run this' : 'Run these in turn';
     const lead = code.endsWith('_answer') ? `${run1}. The answer gives no reward, so put the award in --body to pay one:` : `${run1}:`;
     next.push({ lead, commands });
+  } else if (wait?.grouped !== undefined && held !== undefined && wait.attention?.heldAnswer === true) {
+    // Review round 16, R16-n1: the send applies a grouped request's answer now, or its refusal names the program the
+    // group pays at.
+    next.push({ lead: 'Send it to apply the answer now, or to see which program to turn on:', commands: [run.command(`apps resend ${shortId(held.id)}`)] });
   } else if (wait?.lost !== undefined || wait?.answered === true || wait?.grouped !== undefined) {
     // Review round 9, C9-1, C9-2 and C9-n3: an ask whose program no longer pays through the app earns nothing, and an
     // answer is applied with the app off, so neither turning the app on nor a resend helps. Siren drops a moved or

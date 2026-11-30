@@ -451,7 +451,7 @@ describe("the request state matrix: explain's rule line for an answered reward",
     expect(GUARD_CELLS.map((one) => one.name)).toEqual(Object.keys(GUARD_REFUSALS));
     expect(GROUP_CELLS.map((one) => one.next)).toEqual(Object.keys(GROUP_REFUSALS));
     expect(R12_CELLS.map((one) => one.name)).toEqual(Object.keys(R12_REFUSALS));
-    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1 + Object.keys(R13_REFUSALS).length + 1 + Object.keys(R14_VIEWS).length + Object.keys(R15_REFUSALS).length).toBe(133);
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1 + Object.keys(R13_REFUSALS).length + 1 + Object.keys(R14_VIEWS).length + Object.keys(R15_REFUSALS).length + Object.keys(R16_VIEWS).length).toBe(137);
   });
 
   for (const rule of RULE_CASES) {
@@ -1237,5 +1237,50 @@ describe("the request state matrix: round 15's resend words", () => {
     const body = { code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'turn_on_resend', closable: false, program: { id: 49, name: 'Fallback', status: 'inactive' } }] } };
     const said = await refused(at, ['programs', 'delete', '48', '--yes'], (request, path) => (request.method === 'DELETE' && path === '/programs/48' ? reply(409, { error: { message: 'Open app requests wait on this.', ...body } }) : undefined));
     expect(said).toBe(R15_REFUSALS['R15-n3']);
+  });
+});
+
+/*
+ * Review round 16 (Source 17185). R16-1: Siren applies a held answer within a few minutes only while the program that
+ * pays the sale is on, and a grouped program's sale is paid at another program in its group. R16-n1: a grouped held
+ * answer's view and explain say the request already holds an answer.
+ */
+const groupedKept = (name: string) => {
+  const base = kept(name);
+  return { ...base, program: { ...(base as { program: Record<string, unknown> }).program, programGroupId: 3 } } as StateCase;
+};
+const R16_CELLS: Array<{ name: string; argv: string[] }> = [
+  { name: 'R16-n1, the view of a grouped held answer', argv: ['apps', 'requests', ID] },
+  { name: 'R16-n1, explain of a grouped held answer', argv: ['explain', 'sale', '7658'] },
+];
+const R16_VIEWS: Record<string, string> = {
+  'R16-n1, the view of a grouped held answer':
+    `apr_488bcfb68006a89f756252e1b0a39c4c\n\n  State     needs attention: Program 48 is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. The ask already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.\n  Kind      ask · Incentive structure (incentiveType)\n  App       cli-review-r6 · pays (app:74)\n  About     sale 7658\n  Created   2026-11-29T06:54:00+00:00\n  Answer    {"outcome":"none"}\n  From      user:1 at 2026-11-30T07:14:58+00:00\n\nSENDS\nSiren hasn't sent it yet.\n\nDATA\n  reason          sale\n  program         id 48, name CLI review r6, units USD\n  conversionType  sale\n  opportunity     id 39798\n  transaction     id 7658, status complete, units USD, currency USD, total 500, lines (1)\n  binding         null\n  engagements\n    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n\nsiren apps resend 488bcfb6${LIVE} applies it now, or its refusal names the program to turn on.\n`,
+  'R16-n1, explain of a grouped held answer':
+    `sale 7658 · Order, $5.00 USD\n\n  CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. Its request already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.\n  Send it to apply the answer now, or to see which program to turn on:\n  siren apps resend 488bcfb6${LIVE}\n\n  1  engagement 41647  cli-review-r6@example.com (collaborator 496) on CLI review r6 (program 48), not credited yet\n\nApps\n  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658\n  siren apps requests 488bcfb6${READ}\n\nhttps://uat.example.com/transactions/7658?org=uat-org\n`,
+  'R16-1, a second answer':
+    `siren: Siren already holds an answer for 488bcfb6 and hasn't applied it, so this answer changed nothing. Program 48 is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. Siren applies the answer once that program is on. A send applies it now, or its refusal names the program to turn on. Run siren apps resend 488bcfb6${LIVE} to send it.\n`,
+  'R16-1, the guard':
+    `siren: Open app requests wait on this. Nothing changed. Clear it first:\nAsk 488bcfb6 about sale 7658 holds an answer, and Siren pays the sale at program 49 · Fallback, which is off, so Siren doesn't apply it until that program is on. Turn program 49 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:\n  siren programs update 49 -d status=active${LIVE}\n  siren apps resend 488bcfb6${LIVE}\nThen run siren programs delete 48 --yes${LIVE} again.\n`,
+};
+
+describe("the request state matrix: round 16's grouped held answers", () => {
+  for (const cell of R16_CELLS) {
+    it(cell.name, async () => {
+      const said = await run(groupedKept('held while its program is in the trash'), cell.argv);
+      expect(said).toBe(R16_VIEWS[cell.name]);
+    });
+  }
+
+  it('R16-1, a second answer to a grouped held answer', async () => {
+    const said = await refused(groupedKept('held while its program is in the trash'), ['apps', 'answer', ID, '--body', '{"outcome":"none"}'], (request, path) => (request.method === 'POST' && path.endsWith('/answer') ? reply(200, { status: 'accepted', duplicate: true }) : undefined));
+    expect(said).toBe(R16_VIEWS['R16-1, a second answer']);
+  });
+
+  it("R16-1, the guard's resend code with the paying program off", async () => {
+    const at = groupedKept('held while its program is in the trash');
+    const body = { code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'resend', closable: false, program: { id: 49, name: 'Fallback', status: 'inactive' } }] } };
+    const said = await refused(at, ['programs', 'delete', '48', '--yes'], (request, path) => (request.method === 'DELETE' && path === '/programs/48' ? reply(409, { error: { message: 'Open app requests wait on this.', ...body } }) : undefined));
+    expect(said).toBe(R16_VIEWS['R16-1, the guard']);
   });
 });
