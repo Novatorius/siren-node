@@ -62,3 +62,19 @@ describe('review round 14, R14-1: the trash line for an ask that holds an answer
     expect(flat(`${h.out()}${h.err()}`)).toContain("Program 77 is in the trash, so Siren keeps the answers its 2 asks hold and doesn't apply them. Restore the program and turn it on, and Siren then applies the answers they hold within a few minutes, or send each one again to apply it now.");
   });
 });
+
+describe('review round 15, R15-n2: the trash line with a held answer and a plain ask', () => {
+  it('opens with words that hold for both', async () => {
+    const h = route([HELD, OPEN]);
+    expect(await h.run(['programs', 'delete', '77', '--yes', '--live']), h.err()).toBe(0);
+    const all = flat(`${h.out()}${h.err()}`);
+    expect(all).toContain("Program 77 is in the trash, so Siren holds its 2 asks about its sales. It doesn't apply the answer one already holds, and takes no answer for the other.");
+    expect(all).not.toContain('takes no answer for them');
+  });
+
+  it('one plain ask on its own gets no word of an answer it holds', async () => {
+    const h = route([OPEN]);
+    expect(await h.run(['programs', 'delete', '77', '--yes', '--live']), h.err()).toBe(0);
+    expect(flat(`${h.out()}${h.err()}`)).not.toContain('the answer it holds');
+  });
+});
