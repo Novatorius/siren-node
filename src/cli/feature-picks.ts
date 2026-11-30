@@ -244,7 +244,9 @@ export function cantPay(standing: AskStanding | undefined): standing is 'trashed
  * any answer what Siren's refusal would say after one. An ask that needs
  * attention is the person's to answer, and any other open ask is the app's.
  */
-export function nextFor(standing: 'trashed' | 'inactive', status: string): AppRequestNext {
+export function nextFor(standing: 'trashed' | 'inactive', status: string, held = false): AppRequestNext {
+  // Review round 14, R14-1: an ask that holds an answer is sent again to apply it, as Siren's guard and refusal say.
+  if (held) return standing === 'trashed' ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend;
   const person = status === 'needs_attention';
   if (standing === 'trashed') return person ? AppRequestNext.RestoreTurnOnAnswer : AppRequestNext.RestoreTurnOnAwaitApp;
   return person ? AppRequestNext.TurnOnAnswer : AppRequestNext.TurnOnAwaitApp;
@@ -254,11 +256,13 @@ export function nextFor(standing: 'trashed' | 'inactive', status: string): AppRe
 const NEXT_SAYS: Readonly<Record<AppRequestNext, string>> = {
   [AppRequestNext.RestoreTurnOnAnswer]: 'Restore the program and turn it on, then answer it.',
   [AppRequestNext.RestoreTurnOnAwaitApp]: "Restore the program and turn it on. Siren then waits for the app's answer.",
-  [AppRequestNext.RestoreTurnOnResend]: 'Restore the program and turn it on, then send it again.',
+  // Review round 14, R14-1: from PR 1188's 7dfc4579b726 Siren applies a held answer by itself a few minutes after the
+  // program is on, so the send only makes it happen now.
+  [AppRequestNext.RestoreTurnOnResend]: 'Restore the program and turn it on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.',
   [AppRequestNext.RestoreTurnOnAppOnResend]: 'Restore the program and turn it on, turn the app on, then send it again.',
   [AppRequestNext.TurnOnAnswer]: 'Turn the program on, then answer it.',
   [AppRequestNext.TurnOnAwaitApp]: "Turn the program on. Siren then waits for the app's answer.",
-  [AppRequestNext.TurnOnResend]: 'Turn the program on, then send it again.',
+  [AppRequestNext.TurnOnResend]: 'Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.',
   [AppRequestNext.TurnOnAppOnResend]: 'Turn the program on, turn the app on, then send it again.',
 };
 
@@ -279,10 +283,22 @@ export function restoresFirst(next: AppRequestNext): boolean {
 }
 
 /** Why Siren holds an ask whose program can't pay, as the views' reason says it. */
-function cantPayCause(programId: number, standing: 'trashed' | 'inactive'): string {
+function cantPayCause(programId: number, standing: 'trashed' | 'inactive', held = false): string {
+  // Review round 14, R14-1: an ask that already holds an answer has had its answer, which Siren keeps and doesn't apply.
+  if (held) return standing === 'trashed' ? `Program ${programId} is in the trash, so Siren keeps the answer this ask holds and doesn't apply it.` : `Program ${programId} is off, so Siren keeps the answer this ask holds and doesn't apply it, since it would pay nothing.`;
   return standing === 'trashed'
     ? `Program ${programId} is in the trash, so Siren holds this ask and takes no answer for it.`
     : `Program ${programId} is off, so Siren holds this ask and takes no answer for it, since an answer would pay nothing.`;
+}
+
+/**
+ * True for an open ask that already holds an answer Siren hasn't applied (review round 14, R14-1): its read names who
+ * answered it while it is still open. Siren's job parks such an answer at needs_attention while its program can't pay,
+ * and takes a second answer as a duplicate, so the step is a send, never an answer. A request read carries no `next`,
+ * so this is read from its status and `answeredBy`.
+ */
+export function holdsHeldAnswer(row: { mode?: string; status: string; answeredBy?: string | null }): boolean {
+  return row.mode !== 'tell' && typeof row.answeredBy === 'string' && row.answeredBy !== '' && ['pending', 'sent', 'needs_attention'].includes(row.status);
 }
 
 /**
@@ -291,10 +307,10 @@ function cantPayCause(programId: number, standing: 'trashed' | 'inactive'): stri
  * which says whose answer Siren waits for once the program can pay again
  * (review round 11, R11-1).
  */
-export function askStandingWords(programId: number, standing: AskStanding | undefined, status = 'needs_attention', where?: GroupedWhere): string | undefined {
+export function askStandingWords(programId: number, standing: AskStanding | undefined, status = 'needs_attention', where?: GroupedWhere, held = false): string | undefined {
   if (standing === 'grouped') return groupedWords(programId, where);
   if (standing === 'moved') return `Program ${programId} pays another way now, so Siren drops this ask, and its sale earns nothing from the app.`;
-  if (cantPay(standing)) return `${cantPayCause(programId, standing)} ${nextSays(nextFor(standing, status))}`;
+  if (cantPay(standing)) return `${cantPayCause(programId, standing, held)} ${nextSays(nextFor(standing, status, held))}`;
   // A program row gone some other way than a purge, which Siren refuses while an ask waits, drops the ask.
   if (standing === 'deleted') return `Program ${programId} is deleted, so Siren drops this ask, and its sale earns nothing from the app.`;
   return undefined;
@@ -374,6 +390,7 @@ export function nextSteps(next: AppRequestNext, programId: number, short: string
   const steps = programSteps(next, programId, command);
   if (next.endsWith('_app_on_resend')) steps.push(appKey === undefined ? { words: 'Then turn the app on.' } : { command: command(`apps on ${appKey}`), words: 'then turns the app on.' });
   if (next.endsWith('_answer')) steps.push({ command: command(`apps answer ${short} --body '{"outcome":"none"}'`), words: 'then answers it with no reward. Put the award in --body to pay one.' });
-  if (next.endsWith('_resend')) steps.push({ command: command(`apps resend ${short}`), words: 'then sends it again.' });
+  if (next === AppRequestNext.TurnOnResend || next === AppRequestNext.RestoreTurnOnResend) steps.push({ command: command(`apps resend ${short}`), words: 'then applies the answer it holds now.' });
+  else if (next.endsWith('_resend')) steps.push({ command: command(`apps resend ${short}`), words: 'then sends it again.' });
   return steps;
 }

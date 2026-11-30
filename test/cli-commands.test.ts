@@ -648,7 +648,8 @@ describe('apps-cli: siren apps requests, answer and resend', () => {
     h.write('answer.json', '{"outcome":"paid","reference":"acme-88"}');
     expect(await h.run(['apps', 'answer', REQUEST, '--file', 'answer.json']), h.err()).toBe(0);
 
-    expect(h.paths()).toEqual([`POST /apps/requests/${REQUEST}/answer`, LOOKUP, `POST /apps/requests/${REQUEST}/answer`, LOOKUP]);
+    // Review round 14, R14-1: a duplicate answer reads the request again, to tell an applied answer from a held one.
+    expect(h.paths()).toEqual([`POST /apps/requests/${REQUEST}/answer`, LOOKUP, `POST /apps/requests/${REQUEST}/answer`, LOOKUP, `GET /apps/requests/${REQUEST}`]);
     expect(bearer(h, 0)).toBe(`Bearer ${ACCESS_1}`);
     expect(bodyOf(h.http.requests[2])).toEqual({ outcome: 'paid', reference: 'acme-88' });
     expect(h.out()).toContain(`Answered ${REQUEST.slice(4, 12)}`);

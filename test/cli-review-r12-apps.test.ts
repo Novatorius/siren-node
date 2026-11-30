@@ -261,7 +261,7 @@ describe("review round 12: Siren's code for each listed request", () => {
   it('an ask that holds an answer on an off program gets the turn-on before its send (R12-2)', async () => {
     const holding = { ...r10.ask15872cf0, answeredBy: 'user:1' };
     const err = await apply(ON_APP, [holding], INACTIVE, [{ ...ASK_ROW, status: 'needs_attention', next: 'turn_on_resend' }]);
-    expect(err).toContain(`Ask 15872cf0 about sale 7794 waits on program 77, which is off, so Siren takes no answer for it yet. Turn the program on, then send it again:\n${GUARD_TURN_ON}\n  siren apps resend 15872cf0${LIVE}\n`);
+    expect(err).toContain(`Ask 15872cf0 about sale 7794 waits on program 77, which is off, so Siren takes no answer for it yet. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:\n${GUARD_TURN_ON}\n  siren apps resend 15872cf0${LIVE}\n`);
     expect(err).not.toContain('Send it again to apply it:');
   });
 
