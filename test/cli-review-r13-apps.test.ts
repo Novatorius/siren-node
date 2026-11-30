@@ -150,7 +150,7 @@ describe("review round 13, R13-n1: the guard's lines from Siren's program and cl
 
   it("a grouped ask names the group's fallback and turns it on, then answers", async () => {
     const err = await apply([r10.ask15872cf0], GROUPED_TRASHED, [{ ...ASK_ROW, status: 'needs_attention', next: 'turn_on_answer', closable: true, program: FALLBACK }]);
-    expect(err).toContain("Ask 15872cf0 about sale 7794 waits on program 77, which is in the trash, so Siren pays the sale at program 108 · CLI review r10 fallback, the fallback in program group 10, which is off too. Siren takes no answer for it until that program is on. Turn program 108 on, then answer it:\n  Turn program 108 on in the dashboard.\n");
+    expect(err).toContain(`Ask 15872cf0 about sale 7794 waits on program 77, which is in the trash, so Siren pays the sale at program 108 · CLI review r10 fallback, the fallback in program group 10, which is off too. Siren takes no answer for it until that program is on. Turn program 108 on, then answer it:\n  siren programs update 108 -d status=active${LIVE}\n`);
     expect(err).toContain(`  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\n`);
     expect(err).toContain(`Or close it, which can't be undone and sets the sale aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`);
     expect(err).not.toContain('names that program');
