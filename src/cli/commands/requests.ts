@@ -1026,7 +1026,7 @@ async function heldAnswerRefusal(run: ReturnType<typeof contextOf>, request: App
   }
   // Review round 16, R16-1: a grouped program's sale is paid at another program in its group, which the tool can't
   // read, so the words say Siren applies the answer once that program is on, and the send's refusal names it.
-  if (standing?.standing === 'grouped') return new CliRefusal(headline, { why: groupedHeldAnswerWords(standing.program, standing.where), fix: run.command(`apps resend ${short}`), fixWords: 'to send it' });
+  if (standing?.standing === 'grouped') return new CliRefusal(headline, { why: groupedHeldAnswerWords(standing.program, standing.where, false), fix: run.command(`apps resend ${short}`), fixWords: 'to send it' });
   // A program that pays another way now, or is deleted, drops the ask, so nothing applies the answer.
   if (dropsAsk(standing?.standing)) return new CliRefusal(headline, { why: askStandingWords(standing!.program, standing!.standing)!, fix: run.command(`apps requests ${short}`), fixWords: 'to see where it stands' });
   return new CliRefusal(headline, { why: 'Siren applies it within a few minutes, or a send applies it now.', fix: run.command(`apps resend ${short}`), fixWords: 'to apply it now' });
