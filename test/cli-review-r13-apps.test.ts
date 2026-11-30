@@ -162,7 +162,8 @@ describe("review round 13, R13-n1: the guard's lines from Siren's program and cl
   });
 
   it('no close where Siren takes none: an ask on an off program that holds an answer', async () => {
-    const err = await apply([r10.ask15872cf0], INACTIVE, [{ ...ASK_ROW, status: 'needs_attention', next: 'turn_on_resend', closable: false, program: { id: 77, name: 'CLI review r10 d', status: 'inactive' } }]);
+    // Review round 15, R15-1: the ask's read names who answered it, so it holds the answer the held words name.
+    const err = await apply([{ ...r10.ask15872cf0, answeredBy: 'user:1' }], INACTIVE, [{ ...ASK_ROW, status: 'needs_attention', next: 'turn_on_resend', closable: false, program: { id: 77, name: 'CLI review r10 d', status: 'inactive' } }]);
     expect(err).toContain('Turn program 77 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:');
     expect(err).not.toMatch(/apps close|close it/i);
   });
