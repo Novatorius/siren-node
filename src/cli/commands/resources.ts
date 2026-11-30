@@ -22,7 +22,7 @@ import { FORMATTED_SUFFIX, currenciesFor, currencyDecimalPlaces, holdsMoney, isA
 import type { CurrencyDefinitions } from '../money';
 import { holdsPayouts, pairedForJson, payoutsAsMoney } from '../record-money';
 import { withIsoTimes } from '../times';
-import { appIncentiveRef, conversionTypesOf, nextFor, nextSays, nextSteps, programSteps } from '../feature-picks';
+import { appIncentiveRef, conversionTypesOf, holdsHeldAnswer, nextFor, nextSays, nextSteps, programSteps } from '../feature-picks';
 import { waitingOf, waitingRefusal } from '../app-waits';
 import { inUseRefusal } from './apply';
 import { awardSale, shortId } from './requests';
@@ -1569,8 +1569,11 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
     const short = shortId(String(asks[0]!.id));
     const subject = asks[0]!.subject as Record<string, unknown>;
     const sale = awardSale({ type: String(subject.type), id: String(subject.id) })?.sale;
-    const next = nextFor('trashed', String(asks[0]!.status));
-    run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren holds its ask ${short} about sale ${String(sale)} and takes no answer for it. ${nextSays(next)}`, ''));
+    // Review round 14, R14-1: an ask that holds an answer Siren kept is sent again, never answered again.
+    const held = holdsHeldAnswer({ mode: String(asks[0]!.mode), status: String(asks[0]!.status), answeredBy: typeof asks[0]!.answeredBy === 'string' ? asks[0]!.answeredBy : null });
+    const next = nextFor('trashed', String(asks[0]!.status), held);
+    const holds = held ? `keeps the answer its ask ${short} about sale ${String(sale)} holds and doesn't apply it` : `holds its ask ${short} about sale ${String(sale)} and takes no answer for it`;
+    run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. ${nextSays(next)}`, ''));
     for (const one of nextSteps(next, Number(id), short, (words) => run.command(words))) run.aside(style, step(one));
     run.aside(style, style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`));
     return true;
@@ -1578,7 +1581,17 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
   // Each ask's last step hangs on its status, so the program's steps print once, and the list shows each ask's own.
   const next = nextFor('trashed', 'needs_attention');
   // The fix walk: the line wraps at the terminal's width, as the steps under it do.
-  run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren holds its ${asks.length} asks about its sales and takes no answer for them. Restore the program and turn it on, then answer each one that needs you.`, ''));
+  // Review round 14, R14-1: an ask that holds an answer is sent again, and Siren applies it by itself within a few
+  // minutes of the turn-on, so the words name both kinds when both wait.
+  const heldCount = asks.filter((row) => holdsHeldAnswer({ mode: String(row.mode), status: String(row.status), answeredBy: typeof row.answeredBy === 'string' ? row.answeredBy : null })).length;
+  const then =
+    heldCount === 0
+      ? 'then answer each one that needs you'
+      : heldCount === asks.length
+        ? 'and Siren then applies the answers they hold within a few minutes, or send each one again to apply it now'
+        : 'then answer each one that needs you, and send again each one that holds an answer, which Siren otherwise applies within a few minutes';
+  const holds = heldCount === asks.length ? `keeps the answers its ${asks.length} asks hold and doesn't apply them` : `holds its ${asks.length} asks about its sales and takes no answer for them`;
+  run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. Restore the program and turn it on, ${then}.`, ''));
   for (const one of programSteps(next, Number(id), (words) => run.command(words))) run.aside(style, step(one));
   run.aside(style, style.next(`${style.command(unbroken(run.command('apps requests --attention')))} lists the ones that need you.`));
   return true;
