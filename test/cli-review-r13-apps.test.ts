@@ -133,3 +133,66 @@ describe('review round 13, R13-n3: the count line names the app the requests are
     expect(h.err()).toContain(`1 more request waits, which siren apps requests --app ${KEY} --base-url ${UAT} lists.`);
   });
 });
+
+/*
+ * PR 1188's f58dc03348: each listed request carries `program`, the program its `next` turns on or restores, which for
+ * a grouped ask is the group's fallback, and `closable`, false where Siren's close refuses it.
+ */
+describe("review round 13, R13-n1: the guard's lines from Siren's program and closable", () => {
+  const GROUPED_TRASHED = { '/programs/77': { ...r10.program77Trashed, programGroupId: 10 } };
+  const apply = async (requests: Array<Record<string, any>>, programs: Record<string, unknown>, rows: Array<Record<string, unknown>>) => {
+    const h = live(siren(ON_APP, requests, programs, archive(rows)));
+    h.write('siren.app.json', NO_PAYS);
+    expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
+    return h.err();
+  };
+  const FALLBACK = { id: 108, name: 'CLI review r10 fallback', status: 'inactive' };
+
+  it("a grouped ask names the group's fallback and turns it on, then answers", async () => {
+    const err = await apply([r10.ask15872cf0], GROUPED_TRASHED, [{ ...ASK_ROW, status: 'needs_attention', next: 'turn_on_answer', closable: true, program: FALLBACK }]);
+    expect(err).toContain("Ask 15872cf0 about sale 7794 waits on program 77, which is in the trash, so Siren pays the sale at program 108 · CLI review r10 fallback, the fallback in program group 10, which is off too. Siren takes no answer for it until that program is on. Turn program 108 on, then answer it:\n  Turn program 108 on in the dashboard.\n");
+    expect(err).toContain(`  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\n`);
+    expect(err).toContain(`Or close it, which can't be undone and sets the sale aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`);
+    expect(err).not.toContain('names that program');
+  });
+
+  it("an ask on its own program in the trash names it from Siren's program", async () => {
+    const err = await apply([SENT_ASK], TRASHED, [{ ...ASK_ROW, status: 'sent', next: 'restore_turn_on_await_app', closable: true, program: { id: 77, name: 'CLI review r10 d', status: 'deleted' } }]);
+    expect(err).toContain("Ask 15872cf0 about sale 7794 waits on program 77 · CLI review r10 d, which is in the trash, so Siren takes no answer for it yet. Restore program 77 and turn it on. Siren then waits for the app's answer:\n");
+  });
+
+  it('no close where Siren takes none: an ask on an off program that holds an answer', async () => {
+    const err = await apply([r10.ask15872cf0], INACTIVE, [{ ...ASK_ROW, status: 'needs_attention', next: 'turn_on_resend', closable: false, program: { id: 77, name: 'CLI review r10 d', status: 'inactive' } }]);
+    expect(err).toContain('Turn program 77 on, then send it again:');
+    expect(err).not.toMatch(/apps close|close it/i);
+  });
+
+  it('no close for an answer, a wait or a tell Siren says it takes none for', async () => {
+    for (const row of [{ ...ASK_ROW, status: 'needs_attention', next: 'answer', closable: false }, { ...ASK_ROW, status: 'sent', next: 'await_app', closable: false }, { ...TELL_ROW, status: 'sent', next: 'resend', closable: false }]) {
+      const err = await apply(row.mode === 'tell' ? [SENT_TELL] : [r10.ask15872cf0], ACTIVE, [row]);
+      expect(err, row.next).not.toMatch(/apps close|close it/i);
+    }
+  });
+
+  it("a grouped ask with no program from Siren keeps the group's words", async () => {
+    const err = await apply([r10.ask15872cf0], GROUPED_TRASHED, [{ ...ASK_ROW, status: 'needs_attention', next: 'turn_on_answer', closable: true, program: null }]);
+    expect(err).toContain('and an answer it refuses names that program.');
+  });
+});
+
+describe('review round 13: no close Siren refuses, for a request whose feature is gone', () => {
+  // An ask that holds an answer the job held, so Siren shows it as needing attention, for a feature the app no longer has.
+  const HELD = { ...r10.ask15872cf0, feature: 'app:9999', status: 'needs_attention', answeredBy: 'user:1', lastError: 'The answer is held.' };
+
+  it('the view of an ask holding an answer offers no close', async () => {
+    const h = live(siren(ON_APP, [HELD], ACTIVE));
+    expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT])).toBe(0);
+    expect(`${h.out()}${h.err()}`).not.toMatch(/apps close|Close it/);
+  });
+
+  it('a tell whose feature is gone still gets its close', async () => {
+    const h = live(siren(ON_APP, [{ ...SENT_TELL, feature: 'app:9999', status: 'needs_attention' }], ACTIVE));
+    expect(await h.run(['apps', 'requests', '788ff2c9', '--base-url', UAT])).toBe(0);
+    expect(`${h.out()}${h.err()}`).toContain('apps close 788ff2c9 --yes');
+  });
+});
