@@ -83,7 +83,7 @@ describe('review round 16, R16-1: a held answer whose sale a group pays elsewher
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
     const err = flat(h.err());
     expect(err).toContain("Siren already holds an answer for 15872cf0 and hasn't applied it, so this answer changed nothing.");
-    expect(err).toContain('Program 77 is in the trash, and it sits in program group 10, so Siren may pay this sale at another program in that group. The ask already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.');
+    expect(err).toContain('Program 77 is in the trash, and it sits in program group 10, so Siren may pay this sale at another program in that group. Siren applies the answer once that program is on. A send applies it now, or its refusal names the program to turn on.');
     expect(err).toContain(`Run siren apps resend 15872cf0${LIVE} to send it.`);
     expect(err).not.toContain('within a few minutes');
   });

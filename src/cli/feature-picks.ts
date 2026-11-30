@@ -420,12 +420,13 @@ export function groupedWords(programId: number, where: GroupedWhere | undefined)
 /**
  * What a view says of a grouped ask that already holds an answer (review round 16, R16-n1 and R16-1). Siren applies it
  * only once the program the group pays the sale at is on, and nothing the tool reads names that program, so the words
- * say so, and that a send applies it now or its refusal names the program.
+ * say so, and that a send applies it now or its refusal names the program. `named` false leaves out that the ask
+ * holds an answer, for a line that already says so.
  */
-export function groupedHeldAnswerWords(programId: number, where: GroupedWhere | undefined): string {
+export function groupedHeldAnswerWords(programId: number, where: GroupedWhere | undefined, named = true): string {
   const own = where === undefined ? 'is in the trash or off' : where.own === 'trashed' ? 'is in the trash' : 'is off';
   const group = where === undefined ? 'a program group' : `program group ${where.group}`;
-  return `Program ${programId} ${own}, and it sits in ${group}, so Siren may pay this sale at another program in that group. The ask already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.`;
+  return `Program ${programId} ${own}, and it sits in ${group}, so Siren may pay this sale at another program in that group. ${named ? 'The ask already holds an answer, which Siren applies' : 'Siren applies the answer'} once that program is on. A send applies it now, or its refusal names the program to turn on.`;
 }
 
 /**
