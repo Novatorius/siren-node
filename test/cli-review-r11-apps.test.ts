@@ -278,15 +278,16 @@ describe("review round 11, R11-1 and R11-2: Siren's next code says what follows 
   }
 
   for (const [code, next, words] of [
-    // Review round 14, R14-1: from PR 1188's 7dfc4579b726 Siren applies a held answer within a few minutes of the turn-on.
-    ['app_request_program_inactive', 'turn_on_resend', 'Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.'],
-    ['app_request_program_trashed', 'restore_turn_on_resend', 'Restore the program and turn it on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.'],
+    // Review round 15, R15-1: the ask holds no answer, so Siren's plain step, with no word of an answer it applies.
+    ['app_request_program_inactive', 'turn_on_resend', 'Turn the program on, then send it again.'],
+    ['app_request_program_trashed', 'restore_turn_on_resend', 'Restore the program and turn it on, then send it again.'],
   ] as const) {
     it(`${next}: apps resend gives the program's steps, then the send`, async () => {
       const h = live(siren(r10.app43, [r10.ask15872cf0], code.endsWith('trashed') ? TRASHED : INACTIVE, resendRefused(code, next)));
       expect(await h.run(['apps', 'resend', '15872cf0', '--base-url', UAT, '--live'])).toBe(1);
       expect(h.err()).toContain(words);
       expect(h.err()).toContain(`Then run siren apps resend 15872cf0${LIVE} to send it again.`);
+      expect(h.err()).not.toContain('the answer it holds');
     });
   }
 

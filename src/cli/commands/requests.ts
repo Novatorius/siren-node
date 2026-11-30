@@ -309,7 +309,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
           header: 'WHY',
           cap: Number.POSITIVE_INFINITY,
           cell: (row) => {
-            const why = standingWhy(row) ?? goneWords(appsById.get(row.appId), row);
+            const why = standingWhy(row) ?? goneWords(appsById.get(row.appId), row) ?? heldWords(row);
             return why !== undefined ? out.amber(why) : row.lastError ? out.red(clean(row.lastError)) : out.amber('No answer');
           },
         }
@@ -386,7 +386,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     // off, so the tip brings it back, then answers only an ask that needs a person, as Siren's next code says.
     if (attention && cantPay(newestStanding)) {
       const next = nextFor(newestStanding, rows.at(-1)!.status, holdsHeldAnswer(rows.at(-1)!));
-      for (const step of nextSteps(next, standings.get(rows.at(-1)!.id)!.program, newest, (words) => run.command(words))) run.aside(out, out.next(stepLine(out, step)));
+      for (const step of nextSteps(next, standings.get(rows.at(-1)!.id)!.program, newest, (words) => run.command(words), undefined, holdsHeldAnswer(rows.at(-1)!))) run.aside(out, out.next(stepLine(out, step)));
     }
     if (gone && sirenCloses(rows.at(-1)!)) run.aside(out, out.next(`${out.command(unbroken(run.command(`apps close ${newest} --yes`)))} closes it.`));
     if (offered && newestApp?.status === 'active' && archived !== undefined) {
@@ -635,6 +635,16 @@ export function sirenCloses(row: Pick<AppRequestRecord, 'mode' | 'kind' | 'statu
   return row.mode === 'tell' || ((row.answeredBy === null || row.answeredBy === undefined) && row.kind !== 'payoutMethod' && row.kind !== 'fulfillmentMethod');
 }
 
+/**
+ * The tool's words for an ask that holds an answer once its program can pay again, or undefined for any other (review
+ * round 15, R15-n1). Siren's `lastError` then still says the program is off, from when it held the answer, so the
+ * tool's words for where it stands now lead. They come after the program's own words, which cover a program that can't
+ * pay.
+ */
+function heldWords(row: Pick<AppRequestRecord, 'mode' | 'status' | 'answeredBy' | 'lastError'>): string | undefined {
+  return holdsHeldAnswer(row) ? "It holds an answer Siren hasn't applied yet. Siren applies it within a few minutes, or a send applies it now." : undefined;
+}
+
 /** The tool's words for a request whose feature its app no longer holds, or undefined for any other. */
 function goneWords(app: Pick<App, 'features'> | undefined, row: Pick<AppRequestRecord, 'feature' | 'mode' | 'kind' | 'status' | 'answeredBy'>): string | undefined {
   // Review round 13: only where Siren's close takes the request is a close offered.
@@ -792,7 +802,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   const [mark, word, paint] = stateOf(out, request, reach, standing?.standing);
   // Review round 10, C10-1: a request whose feature Siren deleted can't be sent, whatever Siren's note says.
   const gone = resendable(request) && request.status !== 'answered' && featureGone(app, request);
-  const reason = lost ?? (gone ? goneWords(app, request) : undefined) ?? stateReason(request, reach);
+  const reason = lost ?? (gone ? goneWords(app, request) : undefined) ?? heldWords(request) ?? stateReason(request, reach);
   const state = reason === null ? word : `${word}: ${clean(reason)}`;
   const who =
     request.answeredByUser !== null && request.answeredByUser !== undefined
@@ -884,7 +894,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   if (cantPay(standing?.standing) && STANDING_STATUSES.includes(request.status)) {
     const short = (await idLabelFor(run, id, start))(id);
     run.print('');
-    for (const step of nextSteps(nextFor(standing!.standing as 'trashed' | 'inactive', request.status, holdsHeldAnswer(request)), standing!.program, short, (words) => run.command(words))) run.print(out.next(stepLine(out, step)));
+    for (const step of nextSteps(nextFor(standing!.standing as 'trashed' | 'inactive', request.status, holdsHeldAnswer(request)), standing!.program, short, (words) => run.command(words), undefined, holdsHeldAnswer(request))) run.print(out.next(stepLine(out, step)));
     return 0;
   }
   // Review round 12, R12-n1: Siren may pay a grouped program's sale at another program in the group, and refuses every
@@ -1001,8 +1011,8 @@ async function heldAnswerRefusal(run: ReturnType<typeof contextOf>, request: App
   const headline = `Siren already holds an answer for ${short} and hasn't applied it, so this answer changed nothing.`;
   if (cantPay(standing?.standing)) {
     const next = nextFor(standing!.standing as 'trashed' | 'inactive', request.status, true);
-    const steps = nextSteps(next, standing!.program, short, (words) => run.command(words)).map((step) => (step.command === undefined ? step.words : `${unbroken(step.command)} ${step.words}`));
-    return new CliRefusal(headline, { why: `Program ${standing!.program} ${standing!.standing === 'trashed' ? 'is in the trash' : 'is off'}. ${nextSays(next)}`, steps, fix: run.command(`apps requests ${short}`), fixWords: 'to see where it stands' });
+    const steps = nextSteps(next, standing!.program, short, (words) => run.command(words), undefined, true).map((step) => (step.command === undefined ? step.words : `${unbroken(step.command)} ${step.words}`));
+    return new CliRefusal(headline, { why: `Program ${standing!.program} ${standing!.standing === 'trashed' ? 'is in the trash' : 'is off'}. ${nextSays(next, true)}`, steps, fix: run.command(`apps requests ${short}`), fixWords: 'to see where it stands' });
   }
   return new CliRefusal(headline, { why: 'Siren applies it within a few minutes, or a send applies it now.', fix: run.command(`apps resend ${short}`), fixWords: 'to apply it now' });
 }
@@ -1262,11 +1272,13 @@ async function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenErr
   const code = appErrorCode(error);
   if (code !== AppErrorCode.ProgramTrashed && code !== AppErrorCode.ProgramInactive) return undefined;
   const trashed = code === AppErrorCode.ProgramTrashed;
+  // Review round 15, R15-1: Siren gives the resend codes to asks that hold no answer too, so the request read says
+  // whether this one holds one, and only then do the words say Siren applies it by itself.
+  const held = request !== undefined && holdsHeldAnswer(request);
   const status = typeof (error.data as { status?: unknown } | undefined)?.status === 'string' ? String((error.data as { status: string }).status) : (request?.status ?? 'needs_attention');
   const next =
     nextOf(error.data) ??
-    // Review round 14, R14-1: an ask that holds an answer is sent again, whatever was run.
-    (action === 'resend' && (request === undefined || holdsHeldAnswer(request)) ? (trashed ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend) : nextFor(trashed ? 'trashed' : 'inactive', status, request !== undefined && holdsHeldAnswer(request)));
+    (action === 'resend' ? (trashed ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend) : nextFor(trashed ? 'trashed' : 'inactive', status, held));
   // From PR 1188's bc8adf3bd3, `data.program` names the program that holds the sale up. In a group it is the program
   // the award queue pays at, which may be another than the ask's own, so the steps are for that program.
   const holder = blockingProgramOf(error.data);
@@ -1285,7 +1297,7 @@ async function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenErr
   }
   const short = shortId(id);
   const see = { fix: run.command(`apps requests ${short}`), fixWords: 'to see where it stands' };
-  if (programId === undefined) return new CliRefusal(headline, { why: nextSays(next), ...see });
+  if (programId === undefined) return new CliRefusal(headline, { why: nextSays(next, held), ...see });
   // The program's steps print one to a line, and the answer or the send Siren then takes is the last line.
   const steps = programSteps(next, programId, (words) => run.command(words)).map((step) => (step.command === undefined ? step.words : `${unbroken(step.command)} ${step.words}`));
   // Review round 12, S12-2: a resend that would ask an app that is off gets `*_app_on_resend` from PR 1188's
@@ -1294,9 +1306,9 @@ async function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenErr
     const app = request === undefined ? undefined : (await run.siren().apps.list().catch(() => [] as App[])).find((one) => one.id === request.appId);
     steps.push(app === undefined ? 'Then turn the app on.' : `${unbroken(run.command(`apps on ${app.key}`))} then turns ${clean(app.key)} on.`);
   }
-  if (next.endsWith('_answer')) return new CliRefusal(headline, { why: nextSays(next), steps, fixLead: 'Then run', fix: run.command(`apps answer ${short} --body '{"outcome":"none"}'`), fixWords: 'to answer it with no reward, or put the award in --body' });
-  if (next.endsWith('_resend')) return new CliRefusal(headline, { why: nextSays(next), steps, fixLead: 'Then run', fix: run.command(`apps resend ${short}`), fixWords: 'to send it again' });
-  return new CliRefusal(headline, { why: nextSays(next), steps, ...see });
+  if (next.endsWith('_answer')) return new CliRefusal(headline, { why: nextSays(next, held), steps, fixLead: 'Then run', fix: run.command(`apps answer ${short} --body '{"outcome":"none"}'`), fixWords: 'to answer it with no reward, or put the award in --body' });
+  if (next.endsWith('_resend')) return new CliRefusal(headline, { why: nextSays(next, held), steps, fixLead: 'Then run', fix: run.command(`apps resend ${short}`), fixWords: held ? 'to apply it now' : 'to send it again' });
+  return new CliRefusal(headline, { why: nextSays(next, held), steps, ...see });
 }
 
 /**

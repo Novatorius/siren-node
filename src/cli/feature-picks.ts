@@ -256,18 +256,22 @@ export function nextFor(standing: 'trashed' | 'inactive', status: string, held =
 const NEXT_SAYS: Readonly<Record<AppRequestNext, string>> = {
   [AppRequestNext.RestoreTurnOnAnswer]: 'Restore the program and turn it on, then answer it.',
   [AppRequestNext.RestoreTurnOnAwaitApp]: "Restore the program and turn it on. Siren then waits for the app's answer.",
-  // Review round 14, R14-1: from PR 1188's 7dfc4579b726 Siren applies a held answer by itself a few minutes after the
-  // program is on, so the send only makes it happen now.
-  [AppRequestNext.RestoreTurnOnResend]: 'Restore the program and turn it on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.',
+  [AppRequestNext.RestoreTurnOnResend]: 'Restore the program and turn it on, then send it again.',
   [AppRequestNext.RestoreTurnOnAppOnResend]: 'Restore the program and turn it on, turn the app on, then send it again.',
   [AppRequestNext.TurnOnAnswer]: 'Turn the program on, then answer it.',
   [AppRequestNext.TurnOnAwaitApp]: "Turn the program on. Siren then waits for the app's answer.",
-  [AppRequestNext.TurnOnResend]: 'Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.',
+  [AppRequestNext.TurnOnResend]: 'Turn the program on, then send it again.',
   [AppRequestNext.TurnOnAppOnResend]: 'Turn the program on, turn the app on, then send it again.',
 };
 
-/** The sentence for a `next` code. */
-export function nextSays(next: AppRequestNext): string {
+/**
+ * The sentence for a `next` code. Siren gives the resend codes to an ask that holds an answer and to one that holds
+ * none alike, so `held` says which (review round 15, R15-1). Only for a held answer, from PR 1188's 7dfc4579b726, does
+ * Siren apply it by itself a few minutes after the program is on, so the send only makes it happen now (round 14).
+ */
+export function nextSays(next: AppRequestNext, held = false): string {
+  if (held && next === AppRequestNext.TurnOnResend) return 'Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.';
+  if (held && next === AppRequestNext.RestoreTurnOnResend) return 'Restore the program and turn it on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.';
   return NEXT_SAYS[next];
 }
 
@@ -322,7 +326,7 @@ function heldByPhrase(lastError: string | null | undefined): boolean {
 export function askStandingWords(programId: number, standing: AskStanding | undefined, status = 'needs_attention', where?: GroupedWhere, held = false): string | undefined {
   if (standing === 'grouped') return groupedWords(programId, where);
   if (standing === 'moved') return `Program ${programId} pays another way now, so Siren drops this ask, and its sale earns nothing from the app.`;
-  if (cantPay(standing)) return `${cantPayCause(programId, standing, held)} ${nextSays(nextFor(standing, status, held))}`;
+  if (cantPay(standing)) return `${cantPayCause(programId, standing, held)} ${nextSays(nextFor(standing, status, held), held)}`;
   // A program row gone some other way than a purge, which Siren refuses while an ask waits, drops the ask.
   if (standing === 'deleted') return `Program ${programId} is deleted, so Siren drops this ask, and its sale earns nothing from the app.`;
   return undefined;
@@ -398,11 +402,11 @@ export function programSteps(next: AppRequestNext, programId: number, command: (
  * `appKey` when the tool knows it. `short` is the request's id as the
  * commands take it.
  */
-export function nextSteps(next: AppRequestNext, programId: number, short: string, command: (words: string) => string, appKey?: string): Step[] {
+export function nextSteps(next: AppRequestNext, programId: number, short: string, command: (words: string) => string, appKey?: string, held = false): Step[] {
   const steps = programSteps(next, programId, command);
   if (next.endsWith('_app_on_resend')) steps.push(appKey === undefined ? { words: 'Then turn the app on.' } : { command: command(`apps on ${appKey}`), words: 'then turns the app on.' });
   if (next.endsWith('_answer')) steps.push({ command: command(`apps answer ${short} --body '{"outcome":"none"}'`), words: 'then answers it with no reward. Put the award in --body to pay one.' });
-  if (next === AppRequestNext.TurnOnResend || next === AppRequestNext.RestoreTurnOnResend) steps.push({ command: command(`apps resend ${short}`), words: 'then applies the answer it holds now.' });
+  if (held && (next === AppRequestNext.TurnOnResend || next === AppRequestNext.RestoreTurnOnResend)) steps.push({ command: command(`apps resend ${short}`), words: 'then applies the answer it holds now.' });
   else if (next.endsWith('_resend')) steps.push({ command: command(`apps resend ${short}`), words: 'then sends it again.' });
   return steps;
 }
