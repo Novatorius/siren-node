@@ -55,7 +55,8 @@ const guard = (reason: string, requests: unknown[], more: Record<string, unknown
   reply(409, { error: { message: 'Open app requests wait on this program.', code: 'app_requests_waiting', context: { reason, count: requests.length, requests, ...more } } });
 
 describe('review round 13, R13-1: the purge of a program in the trash, once its steps restore it', () => {
-  const purge = (next?: string) => (request: HttpRequest, path: string) => (request.method === 'DELETE' && path === '/programs/77' ? guard('purge_program', [next === undefined ? ASK_ROW : { ...ASK_ROW, status: 'needs_attention', next }]) : undefined);
+  // Siren's context names no purge: on PR 1188's preview the reason reads app_requests_waiting.
+  const purge = (next?: string) => (request: HttpRequest, path: string) => (request.method === 'DELETE' && path === '/programs/77' ? guard('app_requests_waiting', [next === undefined ? ASK_ROW : { ...ASK_ROW, status: 'needs_attention', next }]) : undefined);
 
   it('says to run the delete twice, since the first run of a restored program only trashes it', async () => {
     for (const next of ['restore_turn_on_answer', undefined]) {
@@ -72,6 +73,13 @@ describe('review round 13, R13-1: the purge of a program in the trash, once its 
     const h = live(siren(purge('restore_turn_on_await_app'), r10.program77Trashed));
     expect(await h.run(['delete', '/programs/77', '--yes', '--live'])).toBe(1);
     expect(h.err()).toContain('If you restore program 77, run the delete twice');
+  });
+
+  it('no note on a move, since running a move again does not trash the program', async () => {
+    const h = live(siren((request, path) => (request.method === 'PUT' && path === '/programs/77' ? guard('app_requests_waiting', [{ ...ASK_ROW, status: 'sent', next: 'restore_turn_on_await_app' }]) : undefined), r10.program77Trashed));
+    expect(await h.run(['programs', 'update', '77', '-d', 'incentiveType=saleTransactionPercentage', '--live'])).toBe(1);
+    expect(h.err()).toContain('  siren programs bulk restore 77 --yes --live\n');
+    expect(h.err()).not.toContain('run the delete twice');
   });
 
   it("no note when the lines restore nothing, as when Siren's code is answer", async () => {
