@@ -2,7 +2,7 @@ import { AppErrorCode, AppRequestClearing, AppRequestNext, SirenError, appErrorC
 import type { App, AppRequestRecord } from '../record-types';
 import { askStandingsOf, shortId } from './commands/requests';
 import type { CommandContext } from './context';
-import { groupedHeldWords, groupedWords, nextFor, nextSays, nextSteps, restoresFirst } from './feature-picks';
+import { groupedHeldWords, groupedWords, holdsHeldAnswer, nextFor, nextSays, nextSteps, restoresFirst } from './feature-picks';
 import type { AskStanding, GroupedWhere } from './feature-picks';
 import { clean, unbroken } from './style';
 import { CliRefusal } from './targets';
@@ -122,7 +122,7 @@ export function openRequestOf(row: AppRequestRecord): OpenRequest {
     saleId: saleOf(row.subject),
     status: row.status,
     kind: row.kind,
-    holdsAnswer: row.status === 'answered' || row.status === 'applying' || (row.answeredBy !== null && row.answeredBy !== undefined),
+    holdsAnswer: row.status === 'answered' || row.status === 'applying' || (row.answeredBy !== null && row.answeredBy !== undefined) || holdsHeldAnswer(row),
   };
 }
 
@@ -198,8 +198,10 @@ function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, 
   // offered only where it does.
   const closes = one.closable !== false;
   const orClose = closes ? [`Or close it, which can't be undone and ${aside.replace(/^which /, '')}:`, close] : [];
-  // Review round 14, R14-1: Siren's resend code for an ask on a program that can't pay says it holds an answer.
-  const holding = code === AppRequestNext.TurnOnResend || code === AppRequestNext.RestoreTurnOnResend ? "keeps the answer it holds and doesn't apply it yet" : 'takes no answer for it yet';
+  // Review round 15, R15-1: Siren gives its resend codes to asks that hold no answer too, so only the request read says
+  // whether this one holds one.
+  const held = one.holdsAnswer === true && (code === AppRequestNext.TurnOnResend || code === AppRequestNext.RestoreTurnOnResend);
+  const holding = held ? "keeps the answer it holds and doesn't apply it yet" : 'takes no answer for it yet';
   if ((Object.values(AppRequestNext) as string[]).includes(code)) {
     const next = code as AppRequestNext;
     const standing = one.program?.standing;
@@ -214,14 +216,14 @@ function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, 
       const group = one.program?.where === undefined ? 'its program group' : `program group ${one.program.where.group}`;
       const head = own
         ? `Ask ${short}${sale} waits on ${named}, which ${why}, so Siren ${holding}.`
-        : `Ask ${short}${sale} waits on program ${one.program!.id}, which ${ownWhy}, so Siren pays the sale at ${named}, the fallback in ${group}, which ${why} too. Siren takes no answer for it until that program is on.`;
-      const lines = [`${head} ${nextSays(next).replace(/^Restore the program/, `Restore program ${target.id}`).replace(/^Turn the program on/, `Turn program ${target.id} on`).replace(/\.$/, ':')}`];
-      for (const step of nextSteps(next, target.id, short, command, one.app?.key)) lines.push(step.command === undefined ? `\u00a0\u00a0${step.words}` : run(step.command, false));
+        : `Ask ${short}${sale} waits on program ${one.program!.id}, which ${ownWhy}, so Siren pays the sale at ${named}, the fallback in ${group}, which ${why} too. Siren ${held ? "keeps the answer it holds and doesn't apply it" : 'takes no answer for it'} until that program is on.`;
+      const lines = [`${head} ${nextSays(next, held).replace(/^Restore the program/, `Restore program ${target.id}`).replace(/^Turn the program on/, `Turn program ${target.id} on`).replace(/\.$/, ':')}`];
+      for (const step of nextSteps(next, target.id, short, command, one.app?.key, held)) lines.push(step.command === undefined ? `\u00a0\u00a0${step.words}` : run(step.command, false));
       return [...lines, ...orClose];
     }
     if (one.program !== undefined && (standing === 'trashed' || standing === 'inactive')) {
-      const lines = [`Ask ${short}${sale} waits on program ${one.program.id}, which ${standing === 'trashed' ? 'is in the trash' : 'is off'}, so Siren ${holding}. ${nextSays(next).replace(/\.$/, ':')}`];
-      for (const step of nextSteps(next, one.program.id, short, command, one.app?.key)) lines.push(step.command === undefined ? `\u00a0\u00a0${step.words}` : run(step.command, false));
+      const lines = [`Ask ${short}${sale} waits on program ${one.program.id}, which ${standing === 'trashed' ? 'is in the trash' : 'is off'}, so Siren ${holding}. ${nextSays(next, held).replace(/\.$/, ':')}`];
+      for (const step of nextSteps(next, one.program.id, short, command, one.app?.key, held)) lines.push(step.command === undefined ? `\u00a0\u00a0${step.words}` : run(step.command, false));
       return [...lines, ...orClose];
     }
     // The program that holds the sale up is another in the ask's group, or one the tool couldn't read, and an older
@@ -313,8 +315,8 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
       const why = standing === 'trashed' ? 'is in the trash' : 'is off';
       // The code its refusal would give, from the ask's status. An ask that holds an answer is sent again to apply it.
       const next = one.holdsAnswer === true ? (standing === 'trashed' ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend) : nextFor(standing, one.status ?? 'needs_attention');
-      lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren ${one.holdsAnswer === true ? "keeps the answer it holds and doesn't apply it yet" : 'takes no answer for it yet'}. ${nextSays(next).replace(/\.$/, ':')}`);
-      for (const step of nextSteps(next, one.program.id, short, command, one.app?.key)) lines.push(step.command === undefined ? `  ${step.words}` : run(step.command, false));
+      lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren ${one.holdsAnswer === true ? "keeps the answer it holds and doesn't apply it yet" : 'takes no answer for it yet'}. ${nextSays(next, one.holdsAnswer === true).replace(/\.$/, ':')}`);
+      for (const step of nextSteps(next, one.program.id, short, command, one.app?.key, one.holdsAnswer === true)) lines.push(step.command === undefined ? `  ${step.words}` : run(step.command, false));
       lines.push(`Or close it, which can't be undone and ${aside.replace(/^which /, '')}:`, close);
       continue;
     }

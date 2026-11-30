@@ -1585,8 +1585,8 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
     const held = heldRow(asks[0]!);
     const next = nextFor('trashed', String(asks[0]!.status), held);
     const holds = held ? `keeps the answer its ask ${short} about sale ${String(sale)} holds and doesn't apply it` : `holds its ask ${short} about sale ${String(sale)} and takes no answer for it`;
-    run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. ${nextSays(next)}`, ''));
-    for (const one of nextSteps(next, Number(id), short, (words) => run.command(words))) run.aside(style, step(one));
+    run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. ${nextSays(next, held)}`, ''));
+    for (const one of nextSteps(next, Number(id), short, (words) => run.command(words), undefined, held)) run.aside(style, step(one));
     run.aside(style, style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`));
     return true;
   }
@@ -1602,7 +1602,14 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
       : heldCount === asks.length
         ? 'and Siren then applies the answers they hold within a few minutes, or send each one again to apply it now'
         : 'then answer each one that needs you, and send again each one that holds an answer, which Siren otherwise applies within a few minutes';
-  const holds = heldCount === asks.length ? `keeps the answers its ${asks.length} asks hold and doesn't apply them` : `holds its ${asks.length} asks about its sales and takes no answer for them`;
+  // Review round 15, R15-n2: with both kinds, the opening holds for each, since Siren holds every one and applies or
+  // takes no answer for any while the program is in the trash.
+  const holds =
+    heldCount === asks.length
+      ? `keeps the answers its ${asks.length} asks hold and doesn't apply them`
+      : heldCount === 0
+        ? `holds its ${asks.length} asks about its sales and takes no answer for them`
+        : `holds its ${asks.length} asks about its sales. It doesn't apply the ${heldCount === 1 ? 'answer one already holds' : `answers ${heldCount} already hold`}, and takes no answer for the ${asks.length - heldCount === 1 ? 'other' : `other ${asks.length - heldCount}`}`;
   run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. Restore the program and turn it on, ${then}.`, ''));
   for (const one of programSteps(next, Number(id), (words) => run.command(words))) run.aside(style, step(one));
   run.aside(style, style.next(`${style.command(unbroken(run.command('apps requests --attention')))} lists the ones that need you.`));
