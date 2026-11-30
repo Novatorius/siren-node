@@ -198,6 +198,8 @@ function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, 
   // offered only where it does.
   const closes = one.closable !== false;
   const orClose = closes ? [`Or close it, which can't be undone and ${aside.replace(/^which /, '')}:`, close] : [];
+  // Review round 14, R14-1: Siren's resend code for an ask on a program that can't pay says it holds an answer.
+  const holding = code === AppRequestNext.TurnOnResend || code === AppRequestNext.RestoreTurnOnResend ? "keeps the answer it holds and doesn't apply it yet" : 'takes no answer for it yet';
   if ((Object.values(AppRequestNext) as string[]).includes(code)) {
     const next = code as AppRequestNext;
     const standing = one.program?.standing;
@@ -211,14 +213,14 @@ function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, 
       const ownWhy = one.program?.where === undefined ? (standing === 'trashed' ? 'is in the trash' : 'is off') : one.program.where.own === 'trashed' ? 'is in the trash' : 'is off';
       const group = one.program?.where === undefined ? 'its program group' : `program group ${one.program.where.group}`;
       const head = own
-        ? `Ask ${short}${sale} waits on ${named}, which ${why}, so Siren takes no answer for it yet.`
+        ? `Ask ${short}${sale} waits on ${named}, which ${why}, so Siren ${holding}.`
         : `Ask ${short}${sale} waits on program ${one.program!.id}, which ${ownWhy}, so Siren pays the sale at ${named}, the fallback in ${group}, which ${why} too. Siren takes no answer for it until that program is on.`;
       const lines = [`${head} ${nextSays(next).replace(/^Restore the program/, `Restore program ${target.id}`).replace(/^Turn the program on/, `Turn program ${target.id} on`).replace(/\.$/, ':')}`];
       for (const step of nextSteps(next, target.id, short, command, one.app?.key)) lines.push(step.command === undefined ? `\u00a0\u00a0${step.words}` : run(step.command, false));
       return [...lines, ...orClose];
     }
     if (one.program !== undefined && (standing === 'trashed' || standing === 'inactive')) {
-      const lines = [`Ask ${short}${sale} waits on program ${one.program.id}, which ${standing === 'trashed' ? 'is in the trash' : 'is off'}, so Siren takes no answer for it yet. ${nextSays(next).replace(/\.$/, ':')}`];
+      const lines = [`Ask ${short}${sale} waits on program ${one.program.id}, which ${standing === 'trashed' ? 'is in the trash' : 'is off'}, so Siren ${holding}. ${nextSays(next).replace(/\.$/, ':')}`];
       for (const step of nextSteps(next, one.program.id, short, command, one.app?.key)) lines.push(step.command === undefined ? `\u00a0\u00a0${step.words}` : run(step.command, false));
       return [...lines, ...orClose];
     }
@@ -311,7 +313,7 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
       const why = standing === 'trashed' ? 'is in the trash' : 'is off';
       // The code its refusal would give, from the ask's status. An ask that holds an answer is sent again to apply it.
       const next = one.holdsAnswer === true ? (standing === 'trashed' ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend) : nextFor(standing, one.status ?? 'needs_attention');
-      lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren takes no answer for it yet. ${nextSays(next).replace(/\.$/, ':')}`);
+      lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren ${one.holdsAnswer === true ? "keeps the answer it holds and doesn't apply it yet" : 'takes no answer for it yet'}. ${nextSays(next).replace(/\.$/, ':')}`);
       for (const step of nextSteps(next, one.program.id, short, command, one.app?.key)) lines.push(step.command === undefined ? `  ${step.words}` : run(step.command, false));
       lines.push(`Or close it, which can't be undone and ${aside.replace(/^which /, '')}:`, close);
       continue;
