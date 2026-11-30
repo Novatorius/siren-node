@@ -451,7 +451,7 @@ describe("the request state matrix: explain's rule line for an answered reward",
     expect(GUARD_CELLS.map((one) => one.name)).toEqual(Object.keys(GUARD_REFUSALS));
     expect(GROUP_CELLS.map((one) => one.next)).toEqual(Object.keys(GROUP_REFUSALS));
     expect(R12_CELLS.map((one) => one.name)).toEqual(Object.keys(R12_REFUSALS));
-    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1 + Object.keys(R13_REFUSALS).length + 1 + Object.keys(R14_VIEWS).length + Object.keys(R15_REFUSALS).length + Object.keys(R16_VIEWS).length).toBe(137);
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1 + Object.keys(R13_REFUSALS).length + 1 + Object.keys(R14_VIEWS).length + Object.keys(R15_REFUSALS).length + Object.keys(R16_VIEWS).length + Object.keys(R17_REFUSALS).length).toBe(138);
   });
 
   for (const rule of RULE_CASES) {
@@ -1282,5 +1282,23 @@ describe("the request state matrix: round 16's grouped held answers", () => {
     const body = { code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'resend', closable: false, program: { id: 49, name: 'Fallback', status: 'inactive' } }] } };
     const said = await refused(at, ['programs', 'delete', '48', '--yes'], (request, path) => (request.method === 'DELETE' && path === '/programs/48' ? reply(409, { error: { message: 'Open app requests wait on this.', ...body } }) : undefined));
     expect(said).toBe(R16_VIEWS['R16-1, the guard']);
+  });
+});
+
+/*
+ * Review round 17 (Source 17187), R17-n1: Siren's `resend` code for a grouped held ask says the paying program can apply
+ * it now, so the guard says Siren applies it within a few minutes, as for an ask whose own program is on.
+ */
+const R17_REFUSALS: Record<string, string> = {
+  'R17-n1':
+    `siren: Open app requests wait on this. Nothing changed. Clear it first:\nAsk 488bcfb6 about sale 7658 holds an answer, which Siren applies within a few minutes. Send it again to apply it now:\n  siren apps resend 488bcfb6${LIVE}\nThen run siren programs delete 48 --yes${LIVE} again.\n`,
+};
+
+describe("the request state matrix: round 17's resend code", () => {
+  it("R17-n1, the guard's resend code for a grouped held ask with no program named", async () => {
+    const at = groupedKept('held while its program is in the trash');
+    const body = { code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'resend', closable: false }] } };
+    const said = await refused(at, ['programs', 'delete', '48', '--yes'], (request, path) => (request.method === 'DELETE' && path === '/programs/48' ? reply(409, { error: { message: 'Open app requests wait on this.', ...body } }) : undefined));
+    expect(said).toBe(R17_REFUSALS['R17-n1']);
   });
 });
