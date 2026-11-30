@@ -368,8 +368,20 @@ function cantPayCause(programId: number, standing: 'trashed' | 'inactive', held 
  * and takes a second answer as a duplicate, so the step is a send, never an answer. A request read carries no `next`,
  * so this is read from its status and `answeredBy`.
  */
-export function holdsHeldAnswer(row: { mode?: string; status: string; answeredBy?: string | null }): boolean {
-  return row.mode !== 'tell' && typeof row.answeredBy === 'string' && row.answeredBy !== '' && ['pending', 'sent', 'needs_attention'].includes(row.status);
+export function holdsHeldAnswer(row: { mode?: string; status: string; answeredBy?: string | null; lastError?: string | null }): boolean {
+  if (row.mode === 'tell' || !['pending', 'sent', 'needs_attention'].includes(row.status)) return false;
+  return (typeof row.answeredBy === 'string' && row.answeredBy !== '') || heldByPhrase(row.lastError);
+}
+
+/**
+ * Siren's own mark of an answer it parked for its program, from PR 1188's 7dfc4579b726: its sweep finds held answers by
+ * this phrase in `lastError` (`AppRequestService::HELD_FOR_PROGRAM`). It is the one place the tool reads Siren's words
+ * for this, and only where the read names no one who answered. Replace it with Siren's field once one exists.
+ */
+const HELD_FOR_PROGRAM = "Siren didn't apply this answer";
+
+function heldByPhrase(lastError: string | null | undefined): boolean {
+  return typeof lastError === 'string' && lastError.includes(HELD_FOR_PROGRAM);
 }
 
 /**
