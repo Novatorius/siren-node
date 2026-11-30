@@ -1545,6 +1545,12 @@ function registryRows(record: Record<string, unknown>): Array<Record<string, unk
  * ask waits, so a purge leaves none to name. Only a program whose answer
  * names an app's incentive is read, so other deletes cost no more reads.
  */
+/** True for a listed ask that holds an answer Siren kept, read as {@link holdsHeldAnswer} reads a request. */
+function heldRow(row: Record<string, unknown>): boolean {
+  const text = (key: string) => (typeof row[key] === 'string' ? (row[key] as string) : null);
+  return holdsHeldAnswer({ mode: String(row.mode), status: String(row.status), answeredBy: text('answeredBy'), lastError: text('lastError') });
+}
+
 async function deletedProgramAsks(input: CommandInput, run: CommandContext, path: string, answer: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<boolean> {
   const id = /^\/programs\/(\d+)\/?$/.exec(path)?.[1];
   // Siren answers a program's first delete with the program, and only one that paid through an app's incentive has asks.
@@ -1570,7 +1576,7 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
     const subject = asks[0]!.subject as Record<string, unknown>;
     const sale = awardSale({ type: String(subject.type), id: String(subject.id) })?.sale;
     // Review round 14, R14-1: an ask that holds an answer Siren kept is sent again, never answered again.
-    const held = holdsHeldAnswer({ mode: String(asks[0]!.mode), status: String(asks[0]!.status), answeredBy: typeof asks[0]!.answeredBy === 'string' ? asks[0]!.answeredBy : null });
+    const held = heldRow(asks[0]!);
     const next = nextFor('trashed', String(asks[0]!.status), held);
     const holds = held ? `keeps the answer its ask ${short} about sale ${String(sale)} holds and doesn't apply it` : `holds its ask ${short} about sale ${String(sale)} and takes no answer for it`;
     run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. ${nextSays(next)}`, ''));
@@ -1583,7 +1589,7 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
   // The fix walk: the line wraps at the terminal's width, as the steps under it do.
   // Review round 14, R14-1: an ask that holds an answer is sent again, and Siren applies it by itself within a few
   // minutes of the turn-on, so the words name both kinds when both wait.
-  const heldCount = asks.filter((row) => holdsHeldAnswer({ mode: String(row.mode), status: String(row.status), answeredBy: typeof row.answeredBy === 'string' ? row.answeredBy : null })).length;
+  const heldCount = asks.filter((row) => heldRow(row)).length;
   const then =
     heldCount === 0
       ? 'then answer each one that needs you'
