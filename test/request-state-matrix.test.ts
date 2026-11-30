@@ -896,8 +896,8 @@ const R12_REFUSALS: Record<string, string> = {
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
     `Or close it, which can't be undone and sets the sale aside:\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
-    `Then run siren programs delete 48 --yes${LIVE} again.\n` +
-    `If you restore program 48, run the delete twice: the first run moves it back to the trash, and the second deletes it for good.\n`,
+    `If you restore program 48, run the delete below twice: the first run moves it back to the trash, and the second deletes it for good.\n` +
+    `Then run siren programs delete 48 --yes${LIVE} again.\n`,
   'R12-3, the raw delete of an app records select':
     `siren: cli-review-r6 is still in use, so Siren kept it. Records still select its features: app:74 (2). It has 1 open request: 488bcfb6.\n` +
     `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
@@ -985,8 +985,8 @@ const R13_REFUSALS: Record<string, string> = {
     `  siren programs update 48 -d status=active${LIVE}\n` +
     `Or close it, which can't be undone and sets the sale aside:\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
-    `Then run siren delete /programs/48 --yes${LIVE} again.\n` +
-    `If you restore program 48, run the delete twice: the first run moves it back to the trash, and the second deletes it for good.\n`,
+    `If you restore program 48, run the delete below twice: the first run moves it back to the trash, and the second deletes it for good.\n` +
+    `Then run siren delete /programs/48 --yes${LIVE} again.\n`,
   "R13-n2, a tell to an app the tool can't find":
     `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
     `Tell 529036fb to app:9999 hasn't reached the app, and Siren says its app is off. The first command lists the apps, so turn that one on with siren apps on and its key, then send the tell again, or close it:\n` +
