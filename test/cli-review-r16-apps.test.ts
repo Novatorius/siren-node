@@ -112,8 +112,9 @@ describe('review round 16, R16-1: a held answer whose sale a group pays elsewher
     expect(flat(h.err())).toContain('holds an answer, which Siren applies within a few minutes. Send it again to apply it now:');
   });
 
-  it('a grouped ask in the guard with no paying program named gets the hedge and the send', async () => {
-    const h = live(siren(ON_APP, [GROUPED_HELD], GROUPED_TRASHED, archive([{ ...ASK_ROW, status: 'needs_attention', next: 'resend', closable: false }])));
+  // Review round 17, R17-n1: an older guard row with no code, since Siren's `resend` says the program can apply it now.
+  it('a grouped ask in the guard with no code and no paying program named gets the hedge and the send', async () => {
+    const h = live(siren(ON_APP, [GROUPED_HELD], GROUPED_TRASHED, archive([{ ...ASK_ROW, status: 'needs_attention', closable: false }])));
     h.write('siren.app.json', NO_PAYS);
     expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
     const err = flat(h.err());
@@ -157,5 +158,17 @@ describe('review round 16, R16-n1: a grouped held answer says it holds one', () 
     const h = live(siren(ON_APP, [r10.ask15872cf0], GROUPED_TRASHED));
     expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT, '--live'])).toBe(0);
     expect(all(h)).toContain('takes no answer for this ask');
+  });
+});
+
+describe("review round 17, R17-n1: Siren's resend code for a grouped held ask", () => {
+  it('trusts the code and says Siren applies it within a few minutes, with the send', async () => {
+    const h = live(siren(ON_APP, [GROUPED_HELD], GROUPED_TRASHED, archive([{ ...ASK_ROW, status: 'needs_attention', next: 'resend', closable: false }])));
+    h.write('siren.app.json', NO_PAYS);
+    expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
+    const err = flat(h.err());
+    expect(err).toContain('Ask 15872cf0 about sale 7794 holds an answer, which Siren applies within a few minutes. Send it again to apply it now:');
+    expect(err).toContain(`siren apps resend 15872cf0${LIVE}`);
+    expect(err).not.toContain('once that program is on');
   });
 });
