@@ -239,7 +239,7 @@ function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, 
     case AppRequestClearing.AwaitApply:
       return [`Siren is applying the answer to ask ${short}${sale}, which ends it.`];
     case AppRequestClearing.Resend:
-      return [`Ask ${short}${sale} holds an answer. Send it again to apply it:`, run(`apps resend ${short}`)];
+      return [`Ask ${short}${sale} holds an answer, which Siren applies within a few minutes. Send it again to apply it now:`, run(`apps resend ${short}`)];
     default:
       return undefined;
   }
@@ -321,7 +321,7 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
       continue;
     }
     if (one.holdsAnswer === true) {
-      lines.push(`Ask ${short}${sale} holds an answer. Send it again to apply it:`, run(`apps resend ${short}`));
+      lines.push(`Ask ${short}${sale} holds an answer, which Siren applies within a few minutes. Send it again to apply it now:`, run(`apps resend ${short}`));
       continue;
     }
     if (one.kind !== undefined && ANSWER_ONLY.includes(one.kind)) {

@@ -5,7 +5,7 @@ import type { App, AppAnswer, AppRequestDetail, AppRequestListParams, AppRequest
 import { MAX_APP_ANSWER_BYTES } from '../../resources/apps';
 import { appKeyArgument, appKeyInFolder, orgNamed } from './apply';
 import { APP_FILE_NAME } from '../app-file';
-import { appIncentiveRef, askStanding, askStandingWords, cantPay, groupedWhere, nextFor, nextOf, nextSays, nextSteps, programSteps } from '../feature-picks';
+import { appIncentiveRef, askStanding, askStandingWords, cantPay, holdsHeldAnswer, groupedWhere, nextFor, nextOf, nextSays, nextSteps, programSteps } from '../feature-picks';
 import type { AskStanding, GroupedWhere, Step } from '../feature-picks';
 import { kindLabel, kindName } from '../app-kinds';
 import { KNOWN_REFUSAL_CODES as KNOWN_CODES, unknownCodeWords } from '../refusal-fields';
@@ -303,7 +303,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
   /** The tool's own words for an ask whose program no longer pays through its app, in place of Siren's reason. */
   const standingWhy = (row: AppRequestRecord) => {
     const one = standings.get(row.id);
-    return one === undefined ? undefined : askStandingWords(one.program, one.standing, row.status, one.where);
+    return one === undefined ? undefined : askStandingWords(one.program, one.standing, row.status, one.where, holdsHeldAnswer(row));
   };
   // Short ids until a lookup shows this Siren can't find one, then whole ones.
   let label: IdLabel = shortId;
@@ -397,7 +397,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     // Review round 10, C10-2, and round 11, R11-1 and R11-2: Siren takes no answer while the program is in the trash or
     // off, so the tip brings it back, then answers only an ask that needs a person, as Siren's next code says.
     if (attention && cantPay(newestStanding)) {
-      const next = nextFor(newestStanding, rows.at(-1)!.status);
+      const next = nextFor(newestStanding, rows.at(-1)!.status, holdsHeldAnswer(rows.at(-1)!));
       for (const step of nextSteps(next, standings.get(rows.at(-1)!.id)!.program, newest, (words) => run.command(words))) run.aside(out, out.next(stepLine(out, step)));
     }
     if (gone && sirenCloses(rows.at(-1)!)) run.aside(out, out.next(`${out.command(unbroken(run.command(`apps close ${newest} --yes`)))} closes it.`));
@@ -800,7 +800,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   // Review round 9, C9-1 and C9-2: an open ask whose program pays another way now or is deleted earns nothing from the
   // app, so the view says so in place of Siren's reason, which may still say to turn the app on and send it again.
   const standing = (await askStandingsOf(run, [request])).get(request.id);
-  const lost = standing === undefined ? undefined : askStandingWords(standing.program, standing.standing, request.status, standing.where);
+  const lost = standing === undefined ? undefined : askStandingWords(standing.program, standing.standing, request.status, standing.where, holdsHeldAnswer(request));
   const [mark, word, paint] = stateOf(out, request, reach, standing?.standing);
   // Review round 10, C10-1: a request whose feature Siren deleted can't be sent, whatever Siren's note says.
   const gone = resendable(request) && request.status !== 'answered' && featureGone(app, request);
@@ -896,7 +896,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   if (cantPay(standing?.standing) && STANDING_STATUSES.includes(request.status)) {
     const short = (await idLabelFor(run, id, start))(id);
     run.print('');
-    for (const step of nextSteps(nextFor(standing!.standing as 'trashed' | 'inactive', request.status), standing!.program, short, (words) => run.command(words))) run.print(out.next(stepLine(out, step)));
+    for (const step of nextSteps(nextFor(standing!.standing as 'trashed' | 'inactive', request.status, holdsHeldAnswer(request)), standing!.program, short, (words) => run.command(words))) run.print(out.next(stepLine(out, step)));
     return 0;
   }
   // Review round 12, R12-n1: Siren may pay a grouped program's sale at another program in the group, and refuses every
@@ -917,6 +917,13 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   // Review round 5, C5-4: the body is one Siren takes as it is printed. Only an incentive ask has one that needs no values of its own.
   if (request.status === 'needs_attention' && request.mode === 'ask' && request.kind === 'incentiveType' && (request.answer === null || request.answer === undefined)) {
     run.print(out.next(`${out.command(unbroken(run.command(`apps answer ${short} --body '{"outcome":"none"}'`)))} answers it with no reward.`));
+  }
+  // Review round 14, R14-n1: Siren applies an answer it holds with the app off and sends the app nothing, so the send
+  // needs no turn-on. From PR 1188's 7dfc4579b726 it applies the answer by itself within a few minutes of the program
+  // coming on, and the send applies it now.
+  if (holdsHeldAnswer(request)) {
+    run.print(out.next(`${out.command(unbroken(run.command(`apps resend ${short}`)))} applies the answer it holds now, or Siren does within a few minutes.`));
+    return 0;
   }
   const again = request.sendCount === 0 ? '' : ' again';
   if (app.status === 'inactive') {
@@ -985,12 +992,31 @@ export async function appsAnswer(input: CommandInput): Promise<number> {
   const out = styleFor(io, 'stdout', values);
   const short = (await idLabelFor(run, id, start))(id);
   if (receipt.duplicate) {
+    // Review round 14, R14-1: Siren takes a second answer as a duplicate, so an ask whose answer it holds and hasn't
+    // applied is no nearer done. The refusal says why and gives the send that applies it.
+    const now = await run.siren().apps.requests.retrieve(id).catch(() => undefined);
+    if (now !== undefined && holdsHeldAnswer(now)) throw await heldAnswerRefusal(run, now, short);
     run.print(out.success(`Siren already had this answer for ${out.bold(short)}. Nothing changed.`));
     return 0;
   }
   // Review round 2, C2-17: through a pipe the tip goes to standard error.
   run.report(out, { headline: `Answered ${out.bold(short)}`, rows: [['Answer', JSON.stringify(answer)]], tips: [`${out.command(run.command(`apps requests ${short}`))} shows it.`] });
   return 0;
+}
+
+/**
+ * The refusal of an answer to an ask that already holds one Siren hasn't applied (review round 14, R14-1): Siren took
+ * it as a duplicate. A program that can't pay gets its steps, then the send, and one that can gets the send alone.
+ */
+async function heldAnswerRefusal(run: ReturnType<typeof contextOf>, request: AppRequestRecord, short: string): Promise<CliRefusal> {
+  const standing = (await askStandingsOf(run, [request]).catch(() => new Map<string, { program: number; standing: AskStanding; where?: GroupedWhere }>())).get(request.id);
+  const headline = `Siren already holds an answer for ${short} and hasn't applied it, so this answer changed nothing.`;
+  if (cantPay(standing?.standing)) {
+    const next = nextFor(standing!.standing as 'trashed' | 'inactive', request.status, true);
+    const steps = nextSteps(next, standing!.program, short, (words) => run.command(words)).map((step) => (step.command === undefined ? step.words : `${unbroken(step.command)} ${step.words}`));
+    return new CliRefusal(headline, { why: `Program ${standing!.program} ${standing!.standing === 'trashed' ? 'is in the trash' : 'is off'}. ${nextSays(next)}`, steps, fix: run.command(`apps requests ${short}`), fixWords: 'to see where it stands' });
+  }
+  return new CliRefusal(headline, { why: 'Siren applies it within a few minutes, or a send applies it now.', fix: run.command(`apps resend ${short}`), fixWords: 'to apply it now' });
 }
 
 /** `siren apps resend <id>`: sends the request again and prints it as it now stands. */
@@ -1014,6 +1040,14 @@ export async function appsResend(input: CommandInput): Promise<number> {
   }
   const out = styleFor(input.io, 'stdout', input.values);
   const short = (await idLabelFor(run, id, start))(id);
+  // Review round 14, R14-n2: a resend of an ask that holds an answer sends the app nothing and applies the answer, so the
+  // tool says so and reads the request again for where it stands.
+  if (holdsHeldAnswer(row) || (row.mode === 'ask' && typeof row.answeredBy === 'string' && ['answered', 'applying', 'applied'].includes(row.status))) {
+    const now = await siren.apps.requests.retrieve(id).catch(() => row);
+    const said = now.status === 'applied' ? `Siren applied the answer ${out.bold(short)} held` : now.status === 'answered' || now.status === 'applying' ? `Siren is applying the answer ${out.bold(short)} holds` : `Siren took the send of ${out.bold(short)}, and it still holds its answer`;
+    run.report(out, { headline: said, rows: [['State', stateCell(out, now)]], tips: [`${out.command(run.command(`apps requests ${short}`))} shows it.`] });
+    return 0;
+  }
   run.report(out, {
     // Review round 7, C7-n2: a request Siren never sent before is sent now, not again.
     headline: `Sent ${out.bold(short)}${row.sendCount > 1 ? ' again' : ''}`,
@@ -1234,7 +1268,8 @@ async function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenErr
   const status = typeof (error.data as { status?: unknown } | undefined)?.status === 'string' ? String((error.data as { status: string }).status) : (request?.status ?? 'needs_attention');
   const next =
     nextOf(error.data) ??
-    (action === 'resend' ? (trashed ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend) : nextFor(trashed ? 'trashed' : 'inactive', status));
+    // Review round 14, R14-1: an ask that holds an answer is sent again, whatever was run.
+    (action === 'resend' && (request === undefined || holdsHeldAnswer(request)) ? (trashed ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend) : nextFor(trashed ? 'trashed' : 'inactive', status, request !== undefined && holdsHeldAnswer(request)));
   // From PR 1188's bc8adf3bd3, `data.program` names the program that holds the sale up. In a group it is the program
   // the award queue pays at, which may be another than the ask's own, so the steps are for that program.
   const holder = blockingProgramOf(error.data);
