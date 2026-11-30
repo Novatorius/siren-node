@@ -154,3 +154,15 @@ describe('review round 14, R14-n2: the send of a held answer says Siren applied 
     expect(out).not.toMatch(/Sent 15872cf0|Sends/);
   });
 });
+
+describe("review round 14, R14-1: Siren's held-answer phrase where the read names no one who answered", () => {
+  it('an ask whose lastError carries the phrase gets the send', async () => {
+    const lost = { ...HELD, answeredBy: null, answeredByUser: null, lastError: "The program this sale waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, and Siren applies it within a few minutes, or send this again to apply it at once." };
+    const h = live(siren(ON_APP, [lost], INACTIVE));
+    expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT])).toBe(0);
+    const out = all(h);
+    expect(out).toContain('Siren keeps the answer this ask holds');
+    expect(out).toContain('apps resend 15872cf0');
+    expect(out).not.toContain('apps answer');
+  });
+});
