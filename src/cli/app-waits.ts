@@ -2,7 +2,7 @@ import { AppErrorCode, AppRequestClearing, AppRequestNext, SirenError, appErrorC
 import type { App, AppRequestRecord } from '../record-types';
 import { askStandingsOf, shortId } from './commands/requests';
 import type { CommandContext } from './context';
-import { groupedHeldWords, groupedWords, holdsHeldAnswer, nextFor, nextSays, nextSteps, restoresFirst } from './feature-picks';
+import { groupedHeldAnswerWords, groupedHeldWords, groupedWords, holdsHeldAnswer, nextFor, nextSays, nextSteps, restoresFirst } from './feature-picks';
 import type { AskStanding, GroupedWhere } from './feature-picks';
 import { clean, unbroken } from './style';
 import { CliRefusal } from './targets';
@@ -193,6 +193,26 @@ function about(one: OpenRequest): string {
  * send that applies a held answer for `resend`. Each but `await_apply` gives
  * the close as the other way. Undefined for a code this doesn't word.
  */
+/**
+ * The lines for an ask that holds an answer Siren hasn't applied (review round 16, R16-1). Siren applies it within a
+ * few minutes only while the program that pays the sale is on. Siren's row names that program with its status, so one
+ * that is off or in the trash gets its steps first. A grouped ask with no program named gets the views' words, which
+ * say Siren applies it once the group's paying program is on.
+ */
+function heldSendLines(one: OpenRequest, short: string, sale: string, run: (words: string, build?: boolean) => string, command: (words: string) => string): string[] {
+  const payer = one.nextProgram;
+  if (payer?.status !== undefined && payer.status !== 'active') {
+    const trashed = payer.status === 'trashed' || payer.status === 'deleted';
+    const next = trashed ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend;
+    const named = `program ${payer.id}${payer.name === undefined ? '' : ` · ${clean(payer.name)}`}`;
+    const lines = [`Ask ${short}${sale} holds an answer, and Siren pays the sale at ${named}, which ${trashed ? 'is in the trash' : 'is off'}, so Siren doesn't apply it until that program is on. ${nextSays(next, true).replace(/^Restore the program/, `Restore program ${payer.id}`).replace(/^Turn the program on/, `Turn program ${payer.id} on`).replace(/\.$/, ':')}`];
+    for (const step of nextSteps(next, payer.id, short, command, one.app?.key, true)) lines.push(step.command === undefined ? `\u00a0\u00a0${step.words}` : run(step.command, false));
+    return lines;
+  }
+  if (payer === undefined && one.program?.standing === 'grouped') return [`Ask ${short}${sale}: ${groupedHeldAnswerWords(one.program.id, one.program.where).replace(/\.$/, ':')}`, run(`apps resend ${short}`)];
+  return [`Ask ${short}${sale} holds an answer, which Siren applies within a few minutes. Send it again to apply it now:`, run(`apps resend ${short}`)];
+}
+
 function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, short: string, sale: string, aside: string, close: string, run: (words: string, build?: boolean) => string, command: (words: string) => string): string[] | undefined {
   // Review round 13, R13-n1: from PR 1188's f58dc03348 Siren says whether its close takes the request, so a close is
   // offered only where it does.
@@ -228,8 +248,10 @@ function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, 
     }
     // The program that holds the sale up is another in the ask's group, or one the tool couldn't read, and an older
     // guard doesn't name it. The refusal of an answer does.
-    const said = one.program !== undefined && standing === 'grouped' ? groupedHeldWords(one.program.id, one.program.where, next) : `Siren says the program this sale waits on ${why}, so it takes no answer for it yet, and an answer it refuses names that program.`;
-    return closes ? [`Ask ${short}${sale}: ${said} Close it to clear it now, which can't be undone and ${aside.replace(/^which /, '')}:`, close] : [`Ask ${short}${sale}: ${said}`];
+    // Review round 16, R16-1: an ask that holds an answer says so, and the send, whose refusal names the program.
+    const said = one.program !== undefined && standing === 'grouped' ? groupedHeldWords(one.program.id, one.program.where, next, held) : held ? `Siren says the program this sale waits on ${why}, so it keeps the answer the ask holds and doesn't apply it yet, and a send it refuses names that program.` : `Siren says the program this sale waits on ${why}, so it takes no answer for it yet, and an answer it refuses names that program.`;
+    const send = held ? [`Ask ${short}${sale}: ${said.replace(/\.$/, ':')}`, run(`apps resend ${short}`)] : [`Ask ${short}${sale}: ${said}`];
+    return closes ? [`${send[0]!.replace(/:$/, '.')} Close it to clear it now, which can't be undone and ${aside.replace(/^which /, '')}:`, close] : send;
   }
   const orCloseIt = closes ? `, or close it, ${aside}` : '';
   switch (code) {
@@ -243,7 +265,7 @@ function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, 
     case AppRequestClearing.AwaitApply:
       return [`Siren is applying the answer to ask ${short}${sale}, which ends it.`];
     case AppRequestClearing.Resend:
-      return [`Ask ${short}${sale} holds an answer, which Siren applies within a few minutes. Send it again to apply it now:`, run(`apps resend ${short}`)];
+      return heldSendLines(one, short, sale, run, command);
     default:
       return undefined;
   }
@@ -325,7 +347,7 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
       continue;
     }
     if (one.holdsAnswer === true) {
-      lines.push(`Ask ${short}${sale} holds an answer, which Siren applies within a few minutes. Send it again to apply it now:`, run(`apps resend ${short}`));
+      lines.push(...heldSendLines(one, short, sale, run, command));
       continue;
     }
     if (one.kind !== undefined && ANSWER_ONLY.includes(one.kind)) {

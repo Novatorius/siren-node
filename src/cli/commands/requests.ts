@@ -5,7 +5,7 @@ import type { App, AppAnswer, AppRequestDetail, AppRequestListParams, AppRequest
 import { MAX_APP_ANSWER_BYTES } from '../../resources/apps';
 import { appKeyArgument, appKeyInFolder, orgNamed } from './apply';
 import { APP_FILE_NAME } from '../app-file';
-import { appIncentiveRef, askStanding, askStandingWords, cantPay, holdsHeldAnswer, groupedWhere, nextFor, nextOf, nextSays, nextSteps, programSteps } from '../feature-picks';
+import { appIncentiveRef, askStanding, askStandingWords, cantPay, dropsAsk, groupedHeldAnswerWords, holdsHeldAnswer, groupedWhere, nextFor, nextOf, nextSays, nextSteps, programSteps } from '../feature-picks';
 import type { AskStanding, GroupedWhere, Step } from '../feature-picks';
 import { kindLabel, kindName } from '../app-kinds';
 import { KNOWN_REFUSAL_CODES as KNOWN_CODES, unknownCodeWords } from '../refusal-fields';
@@ -388,6 +388,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
       const next = nextFor(newestStanding, rows.at(-1)!.status, holdsHeldAnswer(rows.at(-1)!));
       for (const step of nextSteps(next, standings.get(rows.at(-1)!.id)!.program, newest, (words) => run.command(words), undefined, holdsHeldAnswer(rows.at(-1)!))) run.aside(out, out.next(stepLine(out, step)));
     }
+    if (attention && newestStanding === 'grouped' && holdsHeldAnswer(rows.at(-1)!)) run.aside(out, out.next(`${out.command(unbroken(run.command(`apps resend ${newest}`)))} applies the answer it holds now, or its refusal names the program to turn on.`));
     if (gone && sirenCloses(rows.at(-1)!)) run.aside(out, out.next(`${out.command(unbroken(run.command(`apps close ${newest} --yes`)))} closes it.`));
     if (offered && newestApp?.status === 'active' && archived !== undefined) {
       run.aside(out, out.next(`${out.command(unbroken(run.command('apps apply')))} brings back ${clean(archived.key)} once ${APP_FILE_NAME} names it again.`));
@@ -899,7 +900,16 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   }
   // Review round 12, R12-n1: Siren may pay a grouped program's sale at another program in the group, and refuses every
   // answer and send while that one is off, so the state says so and no answer or send is offered.
-  if (standing?.standing === 'grouped' && STANDING_STATUSES.includes(request.status)) return 0;
+  // Review round 16, R16-n1: an ask that already holds an answer gets the send, which applies it now, or whose refusal
+  // names the program the group pays at.
+  if (standing?.standing === 'grouped' && STANDING_STATUSES.includes(request.status)) {
+    if (holdsHeldAnswer(request)) {
+      const short = (await idLabelFor(run, id, start))(id);
+      run.print('');
+      run.print(out.next(`${out.command(unbroken(run.command(`apps resend ${short}`)))} applies it now, or its refusal names the program to turn on.`));
+    }
+    return 0;
+  }
   if (request.status === 'answered' || !resendable(request) || app === undefined || standing?.standing === 'moved' || standing?.standing === 'deleted' || (queued && app.status === 'active' && feature?.status !== 'archived')) return 0;
   const short = (await idLabelFor(run, id, start))(id);
   run.print('');
@@ -1014,6 +1024,11 @@ async function heldAnswerRefusal(run: ReturnType<typeof contextOf>, request: App
     const steps = nextSteps(next, standing!.program, short, (words) => run.command(words), undefined, true).map((step) => (step.command === undefined ? step.words : `${unbroken(step.command)} ${step.words}`));
     return new CliRefusal(headline, { why: `Program ${standing!.program} ${standing!.standing === 'trashed' ? 'is in the trash' : 'is off'}. ${nextSays(next, true)}`, steps, fix: run.command(`apps requests ${short}`), fixWords: 'to see where it stands' });
   }
+  // Review round 16, R16-1: a grouped program's sale is paid at another program in its group, which the tool can't
+  // read, so the words say Siren applies the answer once that program is on, and the send's refusal names it.
+  if (standing?.standing === 'grouped') return new CliRefusal(headline, { why: groupedHeldAnswerWords(standing.program, standing.where), fix: run.command(`apps resend ${short}`), fixWords: 'to send it' });
+  // A program that pays another way now, or is deleted, drops the ask, so nothing applies the answer.
+  if (dropsAsk(standing?.standing)) return new CliRefusal(headline, { why: askStandingWords(standing!.program, standing!.standing)!, fix: run.command(`apps requests ${short}`), fixWords: 'to see where it stands' });
   return new CliRefusal(headline, { why: 'Siren applies it within a few minutes, or a send applies it now.', fix: run.command(`apps resend ${short}`), fixWords: 'to apply it now' });
 }
 

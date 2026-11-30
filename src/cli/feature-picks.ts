@@ -324,7 +324,7 @@ function heldByPhrase(lastError: string | null | undefined): boolean {
  * (review round 11, R11-1).
  */
 export function askStandingWords(programId: number, standing: AskStanding | undefined, status = 'needs_attention', where?: GroupedWhere, held = false): string | undefined {
-  if (standing === 'grouped') return groupedWords(programId, where);
+  if (standing === 'grouped') return held ? groupedHeldAnswerWords(programId, where) : groupedWords(programId, where);
   if (standing === 'moved') return `Program ${programId} pays another way now, so Siren drops this ask, and its sale earns nothing from the app.`;
   if (cantPay(standing)) return `${cantPayCause(programId, standing, held)} ${nextSays(nextFor(standing, status, held), held)}`;
   // A program row gone some other way than a purge, which Siren refuses while an ask waits, drops the ask.
@@ -347,16 +347,28 @@ export function groupedWords(programId: number, where: GroupedWhere | undefined)
 }
 
 /**
+ * What a view says of a grouped ask that already holds an answer (review round 16, R16-n1 and R16-1). Siren applies it
+ * only once the program the group pays the sale at is on, and nothing the tool reads names that program, so the words
+ * say so, and that a send applies it now or its refusal names the program.
+ */
+export function groupedHeldAnswerWords(programId: number, where: GroupedWhere | undefined): string {
+  const own = where === undefined ? 'is in the trash or off' : where.own === 'trashed' ? 'is in the trash' : 'is off';
+  const group = where === undefined ? 'a program group' : `program group ${where.group}`;
+  return `Program ${programId} ${own}, and it sits in ${group}, so Siren may pay this sale at another program in that group. The ask already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.`;
+}
+
+/**
  * What the strand guard says of a grouped program's ask when Siren's code
  * for it, from PR 1188's b01ac33a3c, is a program's: the program its group
  * pays the sale at is off or in the trash. The guard lists no program, so
  * the words name the group, and the answer's refusal names the program.
  */
-export function groupedHeldWords(programId: number, where: GroupedWhere | undefined, next: AppRequestNext): string {
+export function groupedHeldWords(programId: number, where: GroupedWhere | undefined, next: AppRequestNext, held = false): string {
   const own = where === undefined ? 'is in the trash or off' : where.own === 'trashed' ? 'is in the trash' : 'is off';
   const group = where === undefined ? 'its program group' : `program group ${where.group}`;
-  const held = restoresFirst(next) ? 'in the trash' : 'off';
-  return `Program ${programId} ${own}, so Siren pays the sale at another program in ${group}, and that program is ${held} too. Siren takes no answer for it until that program is on, and an answer it refuses names that program.`;
+  const at = restoresFirst(next) ? 'in the trash' : 'off';
+  const kept = held ? "keeps the answer it holds and doesn't apply it until that program is on, and a send it refuses names that program" : 'takes no answer for it until that program is on, and an answer it refuses names that program';
+  return `Program ${programId} ${own}, so Siren pays the sale at another program in ${group}, and that program is ${at} too. Siren ${kept}.`;
 }
 
 /** One step a view prints: a command with the words after it, or words alone where there is no command. */
