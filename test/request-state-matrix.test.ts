@@ -451,7 +451,7 @@ describe("the request state matrix: explain's rule line for an answered reward",
     expect(GUARD_CELLS.map((one) => one.name)).toEqual(Object.keys(GUARD_REFUSALS));
     expect(GROUP_CELLS.map((one) => one.next)).toEqual(Object.keys(GROUP_REFUSALS));
     expect(R12_CELLS.map((one) => one.name)).toEqual(Object.keys(R12_REFUSALS));
-    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1 + Object.keys(R13_REFUSALS).length + 1).toBe(121);
+    expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length + Object.keys(NEXT_REFUSALS).length + Object.keys(GUARD_REFUSALS).length + Object.keys(GROUP_REFUSALS).length + 1 + Object.keys(R12_REFUSALS).length + 1 + Object.keys(R13_REFUSALS).length + 1).toBe(123);
   });
 
   for (const rule of RULE_CASES) {
@@ -972,12 +972,30 @@ describe("the request state matrix: round 12's strand guard cells", () => {
  * that is off, whose app the tool can't find, gets the list of apps before its send. R13-n3: past five requests to more
  * than one app, the count line names every app's list.
  */
-const R13_CELLS: Array<{ name: string; state: string; argv: string[]; method: string; path: string; body: Record<string, unknown> }> = [
+const R13_CELLS: Array<{ name: string; state: string; group?: number; argv: string[]; method: string; path: string; body: Record<string, unknown> }> = [
+  // R13-n1, PR 1188's f58dc03348: Siren names the program the code turns on, the group's fallback for a grouped ask,
+  // and says whether its close takes the request.
+  { name: "R13-n1, a grouped ask with the fallback Siren names", state: 'held while its program is in the trash', group: 3, argv: ['programs', 'delete', '48', '--yes'], method: 'DELETE', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'turn_on_answer', closable: true, program: { id: 49, name: 'Fallback', status: 'inactive' } }] } } },
+  { name: 'R13-n1, an ask holding an answer Siren takes no close for', state: 'held while its program is off', argv: ['programs', 'update', '48', '-d', 'incentiveType=saleTransactionPercentage'], method: 'PUT', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'needs_attention', next: 'turn_on_resend', closable: false, program: { id: 48, name: 'CLI review r6', status: 'inactive' } }] } } },
   { name: 'R13-1, a sent ask on a trashed program, on a purge', state: 'sent while its program is in the trash', argv: ['delete', '/programs/48', '--yes'], method: 'DELETE', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'app_requests_waiting', count: 1, requests: [{ ...WAITING_ROWS[0], status: 'sent', next: 'restore_turn_on_await_app' }] } } },
   { name: "R13-n2, a tell to an app the tool can't find", state: 'held while the app is off', argv: ['programs', 'update', '48', '-d', 'incentiveType=saleTransactionPercentage'], method: 'PUT', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'move_program', count: 1, requests: [{ id: 'apr_529036fb00000000000000000000000a', mode: 'tell', feature: 'app:9999', saleId: null, status: 'needs_attention', next: 'app_on_resend' }] } } },
   { name: 'R13-n3, six requests to two apps', state: 'held while the app is off', argv: ['programs', 'update', '48', '-d', 'incentiveType=saleTransactionPercentage'], method: 'PUT', path: '/programs/48', body: { code: 'app_requests_waiting', context: { reason: 'move_program', count: 6, requests: [WAITING_ROWS[0]!, ...Array.from({ length: 5 }, (_, at) => ({ id: `apr_${'abcde'[at]!.repeat(8)}${'0'.repeat(24)}`, mode: 'ask', feature: 'app:9999', saleId: 7900 + at }))] } } },
 ];
 const R13_REFUSALS: Record<string, string> = {
+  'R13-n1, a grouped ask with the fallback Siren names':
+    `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
+    `Ask 488bcfb6 about sale 7658 waits on program 48, which is in the trash, so Siren pays the sale at program 49 · Fallback, the fallback in program group 3, which is off too. Siren takes no answer for it until that program is on. Turn program 49 on, then answer it:\n` +
+    `  siren programs update 49 -d status=active${LIVE}\n` +
+    `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
+    `Or close it, which can't be undone and sets the sale aside:\n` +
+    `  siren apps close 488bcfb6 --yes${LIVE}\n` +
+    `Then run siren programs delete 48 --yes${LIVE} again.\n`,
+  'R13-n1, an ask holding an answer Siren takes no close for':
+    `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
+    `Ask 488bcfb6 about sale 7658 waits on program 48 · CLI review r6, which is off, so Siren takes no answer for it yet. Turn program 48 on, then send it again:\n` +
+    `  siren programs update 48 -d status=active${LIVE}\n` +
+    `  siren apps resend 488bcfb6${LIVE}\n` +
+    `Then run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
   'R13-1, a sent ask on a trashed program, on a purge':
     `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
     `Ask 488bcfb6 about sale 7658 waits on program 48, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on. Siren then waits for the app's answer:\n` +
@@ -1030,7 +1048,9 @@ describe("the request state matrix: round 13's strand guard cells", () => {
 
   for (const cell of R13_CELLS) {
     it(cell.name, async () => {
-      const said = await refused(state(cell.state), cell.argv, (request, path) => (request.method === cell.method && path === cell.path ? reply(409, { error: { message: 'Open app requests wait on this.', ...cell.body } }) : undefined));
+      const base = state(cell.state);
+      const at = cell.group === undefined ? base : ({ ...base, program: { ...(base as { program: Record<string, unknown> }).program, programGroupId: cell.group } } as StateCase);
+      const said = await refused(at, cell.argv, (request, path) => (request.method === cell.method && path === cell.path ? reply(409, { error: { message: 'Open app requests wait on this.', ...cell.body } }) : undefined));
       expect(said).toBe(R13_REFUSALS[cell.name]);
     });
   }
