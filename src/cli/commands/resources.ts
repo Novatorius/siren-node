@@ -1117,7 +1117,9 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     const appKey = plan.json || outgoing.method !== 'DELETE' || appErrorCode(error) !== AppErrorCode.AppInUse ? undefined : /^\/apps\/([^/]+)\/?$/.exec(outgoing.path)?.[1];
     if (appKey !== undefined) throw await inUseRefusal(run, decodeURIComponent(appKey), error, run.command(typedLine(input, plan.words)));
     const waiting = plan.json ? undefined : waitingOf(error);
-    if (waiting !== undefined) throw await waitingRefusal(run, error, waiting, run.command(typedLine(input, plan.words)));
+    // Review round 13, R13-1: a program's delete may purge it, and its lines may restore it first.
+    const purges = outgoing.method === 'DELETE' ? /^\/programs\/(\d+)\/?$/.exec(outgoing.path)?.[1] : undefined;
+    if (waiting !== undefined) throw await waitingRefusal(run, error, waiting, run.command(typedLine(input, plan.words)), purges === undefined ? undefined : Number(purges));
     const refusal = refusalOf(error, plan, input, orgSlug(run));
     if (!plan.json) throw refusal;
     const fix = refusal.parts.fix === undefined ? null : `${refusal.parts.fix}${refusal.parts.fixWords === undefined ? '' : ` ${refusal.parts.fixWords}`}`;
