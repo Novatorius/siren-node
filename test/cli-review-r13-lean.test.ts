@@ -64,28 +64,28 @@ describe('review round 13, R13-1: the purge of a program in the trash, once its 
       expect(await h.run(['programs', 'delete', '77', '--yes', '--live'])).toBe(1);
       const err = h.err();
       expect(err).toContain('  siren programs bulk restore 77 --yes --live\n');
-      expect(err).toContain('Then run siren programs delete 77 --yes --live again.\n');
-      expect(err).toContain('If you restore program 77, run the delete twice: the first run moves it back to the trash, and the second deletes it for good.\n');
+      // The line comes before the command, so it is read first.
+      expect(err).toContain('If you restore program 77, run the delete below twice: the first run moves it back to the trash, and the second deletes it for good.\nThen run siren programs delete 77 --yes --live again.\n');
     }
   });
 
   it('the raw delete says the same', async () => {
     const h = live(siren(purge('restore_turn_on_await_app'), r10.program77Trashed));
     expect(await h.run(['delete', '/programs/77', '--yes', '--live'])).toBe(1);
-    expect(h.err()).toContain('If you restore program 77, run the delete twice');
+    expect(h.err()).toContain('If you restore program 77, run the delete below twice');
   });
 
   it('no note on a move, since running a move again does not trash the program', async () => {
     const h = live(siren((request, path) => (request.method === 'PUT' && path === '/programs/77' ? guard('app_requests_waiting', [{ ...ASK_ROW, status: 'sent', next: 'restore_turn_on_await_app' }]) : undefined), r10.program77Trashed));
     expect(await h.run(['programs', 'update', '77', '-d', 'incentiveType=saleTransactionPercentage', '--live'])).toBe(1);
     expect(h.err()).toContain('  siren programs bulk restore 77 --yes --live\n');
-    expect(h.err()).not.toContain('run the delete twice');
+    expect(h.err()).not.toContain('run the delete below twice');
   });
 
   it("no note when the lines restore nothing, as when Siren's code is answer", async () => {
     const h = live(siren(purge('answer'), r10.program77Trashed));
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live'])).toBe(1);
-    expect(h.err()).not.toContain('run the delete twice');
+    expect(h.err()).not.toContain('run the delete below twice');
   });
 
   it("the delete of a restored program says it is in the trash, not deleted for good, and gives the delete again", async () => {
