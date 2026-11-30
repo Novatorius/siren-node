@@ -400,7 +400,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
       const next = nextFor(newestStanding, rows.at(-1)!.status);
       for (const step of nextSteps(next, standings.get(rows.at(-1)!.id)!.program, newest, (words) => run.command(words))) run.aside(out, out.next(stepLine(out, step)));
     }
-    if (gone) run.aside(out, out.next(`${out.command(unbroken(run.command(`apps close ${newest} --yes`)))} closes it.`));
+    if (gone && sirenCloses(rows.at(-1)!)) run.aside(out, out.next(`${out.command(unbroken(run.command(`apps close ${newest} --yes`)))} closes it.`));
     if (offered && newestApp?.status === 'active' && archived !== undefined) {
       run.aside(out, out.next(`${out.command(unbroken(run.command('apps apply')))} brings back ${clean(archived.key)} once ${APP_FILE_NAME} names it again.`));
       run.aside(out, out.next(`Then ${resend}.`));
@@ -638,9 +638,20 @@ export function featureGone(app: Pick<App, 'features'> | undefined, row: Pick<Ap
   return app !== undefined && Array.isArray(app.features) && typeof row.feature === 'string' && row.feature !== '' && !app.features.some((item) => item.ref === row.feature);
 }
 
+/**
+ * True for a request Siren's close takes (review round 13): an open tell, or an open ask that holds no answer and isn't
+ * a payout's. Siren refuses to close an ask holding an answer, one whose answer it is applying, and a payout's ask.
+ */
+export function sirenCloses(row: Pick<AppRequestRecord, 'mode' | 'kind' | 'status'> & { answeredBy?: string | null }): boolean {
+  if (!['pending', 'sent', 'delivered', 'needs_attention'].includes(row.status)) return false;
+  return row.mode === 'tell' || ((row.answeredBy === null || row.answeredBy === undefined) && row.kind !== 'payoutMethod' && row.kind !== 'fulfillmentMethod');
+}
+
 /** The tool's words for a request whose feature its app no longer holds, or undefined for any other. */
-function goneWords(app: Pick<App, 'features'> | undefined, row: Pick<AppRequestRecord, 'feature'>): string | undefined {
-  return featureGone(app, row) ? "Its feature is gone from the app, so Siren can't send it again. Close it to clear it." : undefined;
+function goneWords(app: Pick<App, 'features'> | undefined, row: Pick<AppRequestRecord, 'feature' | 'mode' | 'kind' | 'status' | 'answeredBy'>): string | undefined {
+  // Review round 13: only where Siren's close takes the request is a close offered.
+  if (!featureGone(app, row)) return undefined;
+  return sirenCloses(row) ? "Its feature is gone from the app, so Siren can't send it again. Close it to clear it." : "Its feature is gone from the app, so Siren can't send it again.";
 }
 
 /** One step as a line: its command, styled, then its words, or the words alone. */
@@ -871,6 +882,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   // Review round 5, C5-3: the tip names resend only for a request Siren will send again (AppRequestService::resend
   // on Siren PR 1188), and only while its app and feature are there to take it. Every command sits on its own line.
   // An answered request is being applied, so it prints no tip, as before.
+  if (gone && !sirenCloses(request)) return 0;
   if (gone) {
     const closing = (await idLabelFor(run, id, start))(id);
     run.print('');
@@ -1171,6 +1183,7 @@ async function notResendableRefusal(run: ReturnType<typeof contextOf>, id: strin
   const feature = app?.features.find((item) => item.ref === found?.request.feature);
   // Review round 10, C10-1: Siren deleted the request's feature, so no send can reach it, and a close ends it.
   if (found !== undefined && featureGone(app, found.request)) {
+    if (!sirenCloses(found.request)) return new CliRefusal("Its feature is gone from the app, so this request can't be sent again.", { why: '', ...see });
     return new CliRefusal("Its feature is gone from the app, so this request can't be sent again.", { why: '', fix: run.command(`apps close ${id} --yes`), fixWords: 'to close it' });
   }
   if (app !== undefined && app.status === 'active' && feature?.status === 'archived') {
