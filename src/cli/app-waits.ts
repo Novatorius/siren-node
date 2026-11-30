@@ -197,9 +197,10 @@ function about(one: OpenRequest): string {
  * The lines for an ask that holds an answer Siren hasn't applied (review round 16, R16-1). Siren applies it within a
  * few minutes only while the program that pays the sale is on. Siren's row names that program with its status, so one
  * that is off or in the trash gets its steps first. A grouped ask with no program named gets the views' words, which
- * say Siren applies it once the group's paying program is on.
+ * say Siren applies it once the group's paying program is on. Siren's `resend` code says the paying program can apply
+ * it now, so with `resend` true a grouped ask gets the words of one whose own program is on (review round 17, R17-n1).
  */
-function heldSendLines(one: OpenRequest, short: string, sale: string, run: (words: string, build?: boolean) => string, command: (words: string) => string): string[] {
+function heldSendLines(one: OpenRequest, short: string, sale: string, run: (words: string, build?: boolean) => string, command: (words: string) => string, resend = false): string[] {
   const payer = one.nextProgram;
   if (payer?.status !== undefined && payer.status !== 'active') {
     const trashed = payer.status === 'trashed' || payer.status === 'deleted';
@@ -209,7 +210,7 @@ function heldSendLines(one: OpenRequest, short: string, sale: string, run: (word
     for (const step of nextSteps(next, payer.id, short, command, one.app?.key, true)) lines.push(step.command === undefined ? `\u00a0\u00a0${step.words}` : run(step.command, false));
     return lines;
   }
-  if (payer === undefined && one.program?.standing === 'grouped') return [`Ask ${short}${sale}: ${groupedHeldAnswerWords(one.program.id, one.program.where).replace(/\.$/, ':')}`, run(`apps resend ${short}`)];
+  if (!resend && payer === undefined && one.program?.standing === 'grouped') return [`Ask ${short}${sale}: ${groupedHeldAnswerWords(one.program.id, one.program.where).replace(/\.$/, ':')}`, run(`apps resend ${short}`)];
   return [`Ask ${short}${sale} holds an answer, which Siren applies within a few minutes. Send it again to apply it now:`, run(`apps resend ${short}`)];
 }
 
@@ -265,7 +266,7 @@ function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, 
     case AppRequestClearing.AwaitApply:
       return [`Siren is applying the answer to ask ${short}${sale}, which ends it.`];
     case AppRequestClearing.Resend:
-      return heldSendLines(one, short, sale, run, command);
+      return heldSendLines(one, short, sale, run, command, true);
     default:
       return undefined;
   }
