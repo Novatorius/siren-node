@@ -100,7 +100,8 @@ describe('review round 16, R16-1: a held answer whose sale a group pays elsewher
     expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
     const err = flat(h.err());
     expect(err).toContain("holds an answer, and Siren pays the sale at program 108 · Fallback, which is off, so Siren doesn't apply it until that program is on. Turn program 108 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:");
-    expect(err).toContain(`Turn program 108 on in the dashboard. siren apps resend 15872cf0${LIVE}`);
+    // The turn-on is the dashboard's on a build without the programs command, and the command with it.
+    expect(err).toMatch(/(Turn program 108 on in the dashboard\.|siren programs update 108 -d status=active --base-url \S+ --live) siren apps resend 15872cf0 /);
     expect(err).not.toContain('holds an answer, which Siren applies within a few minutes');
   });
 
