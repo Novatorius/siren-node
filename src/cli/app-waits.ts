@@ -345,7 +345,8 @@ export async function waitingRefusal(run: Pick<CommandContext, 'siren' | 'comman
   // only moves it back to the trash, so a note says to run the delete twice then. Siren's context gives no reason that
   // names a purge, so the command says which program it deletes for good.
   const restores = purges !== undefined && read.some((one) => restoresProgram(one) && one.program!.id === purges);
-  const note = !restores ? {} : { note: `If you restore program ${purges}, run the delete twice: the first run moves it back to the trash, and the second deletes it for good.` };
-  if (again === undefined) return new CliRefusal(headline, { why, steps, fixText: `${once} the command again.`, ...note });
-  return new CliRefusal(headline, { why, steps, fixLead: once, fix: again, fixWords: 'again', ...note });
+  // It comes before the command, so it is read before the command runs.
+  const shown = !restores ? steps : [...steps, `If you restore program ${purges}, run the delete below twice: the first run moves it back to the trash, and the second deletes it for good.`];
+  if (again === undefined) return new CliRefusal(headline, { why, steps: shown, fixText: `${once} the command again.` });
+  return new CliRefusal(headline, { why, steps: shown, fixLead: once, fix: again, fixWords: 'again' });
 }
