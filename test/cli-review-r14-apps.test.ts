@@ -166,3 +166,24 @@ describe("review round 14, R14-1: Siren's held-answer phrase where the read name
     expect(out).not.toContain('apps answer');
   });
 });
+
+describe('review round 14, R14-n2: the send of a held answer waits for the apply Siren queues', () => {
+  it('reads again until the answer is applied', async () => {
+    let reads = 0;
+    const h = live(siren(ON_APP, [HELD], ACTIVE, (request, path) => {
+      if (request.method === 'POST' && path === `/apps/requests/${HELD.id}/resend`) return reply(200, HELD);
+      if (request.method === 'GET' && path === `/apps/requests/${HELD.id}`) return reply(200, (reads += 1) < 3 ? HELD : { ...HELD, status: 'applied', lastError: null });
+      return undefined;
+    }));
+    expect(await h.run(['apps', 'resend', '15872cf0', '--base-url', UAT, '--live'])).toBe(0);
+    expect(h.out()).toContain('Siren applied the answer 15872cf0 held');
+    expect(reads).toBe(3);
+  });
+
+  it('says so when the answer is still waiting after the reads', async () => {
+    const h = live(siren(ON_APP, [HELD], ACTIVE, (request, path) => (request.method === 'POST' && path === `/apps/requests/${HELD.id}/resend` ? reply(200, HELD) : undefined)));
+    expect(await h.run(['apps', 'resend', '15872cf0', '--base-url', UAT, '--live'])).toBe(0);
+    expect(h.out()).toContain("Siren queued the answer 15872cf0 holds to apply, and hasn't applied it yet");
+    expect(h.out()).not.toMatch(/Sent 15872cf0|Sends/);
+  });
+});
