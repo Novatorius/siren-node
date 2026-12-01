@@ -5,7 +5,7 @@ import type { App, AppAnswer, AppRequestDetail, AppRequestListParams, AppRequest
 import { MAX_APP_ANSWER_BYTES } from '../../resources/apps';
 import { appKeyArgument, appKeyInFolder, orgNamed } from './apply';
 import { APP_FILE_NAME } from '../app-file';
-import { appIncentiveRef, askStanding, askStandingWords, cantPay, dropsAsk, groupedHeldAnswerWords, holdsHeldAnswer, groupedWhere, nextFor, nextOf, nextSays, nextSteps, programSteps } from '../feature-picks';
+import { appIncentiveRef, askStanding, askStandingWords, cantPay, dropsAsk, groupedHeldAnswerWords, heldByPhrase, holdsHeldAnswer, groupedWhere, nextFor, nextOf, nextSays, nextSteps, programSteps } from '../feature-picks';
 import type { AskStanding, GroupedWhere, Step } from '../feature-picks';
 import { kindLabel, kindName } from '../app-kinds';
 import { KNOWN_REFUSAL_CODES as KNOWN_CODES, unknownCodeWords } from '../refusal-fields';
@@ -655,6 +655,9 @@ export function sirenCloses(row: Pick<AppRequestRecord, 'mode' | 'kind' | 'statu
  * pay.
  */
 function heldWords(row: Pick<AppRequestRecord, 'mode' | 'status' | 'answeredBy' | 'lastError'>): string | undefined {
+  // Every-command run, B38: an answer Siren refused, such as one for a reward pool that changed since it asked, keeps
+  // Siren's reason, which only an answer parked for its program lacks.
+  if (typeof row.lastError === 'string' && row.lastError !== '' && !heldByPhrase(row.lastError)) return undefined;
   return holdsHeldAnswer(row) ? "It holds an answer Siren hasn't applied yet. Siren applies it within a few minutes, or a send applies it now." : undefined;
 }
 

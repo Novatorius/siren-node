@@ -1481,8 +1481,20 @@ async function rotatePart(input: CommandInput, part: 'key' | 'secret' | 'add-key
     envPath = session.envFiles?.[key] ?? ((await appKeyInFolder(run.appFilePath)) === key ? join(dirname(run.appFilePath), run.envFileName()) : undefined);
   }
   if (envPath === undefined) {
+    // Every-command run, B5: Siren's own word comes first, so an app it lacks, or a key-only app's missing secret, reads
+    // as that, not as a lost env file. The read changes nothing.
+    let app: App;
+    try {
+      app = await run.siren().apps.retrieve(key);
+    } catch (error) {
+      if (error instanceof NotFoundError) {
+        throw new CliRefusal(`${clean(session.orgName)} has no app ${key}.`, { why: 'Nothing was sent.', fix: run.command('apps list'), fixWords: 'to list the apps' });
+      }
+      throw error;
+    }
+    if (part === 'secret' && app.address === null) throw noSecretRefusal(run, key);
     throw new CliRefusal(`The tool doesn't know where ${key}'s ${part === 'secret' ? 'signing secret' : 'key'} is kept.`, {
-      why: 'This machine has no record of its env file, so nothing was sent.',
+      why: 'This machine has no record of its env file, so nothing changed.',
       fix: run.command(`${command} ${key} --app-file <path to siren.app.json>`),
       fixWords: 'to put the new one beside that file',
     });
@@ -1567,6 +1579,15 @@ async function rotatePart(input: CommandInput, part: 'key' | 'secret' | 'add-key
  * (AppPartRefusedException on Siren's feat/apps at c8dbb1ab3), naming the
  * one command that fits the app. Undefined for any other error.
  */
+/** The refusal for a key-only app's signing secret, which it has none of. */
+function noSecretRefusal(run: CommandContext, key: string): CliRefusal {
+  return new CliRefusal(`${key} has no address, so it has no signing secret.`, {
+    why: "Siren signs only what it sends to an app's url, so nothing changed.",
+    fixLead: 'Give it a url in its app file, then run',
+    fix: run.command('apps apply'),
+  });
+}
+
 function partRefusal(run: CommandContext, key: string, error: unknown): CliRefusal | undefined {
   if (!(error instanceof ConflictError)) return undefined;
   switch (appErrorCode(error)) {
@@ -1579,11 +1600,7 @@ function partRefusal(run: CommandContext, key: string, error: unknown): CliRefus
         fixWords: 'to replace it. The old one stops working at once',
       });
     case 'app_address_missing':
-      return new CliRefusal(`${key} has no address, so it has no signing secret.`, {
-        why: "Siren signs only what it sends to an app's url, so nothing changed.",
-        fixLead: 'Give it a url in its app file, then run',
-        fix: run.command('apps apply'),
-      });
+      return noSecretRefusal(run, key);
     default:
       return undefined;
   }

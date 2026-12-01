@@ -101,6 +101,15 @@ export function orgFrom(memberships: readonly StoredMembership[], wanted: OrgWan
   return 'several';
 }
 
+/** The refusal for a name `wanted` that none of `memberships` has. `list` is the command that lists them. */
+export function notAMember(wanted: OrgWanted, memberships: readonly StoredMembership[], list: string): CliRefusal {
+  return new CliRefusal(`You're not in an organization named ${wanted.name}.`, {
+    why: `${wanted.source === 'file' ? `"org" in ${wanted.from}` : wanted.from} names it. Yours: ${orgList(memberships)}.`,
+    fix: list,
+    fixWords: 'to list them',
+  });
+}
+
 /**
  * The organization a command acts in, from the person's `memberships`:
  * the one `wanted` names, else the only one, else the one they pick when
@@ -109,13 +118,7 @@ export function orgFrom(memberships: readonly StoredMembership[], wanted: OrgWan
  */
 export async function settleOrg(io: CliIo, memberships: readonly StoredMembership[], wanted: OrgWanted | undefined, list: string, current?: number): Promise<OrgChoice> {
   const settled = orgFrom(memberships, wanted);
-  if (settled === 'missing') {
-    throw new CliRefusal(`You're not in an organization named ${wanted!.name}.`, {
-      why: `${wanted!.source === 'file' ? `"org" in ${wanted!.from}` : wanted!.from} names it. Yours: ${orgList(memberships)}.`,
-      fix: list,
-      fixWords: 'to list them',
-    });
-  }
+  if (settled === 'missing') throw notAMember(wanted!, memberships, list);
   if (settled !== 'several') return settled;
   if (!io.interactive) {
     throw new CliRefusal(`You belong to ${memberships.length} organizations, and nothing names one.`, {

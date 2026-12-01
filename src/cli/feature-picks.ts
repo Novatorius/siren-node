@@ -384,7 +384,7 @@ export function holdsHeldAnswer(row: { mode?: string; status: string; answeredBy
  */
 const HELD_FOR_PROGRAM = "Siren didn't apply this answer";
 
-function heldByPhrase(lastError: string | null | undefined): boolean {
+export function heldByPhrase(lastError: string | null | undefined): boolean {
   return typeof lastError === 'string' && lastError.includes(HELD_FOR_PROGRAM);
 }
 

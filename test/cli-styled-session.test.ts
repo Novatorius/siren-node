@@ -23,7 +23,8 @@ describe('siren whoami', () => {
   it('names who in the headline, then the organization, the other ones, the Siren by host, and the session file', async () => {
     const h = harness([]);
     h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme', memberships: both }) });
-    expect(await h.run(['whoami']), h.err()).toBe(0);
+    // With two organizations and none named, the commands refuse, so the run names one (every-command run, B1).
+    expect(await h.run(['whoami', '--org', 'acme']), h.err()).toBe(0);
     expect(h.out()).toBe(
       [
         'Logged in as dev@acme.example',
