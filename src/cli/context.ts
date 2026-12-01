@@ -350,6 +350,18 @@ export class CommandContext {
     return orgWanted(this.orgFlag, this.io.env, { path: this.appFilePath, shown: basename(this.appFilePath) });
   }
 
+  /**
+   * What --org, SIREN_ORG, the app file or a single membership pick among
+   * `memberships`, sending nothing: the membership, `several` when nothing
+   * names one of several, or the name none of them has and where it came from.
+   */
+  async orgPicked(memberships: readonly StoredMembership[]): Promise<StoredMembership | 'several' | { missing: OrgWanted }> {
+    const wanted = await this.wanted();
+    const chosen = orgFrom(memberships, wanted);
+    if (chosen === 'missing') return { missing: wanted! };
+    return chosen === 'several' ? 'several' : chosen.org;
+  }
+
   /** The organization of `memberships` that --org, SIREN_ORG, the app file or a single membership picks, or undefined when none does. */
   async orgInUse(memberships: readonly StoredMembership[]): Promise<StoredMembership | undefined> {
     const chosen = orgFrom(memberships, await this.wanted());
@@ -472,11 +484,12 @@ export class CommandContext {
    * The words with the --org the person typed, so a hint acts on the same
    * organization. Without it, `siren trigger sale --org copy` pointed its
    * refund at the session's own organization. A hint that names an org
-   * already, and the sign-in commands, keep their words.
+   * already, the sign-in commands and `orgs`, which lists them all, keep
+   * their words, so a hint never repeats an --org the person is not in.
    */
   private withOrg(words: string): string {
     const org = this.orgFlag?.trim();
-    if (org === undefined || org === '' || /(^|\s)--org(\s|=|$)/.test(words) || /^(login|logout)\b/.test(words)) return words;
+    if (org === undefined || org === '' || /(^|\s)--org(\s|=|$)/.test(words) || /^(login|logout|orgs)\b/.test(words)) return words;
     return `${words} --org ${/^[\w.@-]+$/.test(org) ? org : `'${org.replace(/'/g, `'\\''`)}'`}`;
   }
 

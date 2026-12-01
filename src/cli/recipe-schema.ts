@@ -63,6 +63,11 @@ export function valueAt(recipe: unknown, path: string): unknown {
   return at;
 }
 
+/** The sections a recipe holds records in, such as programs and programGroups, which an export can name. */
+export function recipeSections(): string[] {
+  return Object.keys(ROOT.properties ?? {}).filter((key) => !['version', 'name', 'description', 'recipeId'].includes(key));
+}
+
 /** `["a", "b", "c"]` as `a, b or c`. */
 function orList(values: readonly unknown[]): string {
   const words = values.map((value) => (typeof value === 'string' ? value : JSON.stringify(value)));

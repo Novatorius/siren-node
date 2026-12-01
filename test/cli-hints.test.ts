@@ -89,8 +89,8 @@ const LIVE_CASES: Case[] = [
     command: `siren apps apply${LIVE}`,
   },
   { name: 'list with no apps', argv: ['apps', 'list'], replies: [reply(200, [])], setup: (h) => h.signedIn(signedInLive), command: `siren apps apply${LIVE}` },
-  { name: 'rotate-key with no known env file', argv: ['apps', 'rotate-key', KEY, '--yes'], setup: (h) => h.signedIn(signedInLive), command: `siren apps rotate-key ${KEY} --app-file <path to siren.app.json>${LIVE}` },
-  { name: 'rotate-secret with no known env file', argv: ['apps', 'rotate-secret', KEY, '--yes'], setup: (h) => h.signedIn(signedInLive), command: `siren apps rotate-secret ${KEY} --app-file <path to siren.app.json>${LIVE}` },
+  { name: 'rotate-key with no known env file', argv: ['apps', 'rotate-key', KEY, '--yes'], replies: [reply(200, app)], setup: (h) => h.signedIn(signedInLive), command: `siren apps rotate-key ${KEY} --app-file <path to siren.app.json>${LIVE}` },
+  { name: 'rotate-secret with no known env file', argv: ['apps', 'rotate-secret', KEY, '--yes'], replies: [reply(200, app)], setup: (h) => h.signedIn(signedInLive), command: `siren apps rotate-secret ${KEY} --app-file <path to siren.app.json>${LIVE}` },
   {
     name: "rotate where the env file holds another Siren's key",
     argv: ['apps', 'rotate-key', KEY, '--yes'],
