@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SANDBOX_BASE_URL } from '../src/http';
 import { harness, session } from './cli-fakes';
@@ -53,5 +54,26 @@ describe('explain of a type it does not take', () => {
     const h = sandbox();
     expect(await h.run(['explain', 'payout', '3'])).toBe(2);
     expect(h.err()).toContain('It takes sale, conversion, reward, engagement.');
+  });
+});
+
+/*
+ * Round 2, B36: PR 1250 names an ask about a sale's reward `reward
+ * <opportunity>:<program>:t<sale>`, where PR 1188 named it `award`, and
+ * explain left the ask the reward waits on out. The chain and asks are
+ * PR 1188's for sale 7610, with each award subject renamed as PR 1250 sends it.
+ */
+describe('B36: explain lists the ask a reward waits on, under its reward subject', () => {
+  const real = JSON.parse(readFileSync(new URL('./fixtures/records/explain-app-decided.json', import.meta.url), 'utf8')) as Record<string, any>;
+  const renamed = { ...real.requests, requests: real.requests.requests.map((one: { subject: { type: string } }) => (one.subject.type === 'award' ? { ...one, subject: { ...one.subject, type: 'reward' } } : one)) };
+  const REGISTRY = [{ code: 'USD', name: 'US Dollar', symbol: '$', symbolPosition: 'before', scale: 2, decimalPlaces: 2, type: 'monetary', isDefault: true }];
+  const program = { id: 29, name: 'Apps review r4 program', units: 'USD', incentiveType: { id: 'app:38', name: 'Your apps' }, incentiveTypeArgs: [] };
+
+  it('names the waiting ask about sale 7610', async () => {
+    const h = harness([reply(200, real.chain7610), reply(200, REGISTRY), reply(200, program), reply(200, { items: [], total: 0 }), reply(200, renamed), reply(200, real.apps)], { env: { TZ: 'UTC' } });
+    h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'uat-org' }) });
+    expect(await h.run(['explain', 'sale', '7610']), h.err()).toBe(0);
+    expect(h.out()).toContain('707ed9e0  apps-review-r4 · pay (app:38) · ask · waiting · about sale 7610');
+    expect(h.out()).not.toContain('sent no app');
   });
 });
