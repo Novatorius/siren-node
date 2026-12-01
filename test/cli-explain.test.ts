@@ -300,7 +300,7 @@ describe('siren explain', () => {
   it('refuses a type the chain does not start from, and a missing id, before sending', async () => {
     const h = signedIn([]);
     expect(await h.run(['explain', 'program', '4'])).toBe(2);
-    expect(h.err()).toContain('It takes transaction, conversion, obligation, engagement.');
+    expect(h.err()).toContain('It takes sale, conversion, reward, engagement.');
     expect(await h.run(['explain', 'conversion'])).toBe(2);
     expect(await h.run(['explain', 'conversion', 'abc'])).toBe(2);
     expect(h.paths()).toEqual([]);

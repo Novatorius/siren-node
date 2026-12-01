@@ -623,7 +623,14 @@ export function explain(chain: unknown, definitions: CurrencyDefinitions, link: 
 
   let summary: string;
   let reason: string | null = null;
-  if (empty !== undefined) {
+  const record = object(answer.record);
+  if (empty === undefined && rows(answer.chains).length === 0 && answer.scopeTransactionId == null && record !== undefined && record.type !== 'transaction') {
+    // Every-command run, B20: a record no sale made, such as a reward made by hand, has no chain, so the summary says
+    // that, never that a sale earned nothing.
+    const named = `${said(text(record.type))} ${text(record.id)}`;
+    reason = 'no_sale';
+    summary = `${named.replace(/^./, (first) => first.toUpperCase())} comes from no sale Siren holds, such as one made by hand, so there is no chain of sales to explain.`;
+  } else if (empty !== undefined) {
     reason = text(empty.reason);
     if (reason === 'test_sale_asks_no_app') testAsksNoApp = true;
     // Review round 4, C4-2: a reason the tool doesn't know is named as Siren's code.
@@ -1262,7 +1269,8 @@ const CHAIN = { name: 'sale chains', route: '/notes/chain' };
 export async function explainRecord(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const { io, values } = input;
-  const { type, id } = recordArgs(input.args, EXPLAIN_TYPES, 'siren explain') as { type: (typeof EXPLAIN_TYPES)[number]; id: string };
+  // Every-command run, B16: the refusal names sale and reward, as explain's help does.
+  const { type, id } = recordArgs(input.args, EXPLAIN_TYPES, 'siren explain', [], said) as { type: (typeof EXPLAIN_TYPES)[number]; id: string };
   const session = await run.signedIn();
   const scope = await orgScope(run, input, session, 'explain');
   let chain: unknown;
@@ -1420,7 +1428,7 @@ export async function explainRecord(input: CommandInput): Promise<number> {
   if (extras.requests === null) {
     // Review round 2, C2-1: a read that failed, or came back in a shape the tool doesn't know, never reads as "none were sent".
     lines.push('', out.bold('Apps'), ...para("The tool couldn't read Siren's app requests, so it can't say whether an app was told about this sale. This lists them:"), commandLine(run.command('apps requests')));
-  } else if (extras.requests.length > 0 || (testSale === undefined && explained.appDecided.length === 0 && explained.reason !== 'program_pays_no_conversion_type')) {
+  } else if (extras.requests.length > 0 || (testSale === undefined && explained.appDecided.length === 0 && explained.reason !== 'program_pays_no_conversion_type' && explained.reason !== 'no_sale')) {
     // Review round 4, C4-3 and C4-7: the summary of a test sale, a sale an app decides and a program that pays no
     // conversion type already says whether Siren asked an app, so an empty Apps part would only say it again.
     lines.push('', out.bold('Apps'));

@@ -19,7 +19,7 @@ import { CliRefusal, CliUsageError } from '../targets';
  * the type checked against `types`. `listOnly` names the types that need no
  * id, which open on a list.
  */
-export function recordArgs(args: readonly string[], types: readonly string[], command: string, listOnly: readonly string[] = []): { type: string; id?: string } {
+export function recordArgs(args: readonly string[], types: readonly string[], command: string, listOnly: readonly string[] = [], words: (type: string) => string = typeWord): { type: string; id?: string } {
   const [first = '', second] = args;
   const colon = /^([^:]+):(.*)$/.exec(first);
   if (colon !== null && second !== undefined) throw new CliUsageError(`Name the record once, as ${colon[1]} ${colon[2]} or ${first}.`);
@@ -27,7 +27,7 @@ export function recordArgs(args: readonly string[], types: readonly string[], co
   const id = colon === null ? second : colon[2];
   const type = recordTypeOf(word);
   if (type === undefined || !types.includes(type)) {
-    throw new CliUsageError(`${JSON.stringify(word)} isn't a record ${command} takes. It takes ${types.map(typeWord).join(', ')}.`);
+    throw new CliUsageError(`${JSON.stringify(word)} isn't a record ${command} takes. It takes ${types.map(words).join(', ')}.`);
   }
   if (id === undefined || id === '') {
     if (listOnly.includes(type)) return { type };
