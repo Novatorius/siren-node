@@ -478,7 +478,8 @@ function padded(cells: readonly string[], columns: readonly Column[]): string {
  * C3-n10).
  */
 export function subjectWords(subject: { type: string; id: string | number }): string {
-  const sale = subject.type === 'award' ? /^\d+:\d+:t(\d+)$/.exec(String(subject.id)) : null;
+  // Every-command run, round 2, B35: PR 1250 names the subject reward, where older Sirens named it award.
+  const sale = subject.type === 'award' || subject.type === 'reward' ? /^\d+:\d+:t(\d+)$/.exec(String(subject.id)) : null;
   return sale === null ? `${subject.type} ${String(subject.id)}` : `sale ${sale[1]}`;
 }
 
@@ -523,9 +524,9 @@ export function askProgramId(request: Pick<AppRequestRecord, 'kind' | 'subject'>
   return Number.isInteger(id) && id > 0 ? id : undefined;
 }
 
-/** The sale an ask about a reward is for, from its `award` subject, or undefined for any other request. */
+/** The sale an ask about a reward is for, from its `award` or `reward` subject, or undefined for any other request. */
 export function awardSale(subject: { type: string; id: string | number } | null | undefined): { opportunity: number; program: number; sale: number } | undefined {
-  const match = subject?.type === 'award' ? /^(\d+):(\d+):t(\d+)$/.exec(String(subject.id)) : null;
+  const match = subject?.type === 'award' || subject?.type === 'reward' ? /^(\d+):(\d+):t(\d+)$/.exec(String(subject.id)) : null;
   return match === null || match === undefined ? undefined : { opportunity: Number(match[1]), program: Number(match[2]), sale: Number(match[3]) };
 }
 

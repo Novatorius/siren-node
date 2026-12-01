@@ -610,9 +610,14 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   const session = await run.signedIn();
   const { key, params } = declarationFor(parsed.file);
   if (params.url != null && onThisMachine(params.url)) {
+    // Every-command run, round 2, B33: only a Siren on this machine runs in a container here. One elsewhere can't
+    // reach this machine's own address at all.
     run.warn(
-      "siren: The app's url is on this machine's own address, which a Siren running in a container cannot reach. " +
-        'Use host.docker.internal in its place, and see "Running against your own Siren Cloud" in the README.',
+      onThisMachine(run.target.baseUrl)
+        ? "siren: The app's url is on this machine's own address, which a Siren running in a container cannot reach. " +
+            'Use host.docker.internal in its place, and see "Running against your own Siren Cloud" in the README.'
+        : `siren: The app's url is on this machine's own address, which ${hostName(run.target.baseUrl)} cannot reach, since it runs elsewhere. ` +
+            'Give the app an https url that reaches this machine, such as a tunnel.',
     );
   }
   const envPath = join(dirname(path), run.envFileName());

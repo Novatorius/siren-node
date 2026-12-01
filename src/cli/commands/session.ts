@@ -166,8 +166,11 @@ async function loginHeld(input: CommandInput): Promise<number> {
     throw new CliUsageError('--email goes with --password or --password-stdin. With neither, you log in in the browser.');
   }
   if (browser && (!io.interactive || inCi(io.env))) {
+    // Every-command run, round 2, B42: with SIREN_TOKEN set already, the line never says to set it.
     throw new CliUsageError(
-      'There is no terminal here to approve a login from. Set SIREN_TOKEN to a personal access token from the Siren dashboard, or pass --password-stdin and --email.',
+      tokenFrom(io.env) !== undefined
+        ? 'There is no terminal here to approve a login from. SIREN_TOKEN is set, so commands use it already. To log in as well, pass --password-stdin and --email.'
+        : 'There is no terminal here to approve a login from. Set SIREN_TOKEN to a personal access token from the Siren dashboard, or pass --password-stdin and --email.',
     );
   }
   if (!browser) {
