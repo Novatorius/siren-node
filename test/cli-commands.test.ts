@@ -473,7 +473,8 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
     const unknown = harness([reply(200, { ...app, rawKey: RAW_KEY_2, signingSecret: SIGNING_SECRET_2 })]);
     unknown.signedIn();
     expect(await unknown.run(['apps', 'rotate-key', KEY, '--yes'])).toBe(1);
-    expect(unknown.http.requests).toHaveLength(0);
+    // Every-command run, B5: it reads the app, so an app Siren lacks reads as that, and rotates nothing.
+    expect(unknown.paths()).toEqual([`GET /apps/${KEY}`]);
     expect(unknown.err()).toContain('--app-file');
 
     const held = `SIREN_BASE_URL=http://localhost:33918/siren/v1\nSIREN_API_KEY=${RAW_KEY}\nSIREN_SIGNING_SECRET=${SIGNING_SECRET}\n`;

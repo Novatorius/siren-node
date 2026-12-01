@@ -133,7 +133,7 @@ const SCREENS: Screen[] = [
   { name: 'add-key on an app with a key', argv: ['apps', 'add-key', APP_KEY, '--app-file', 'siren.app.json'], replies: [PartAnswers.keyExists()], setup: (h) => (h.signedIn(), h.write('siren.app.json', exampleFile)), headline: 'already has a key.' },
   { name: 'an organization the person is not in', argv: ['apps', 'list', '--org', 'nope'], replies: [AuthAnswers.memberships()], setup: (h) => h.signedIn(), headline: "You're not in an organization named nope." },
   { name: 'delete with no terminal and no --yes', argv: ['apps', 'delete', APP_KEY], setup: (h) => h.signedIn(), headline: 'Nothing deleted' },
-  { name: 'rotate with no known env file', argv: ['apps', 'rotate-key', APP_KEY, '--yes'], setup: (h) => h.signedIn(), headline: "The tool doesn't know where" },
+  { name: 'rotate with no known env file', argv: ['apps', 'rotate-key', APP_KEY, '--yes'], replies: [reply(200, appRecord())], setup: (h) => h.signedIn(), headline: "The tool doesn't know where" },
   { name: 'a delete records still use', argv: ['apps', 'delete', APP_KEY, '--yes'], replies: [AppAnswers.inUse(), reply(200, appRecord())], setup: (h) => h.signedIn(), headline: 'is still in use' },
   { name: 'sign-up without the terms', argv: ['signup', '--org-name', 'Acme', '--email', EMAIL, '--password-stdin'], options: { stdin: PASSWORD }, headline: "You need to accept Siren's terms" },
   { name: 'a request id that is no id', argv: ['apps', 'requests', '8'], setup: (h) => h.signedIn(), headline: "isn't a request id." },
