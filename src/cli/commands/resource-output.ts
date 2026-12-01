@@ -46,7 +46,8 @@ const DATE_KEYS = ['dateCreated', 'createdDate', 'createdAt', 'happenedAt', 'dat
 export function defaultColumns(keys: readonly string[], ids = true): string[] {
   const first = (candidates: readonly string[]) => candidates.find((key) => keys.includes(key));
   const id = first(['id', 'key']);
-  const named = first(NAME_KEYS);
+  // Every-command run, B14: a record with an id and no name, such as a coupon, is known by its code.
+  const named = first(NAME_KEYS) ?? (id === 'id' && keys.includes('code') ? 'code' : undefined);
   // A person's email shows beside the name, since two people can share a name (review round 1, C13).
   const email = named !== undefined && named !== 'email' && keys.includes('email') ? 'email' : undefined;
   // Each related record by name, with its id before it where the row has one, such as COLLABORATOR ID

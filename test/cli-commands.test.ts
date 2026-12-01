@@ -386,7 +386,7 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
   it('says once, before sending, that a Siren elsewhere cannot reach an app on localhost (every-command run, round 2, B33)', async () => {
     const NOTE =
       "siren: The app's url is on this machine's own address, which sandbox.sirenaffiliates.com cannot reach, since it runs elsewhere. " +
-      'Give the app an https url that reaches this machine, such as a tunnel.\n';
+      'siren listen brings its requests here, or give the app an https url that reaches this machine.\n';
     for (const url of ['http://localhost:8787', 'http://127.0.0.1:8787/siren', 'http://localhost']) {
       const h = harness([appMissing(), reply(201, { ...app, rawKey: RAW_KEY, signingSecret: SIGNING_SECRET })], { env: { SIREN_APP_URL: url } });
       h.signedIn();

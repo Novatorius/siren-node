@@ -225,6 +225,9 @@ describe('siren listen', () => {
     taken.signedIn();
     expect(await taken.run(['listen', '--app', KEY, '--forward-to', local.url])).toBe(1);
     expect(taken.err()).toContain('Another siren listen took over this app');
+    // Every-command run, round 2, B40: nothing in the line is the person's to fix, so it never says to fix what it names.
+    expect(taken.err()).not.toContain('Fix what it names');
+    expect(taken.err()).toContain(`siren listen --app ${KEY}`);
   });
 
   it('stops with what happened, why and what to do when listen was turned off on this Siren', async () => {

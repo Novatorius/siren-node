@@ -157,6 +157,8 @@ export const LIVE_WRITES = [
   'condition-sets create',
   'enrollers create',
   'enrollers run',
+  'enrollers activate',
+  'enrollers deactivate',
 ] as const;
 
 /** A raw route call that changes a record, such as `post /programs`, or a generated record command that does, such as `programs delete 7`. */

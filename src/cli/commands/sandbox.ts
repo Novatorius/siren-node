@@ -7,7 +7,9 @@ import type { Membership } from '../session-auth';
 import { borrowOrg, orgScope } from '../org';
 import { SandboxRecords, counted, hostOf, onSandbox, orNotYet, transportOf } from '../sandboxes';
 import type { SandboxCopy } from '../sandboxes';
+import { minute, stamp, zoneName } from '../record-view';
 import { clean, printReport, styleFor } from '../style';
+import { isoTime } from '../times';
 import type { Report } from '../style';
 import { CliRefusal, CliUsageError, LIVE_BASE_URL, resolveTarget } from '../targets';
 
@@ -286,7 +288,7 @@ export async function create(input: CommandInput): Promise<number> {
   }
 
   const style = styleFor(input.io, 'stdout', { json });
-  const progress = json ? null : style.spinner(`Making a sandbox organization for ${clean(liveSession.orgName)}`, (chunk) => input.io.stdout(chunk));
+  const progress = json ? null : style.spinner(`Making a sandbox organization for ${clean(liveSession.orgName)}`, (chunk) => input.io.stdout(chunk), (chunk) => input.io.stderr(chunk));
 
   const name = text(input.values.name) ?? `${liveSession.orgName} (sandbox)`;
   let org: Membership;
@@ -644,7 +646,7 @@ export async function inbox(input: CommandInput): Promise<number> {
         rows: [
           ['To', recipientsOf(email.recipients)],
           ['From', clean(email.fromName ?? '')],
-          ['Sent', shortTime(email.createdAt)],
+          ['Sent', style.rich ? `${minute(email.createdAt, input.io.env.TZ)} ${zoneName(input.io.env.TZ, new Date(input.io.now()))}` : (isoTime(email.createdAt) ?? shortTime(email.createdAt))],
           ...(email.template ? [['Template', clean(email.template)] as const] : []),
         ],
       }) + `\n${bodyText(email.text ?? '') || style.dim('(no text part)')}\n`,
@@ -658,9 +660,13 @@ export async function inbox(input: CommandInput): Promise<number> {
     printJson(input, { emails, total: page.total ?? emails.length });
     return 0;
   }
+  // Every-command run, round 2, B39: a time is read in the person's zone and says which, as a list's are. Through a
+  // pipe it is ISO 8601 with its offset.
+  const zone = input.io.env.TZ;
+  const sent = (at: string) => (style.rich ? stamp(at, zone, input.io.now()) : (isoTime(at) ?? shortTime(at)));
   const lines = style.table(
-    ['#', 'SENT', 'TO', 'SUBJECT'],
-    emails.map((email) => [`#${clean(String(email.id))}`, shortTime(email.createdAt), recipientsOf(email.recipients), clean(email.subject)]),
+    ['#', style.rich ? `SENT (${zoneName(zone, new Date(input.io.now()))})` : 'SENT', 'TO', 'SUBJECT'],
+    emails.map((email) => [`#${clean(String(email.id))}`, sent(email.createdAt), recipientsOf(email.recipients), clean(email.subject)]),
     76,
   );
   const tip = emails.length === 0 ? 'The sandbox keeps each email it sends here. Seeded test sales send none.' : `${input.command(`sandbox inbox${org.flag} ${clean(String(emails[0]!.id))}`)} shows one.`;

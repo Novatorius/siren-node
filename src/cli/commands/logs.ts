@@ -10,6 +10,7 @@ import type { CommandContext, CommandInput } from '../context';
 import type { CliIo } from '../io';
 import { clean, styleFor, visibleLength, wrapWords } from '../style';
 import type { Style } from '../style';
+import { zoneName } from '../record-view';
 import { notYetRefusal } from '../sandboxes';
 import { CliRefusal, CliUsageError } from '../targets';
 import { idLabeller, whole } from './requests';
@@ -141,6 +142,8 @@ export async function logsTail(input: CommandInput): Promise<number> {
         rows: [
           ['Showing', showingWords(query)],
           ['Since', typeof values.since === 'string' ? values.since : 'now'],
+          // Every-command run, round 2, B39: each line's time is this machine's clock, so the report names its zone.
+          ['Times', `${zoneName(undefined, new Date(io.now()))}, this machine's clock`],
         ],
         tips: ['Ctrl-C stops. --json prints one JSON object a line.'],
       }),

@@ -112,7 +112,8 @@ describe('review round 3, the small findings on feat/apps', () => {
     const h = harness([reply(404, { error: { message: 'Not found.', context: [] } })]);
     h.signedIn();
     expect(await h.run(['apps', 'requests'])).toBe(1);
-    expect(h.err()).toContain('Check the command and the Siren it went to.');
+    // Every-command run, round 2, B40: a 404 says what to check.
+    expect(h.err()).toContain('Check the id and the organization it is in.');
     expect(h.err()).not.toContain('Fix what it names');
   });
 

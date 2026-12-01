@@ -6,6 +6,7 @@ import { createHttpTransport } from '../client';
 import { SirenError } from '../errors';
 import { SANDBOX_BASE_URL } from '../http';
 import type { HttpTransport } from '../http';
+import { shortAddress } from './context';
 import type { CommandContext } from './context';
 import type { StoredSession } from './credentials';
 import { CliRefusal, commandLine } from './targets';
@@ -112,6 +113,16 @@ export async function onSandbox(run: CommandContext, words: string, reads = fals
     });
   }
   if ((await run.targetEdition()) !== 'sandbox') {
+    // Every-command run, round 2, B32: a sandbox Siren the person has a session on is the fix, since --sandbox
+    // reaches only the public one, where they may have none.
+    const kept = Object.entries(await run.store.all().catch(() => ({}) as Record<string, StoredSession>)).find(([base, session]) => base !== run.target.baseUrl && session.edition === 'sandbox');
+    if (kept !== undefined) {
+      throw new CliRefusal(`siren ${words} runs only on a sandbox Siren, and ${hostOf(run.target.baseUrl)} is live.`, {
+        why: reads ? 'Sandbox organizations live on a sandbox Siren, so there is nothing of them here. Nothing was sent.' : 'It changes test data, so it never touches a live organization. Nothing was sent.',
+        fix: `siren ${words} --base-url ${shortAddress(kept[0])}`,
+        fixWords: `to use the sandbox you're logged in to`,
+      });
+    }
     // Review round 2, C2-2: the fix names the sandbox only when it serves the command.
     throw await liveRefusal(run, tool, {
       headline: `siren ${words} runs only on a sandbox Siren, and ${hostOf(run.target.baseUrl)} is live.`,
@@ -120,7 +131,7 @@ export async function onSandbox(run: CommandContext, words: string, reads = fals
       fixWords: 'or pass --base-url with a sandbox Siren',
     });
   }
-  return run.signedIn({ org });
+  return run.signedIn({ org, sandboxOnly: true });
 }
 
 /**

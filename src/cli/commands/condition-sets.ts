@@ -33,7 +33,7 @@ export interface Answer {
 }
 
 /** Sends one request through the organization's transport and reads its JSON. A refusal throws the SDK's error. */
-export async function call(http: HttpTransport, method: 'GET' | 'POST', path: string, options: { query?: Record<string, string>; body?: unknown } = {}): Promise<Answer> {
+export async function call(http: HttpTransport, method: 'GET' | 'POST' | 'PUT', path: string, options: { query?: Record<string, string>; body?: unknown } = {}): Promise<Answer> {
   const response = await http.request({ method, path, ...(options.query === undefined ? {} : { query: options.query }), ...(options.body === undefined ? {} : { body: options.body }), retriable: method === 'GET' });
   const body = await parseJsonBody(response);
   const header = response.headers.get('x-siren-estimated-count');
@@ -118,8 +118,9 @@ export function fieldRefusal(error: unknown, headline: string, help: string): un
   return new CliRefusal(headline, {
     why: rows.length === 0 ? clean(error.message.replace(/^Siren: /, '')) : rows.length === 1 ? '1 field needs fixing.' : `${rows.length} fields need fixing.`,
     ...(rows.length === 0 ? {} : { problems: rows, problemsAs: 'rows' as const }),
+    // Every-command run, B28: the fix is a whole sentence, as "Run siren condition-sets conditions to see what it takes."
     fix: help,
-    fixWords: 'says what it takes',
+    fixWords: 'to see what it takes',
   });
 }
 

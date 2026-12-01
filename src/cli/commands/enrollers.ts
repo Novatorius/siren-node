@@ -3,7 +3,8 @@ import type { CommandInput } from '../context';
 import { day, minute, zoneName } from '../record-view';
 import { isoTime } from '../times';
 import { clean, styleFor } from '../style';
-import { CliUsageError } from '../targets';
+import { ValidationError } from '../../errors';
+import { CliRefusal, CliUsageError } from '../targets';
 import { argInWords, call, columns, fieldRefusal, gated, idsInWords, itemsOf, printNext, readJsonObject, transportFor } from './condition-sets';
 import type { Answer, ArgDefinition, Feature } from './condition-sets';
 
@@ -213,10 +214,12 @@ export async function enrollersRun(input: CommandInput): Promise<number> {
   try {
     estimate = (await call(http, 'GET', `/enrollers/${id}/run-now`)).body as Record<string, unknown>;
   } catch (error) {
-    throw gated(error, ENROLLERS);
+    throw notRunnable(gated(error, ENROLLERS), id, input);
   }
   const err = styleFor(io, 'stderr', values);
-  const said = clean(String(estimate.message ?? ''));
+  // Every-command run, B30: with no one matching, Siren's count reads "About 0 people", so the tool says it plainly.
+  const nobody = estimate.matching === 0 && (estimate.waiting === null || estimate.waiting === undefined);
+  const said = nobody ? `No one matches enroller ${id}'s condition set now, so a run would move no one.` : clean(String(estimate.message ?? ''));
   if (said !== '') io.stderr(`${said}\n`);
   if (values.yes !== true) {
     const yes = input.command(`enrollers run ${id} --yes`);
@@ -251,6 +254,50 @@ export async function enrollersRun(input: CommandInput): Promise<number> {
   return 0;
 }
 
+/**
+ * Why an enroller can't run now, from Siren's 422 for the run's estimate
+ * (every-command run, B29). A draft or inactive enroller names
+ * `enrollers activate`, which is the step it needs. Any other reason, such
+ * as a trigger that holds no one, prints in Siren's words with what starts
+ * the enroller.
+ */
+function notRunnable(error: unknown, id: string, input: CommandInput): unknown {
+  if (!(error instanceof ValidationError)) return error;
+  const said = clean(error.message.replace(/^Siren: /, '')).replace(/\.?$/, '.');
+  if (/to Active before/i.test(said)) {
+    return new CliRefusal(`Enroller ${id} isn't active, so it can't run.`, { why: 'Nothing was sent.', fix: input.command(`enrollers activate ${id}`), fixWords: 'to turn it on, then run it again' });
+  }
+  return new CliRefusal(said, { why: `Siren didn't run enroller ${id}, and nothing was sent.`, fix: input.command(`enrollers get ${id}`), fixWords: 'to see what starts it' });
+}
+
+/**
+ * `siren enrollers activate <id>` and `deactivate <id>`: sets the enroller's
+ * status with PUT /enrollers/{id} and only `status`, which Siren saves
+ * without checking the rest (every-command run, B29). A new enroller is a
+ * draft until this.
+ */
+export function enrollersStatus(status: 'active' | 'inactive'): (input: CommandInput) => Promise<number> {
+  return async (input) => {
+    const id = enrollerIdOf(input.args[0]!);
+    const { run, http } = await transportFor(input, status === 'active' ? 'enrollers activate' : 'enrollers deactivate');
+    let saved: Record<string, unknown>;
+    try {
+      saved = (await call(http, 'PUT', `/enrollers/${id}`, { body: { status } })).body as Record<string, unknown>;
+    } catch (error) {
+      throw fieldRefusal(gated(error, ENROLLERS), `Siren didn't change enroller ${id}.`, input.command('enrollers get ' + id));
+    }
+    if (input.values.json === true) {
+      run.print(JSON.stringify(saved, null, 2));
+      return 0;
+    }
+    const out = styleFor(input.io, 'stdout', input.values);
+    const name = typeof saved.name === 'string' ? ` · ${clean(saved.name)}` : '';
+    run.print(out.success(`Enroller ${id}${name} is ${clean(String(saved.status ?? status))} now.`));
+    printNext(input, out, status === 'active' ? [`enrollers run ${id}`] : [`enrollers get ${id}`]);
+    return 0;
+  };
+}
+
 /** `siren enrollers create <file|->`: a new enroller from JSON, in the fields Siren's enroller routes take. */
 export async function enrollersCreate(input: CommandInput): Promise<number> {
   const given = input.args[0]!;
@@ -268,7 +315,7 @@ export async function enrollersCreate(input: CommandInput): Promise<number> {
   }
   const out = styleFor(input.io, 'stdout', input.values);
   const id = clean(String(made.id ?? ''));
-  run.print(out.success(`Made enroller ${id}${typeof made.name === 'string' ? ` · ${clean(made.name)}` : ''}.`));
-  printNext(input, out, [`enrollers get ${id}`]);
+  run.print(out.success(`Made enroller ${id}${typeof made.name === 'string' ? ` · ${clean(made.name)}` : ''}${made.status === 'draft' ? ', a draft' : ''}.`));
+  printNext(input, out, made.status === 'draft' ? [`enrollers activate ${id}`, `enrollers get ${id}`] : [`enrollers get ${id}`]);
   return 0;
 }

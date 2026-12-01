@@ -102,6 +102,8 @@ export const COMMANDS = [
   'enrollers log',
   'enrollers run',
   'enrollers create',
+  'enrollers activate',
+  'enrollers deactivate',
 ] as const;
 
 /** One of {@link COMMANDS}. */
@@ -977,6 +979,29 @@ const SPECS: Record<Command, CommandSpec> = {
     positionals: [1, 1],
     run: enrollers.enrollersCreate,
   },
+  // Every-command run, B29: a new enroller is a draft, and run refused it with no command that changed that.
+  'enrollers activate': {
+    usage: 'enrollers activate <id> [--json]',
+    summary: 'Turn an enroller on, so it acts when what starts it happens. A new enroller is a draft until then. It changes the organization, so a live one needs --live.',
+    group: 'Enrollers',
+    short: 'Turn an enroller on',
+    options: { json: { type: 'boolean' } },
+    flags: { json: JSON_FLAG },
+    examples: ['siren enrollers activate 2'],
+    positionals: [1, 1],
+    run: enrollers.enrollersStatus('active'),
+  },
+  'enrollers deactivate': {
+    usage: 'enrollers deactivate <id> [--json]',
+    summary: 'Turn an enroller off, so it stops acting. It keeps its settings. It changes the organization, so a live one needs --live.',
+    group: 'Enrollers',
+    short: 'Turn an enroller off',
+    options: { json: { type: 'boolean' } },
+    flags: { json: JSON_FLAG },
+    examples: ['siren enrollers deactivate 2'],
+    positionals: [1, 1],
+    run: enrollers.enrollersStatus('inactive'),
+  },
 };
 
 /** The command table, for tests that hold other lists to it. */
@@ -1548,6 +1573,10 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: s
     const unknown = unknownCodeWords(appErrorCode(error), error.data);
     if (unknown !== undefined) return new CliRefusal(said, { why: `${host} refused it, so nothing more was sent. ${unknown}`, fixText: 'Fix what it names, then run the command again.', detail });
     return new CliRefusal(said, { why: `${host} refused it, so nothing more was sent.`, fixText: '--verbose shows the code.', detail });
+  }
+  // Every-command run, B40: a record Siren can't find has nothing in the line to fix, so the refusal says what to check.
+  if (error instanceof NotFoundError) {
+    return new CliRefusal(said, { why: `${host} found nothing there, so nothing more was sent.`, fixText: 'Check the id and the organization it is in. --verbose shows the status and the host.', detail });
   }
   // Review round 3, C3-n19: an answer that names nothing to fix, such as "Not found.", gets no line that says to fix what it names.
   const names = message.replace(/^siren: /i, '').trim().split(/\s+/).length > 3;
