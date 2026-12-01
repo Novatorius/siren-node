@@ -1,0 +1,570 @@
+{
+  "_about": "Siren answers from PR 1188 preview (preview/apps 289fa1603d) in CLI review round 9 (Source 17132), from transcripts-r9: app40Two is get-app-5.pipe (pays with programs 60, 61 and 62, the last two in the trash, and two open asks of program 63), app40Tell is get-app-6.pipe (notify picked by nothing while tell 529036fb was held). held068b2570 is ask 068b2570 as req-068b-moved.script showed it, and heldD5308966 is ask d5308966 about sale 7747, whose id past its first 8 characters and opportunity the review did not print, so they are made up. program63 is program 63 after move-63.pipe. program65 is program 65 after prog-f-delete.pipe, with the status update-trashed.pipe shows for a deleted program. request2f353273 is req-2f35-after.pipe, and chain7753 is chain-7753.pipe. request e9a7a19f is req-e9a7j.pipe. Sends and app keys the CLI added are left out.",
+  "app40Two": {
+    "id": 40,
+    "key": "cli-review-r9",
+    "name": "CLI review r9",
+    "description": "",
+    "status": "inactive",
+    "source": "code",
+    "contacts": [],
+    "dateCreated": "2026-11-29T14:57:03+00:00",
+    "dateModified": "2026-11-29T15:01:52+00:00",
+    "url": "https://cli-review-r9.example.com/siren",
+    "events": [],
+    "scopes": [],
+    "apiKeyPrefix": "sk_live_redacted",
+    "apiKey": {
+      "id": 46,
+      "prefix": "sk_live_redacted",
+      "lastFour": "93d2",
+      "scopes": [],
+      "propertyId": null,
+      "lastUsedAt": null,
+      "dateCreated": "2026-11-29T14:57:03+00:00"
+    },
+    "address": {
+      "id": 39,
+      "url": "https://cli-review-r9.example.com/siren",
+      "events": [],
+      "status": "paused",
+      "dateCreated": "2026-11-29T14:57:03+00:00"
+    },
+    "features": [
+      {
+        "id": 88,
+        "ref": "app:88",
+        "appId": 40,
+        "kind": "postConversionAction",
+        "key": "notify",
+        "name": "Approved conversions",
+        "description": "",
+        "settings": null,
+        "status": "active",
+        "origin": "file",
+        "dateCreated": "2026-11-29T14:57:03+00:00",
+        "dateModified": "2026-11-29T14:57:03+00:00",
+        "eventTypeId": null,
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null,
+        "uses": 1,
+        "openRequests": 0,
+        "usedBy": [
+          {
+            "record": "program",
+            "id": 60,
+            "name": "CLI review r9"
+          }
+        ]
+      },
+      {
+        "id": 89,
+        "ref": "app:89",
+        "appId": 40,
+        "kind": "incentiveType",
+        "key": "pays",
+        "name": "CLI review r9 pays",
+        "description": "",
+        "settings": {
+          "conversionTypes": [
+            "sale"
+          ]
+        },
+        "status": "active",
+        "origin": "file",
+        "dateCreated": "2026-11-29T14:57:03+00:00",
+        "dateModified": "2026-11-29T15:00:40+00:00",
+        "eventTypeId": null,
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null,
+        "uses": 5,
+        "openRequests": 2,
+        "usedBy": [
+          {
+            "record": "program",
+            "id": 60,
+            "name": "CLI review r9"
+          },
+          {
+            "record": "program",
+            "id": 61,
+            "name": "CLI review r9 b",
+            "trashed": true
+          },
+          {
+            "record": "program",
+            "id": 62,
+            "name": "CLI review r9 c",
+            "trashed": true
+          }
+        ]
+      }
+    ],
+    "eventsAccess": {
+      "entitled": true,
+      "requiredCapability": null,
+      "requiredPlan": null
+    },
+    "needsAttention": 2,
+    "waitingSales": 2
+  },
+  "app40Tell": {
+    "id": 40,
+    "key": "cli-review-r9",
+    "name": "CLI review r9",
+    "description": "",
+    "status": "inactive",
+    "source": "code",
+    "contacts": [],
+    "dateCreated": "2026-11-29T14:57:03+00:00",
+    "dateModified": "2026-11-29T15:01:52+00:00",
+    "url": "https://cli-review-r9.example.com/siren",
+    "events": [],
+    "scopes": [],
+    "apiKeyPrefix": "sk_live_redacted",
+    "apiKey": {
+      "id": 46,
+      "prefix": "sk_live_redacted",
+      "lastFour": "93d2",
+      "scopes": [],
+      "propertyId": null,
+      "lastUsedAt": null,
+      "dateCreated": "2026-11-29T14:57:03+00:00"
+    },
+    "address": {
+      "id": 39,
+      "url": "https://cli-review-r9.example.com/siren",
+      "events": [],
+      "status": "paused",
+      "dateCreated": "2026-11-29T14:57:03+00:00"
+    },
+    "features": [
+      {
+        "id": 88,
+        "ref": "app:88",
+        "appId": 40,
+        "kind": "postConversionAction",
+        "key": "notify",
+        "name": "Approved conversions",
+        "description": "",
+        "settings": null,
+        "status": "active",
+        "origin": "file",
+        "dateCreated": "2026-11-29T14:57:03+00:00",
+        "dateModified": "2026-11-29T14:57:03+00:00",
+        "eventTypeId": null,
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null,
+        "uses": 0,
+        "openRequests": 0,
+        "usedBy": []
+      },
+      {
+        "id": 89,
+        "ref": "app:89",
+        "appId": 40,
+        "kind": "incentiveType",
+        "key": "pays",
+        "name": "CLI review r9 pays",
+        "description": "",
+        "settings": {
+          "conversionTypes": [
+            "sale"
+          ]
+        },
+        "status": "archived",
+        "origin": "file",
+        "dateCreated": "2026-11-29T14:57:03+00:00",
+        "dateModified": "2026-11-29T15:04:36+00:00",
+        "eventTypeId": null,
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null,
+        "uses": 2,
+        "openRequests": 0,
+        "usedBy": [
+          {
+            "record": "program",
+            "id": 60,
+            "name": "CLI review r9"
+          },
+          {
+            "record": "program",
+            "id": 62,
+            "name": "CLI review r9 c",
+            "trashed": true
+          }
+        ]
+      }
+    ],
+    "eventsAccess": {
+      "entitled": true,
+      "requiredCapability": null,
+      "requiredPlan": null
+    },
+    "needsAttention": 1,
+    "waitingSales": 0
+  },
+  "held068b2570": {
+    "id": "apr_068b2570591cd146d065e189ac6c455b",
+    "appId": 40,
+    "feature": "app:89",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39855:63:t7749"
+    },
+    "status": "needs_attention",
+    "sendCount": 0,
+    "answerBy": null,
+    "applyLease": null,
+    "answeredBy": null,
+    "answeredAt": null,
+    "lastError": "The app CLI review r9 is off, so Siren did not ask it. Turn the app on, then send this request again.",
+    "dropsAt": null,
+    "createdAt": "2026-11-29T15:04:23+00:00"
+  },
+  "heldD5308966": {
+    "id": "apr_d5308966000000000000000000000000",
+    "appId": 40,
+    "feature": "app:89",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39854:63:t7747"
+    },
+    "status": "needs_attention",
+    "sendCount": 0,
+    "answerBy": null,
+    "applyLease": null,
+    "answeredBy": null,
+    "answeredAt": null,
+    "lastError": "The app CLI review r9 is off, so Siren did not ask it. Turn the app on, then send this request again.",
+    "dropsAt": null,
+    "createdAt": "2026-11-29T15:04:22+00:00"
+  },
+  "program63": {
+    "id": 63,
+    "name": "CLI review r9 d",
+    "status": "active",
+    "units": "USD",
+    "incentiveType": {
+      "id": "saleTransactionPercentage",
+      "name": "Percentage of Transaction"
+    },
+    "incentiveTypeArgs": {
+      "activeConversionTypes": "[\"sale\"]",
+      "transactionPercent": "10"
+    }
+  },
+  "program60": {
+    "id": 60,
+    "name": "CLI review r9",
+    "status": "active",
+    "units": "USD",
+    "incentiveType": {
+      "id": "app:89",
+      "name": "Your apps"
+    },
+    "incentiveTypeArgs": {
+      "activeConversionTypes": "[\"sale\"]"
+    }
+  },
+  "program65": {
+    "id": 65,
+    "name": "CLI review r9 f",
+    "status": "deleted",
+    "units": "USD",
+    "incentiveType": {
+      "id": "app:89",
+      "name": "Your apps"
+    },
+    "incentiveTypeArgs": {
+      "activeConversionTypes": "[\"sale\"]"
+    }
+  },
+  "program61": {
+    "id": 61,
+    "name": "CLI review r9 b",
+    "status": "deleted",
+    "units": "USD",
+    "incentiveType": {
+      "id": "app:89",
+      "name": "Your apps"
+    },
+    "incentiveTypeArgs": {
+      "activeConversionTypes": "[\"sale\"]"
+    }
+  },
+  "request2f353273": {
+    "id": "apr_2f353273c5e1559cdcea5289df6f0f8b",
+    "appId": 40,
+    "feature": "app:89",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39857:65:t7753"
+    },
+    "status": "applied",
+    "sendCount": 1,
+    "answerBy": "2026-11-29T16:10:21+00:00",
+    "applyLease": null,
+    "answeredBy": "user:1",
+    "answeredAt": "2026-11-29T15:10:34+00:00",
+    "lastError": null,
+    "dropsAt": null,
+    "createdAt": "2026-11-29T15:10:10+00:00",
+    "data": {
+      "reason": "sale",
+      "program": {
+        "id": 65,
+        "name": "CLI review r9 f",
+        "units": "USD"
+      },
+      "conversionType": "sale",
+      "opportunity": {
+        "id": 39857
+      },
+      "transaction": {
+        "id": 7753,
+        "status": "complete",
+        "units": "USD",
+        "currency": {
+          "id": "USD",
+          "symbol": "$",
+          "position": "before",
+          "name": "US Dollar",
+          "scale": 2,
+          "decimalPlaces": 2,
+          "type": "monetary"
+        },
+        "total": 500,
+        "lines": [
+          {
+            "id": 10419,
+            "type": "product",
+            "name": "Order",
+            "quantity": 1,
+            "value": 500
+          }
+        ]
+      },
+      "binding": null,
+      "engagements": [
+        {
+          "engagementId": 41706,
+          "collaboratorId": 510,
+          "score": 100,
+          "createdDate": "2026-11-29T15:10:08+00:00"
+        }
+      ]
+    },
+    "answer": {
+      "outcome": "award",
+      "units": "USD",
+      "pool": 300,
+      "engagementIds": [
+        41706
+      ]
+    },
+    "answeredByUser": {
+      "id": 1,
+      "email": "admin@siren-uat.local"
+    },
+    "attempts": [
+      {
+        "send": 1,
+        "status": "failed",
+        "tries": 1,
+        "httpStatus": null,
+        "error": "The host name in the URL could not be found.",
+        "stopReason": null,
+        "lastTryError": null,
+        "queuedAt": "2026-11-29T15:10:21+00:00",
+        "lastTriedAt": "2026-11-29T15:10:22+00:00",
+        "nextTryAt": "2026-11-29T15:11:22+00:00",
+        "deliveredAt": null
+      }
+    ]
+  },
+  "requestE9a7a19f": {
+    "id": "apr_e9a7a19f2791fac7cb410bfe65d83161",
+    "appId": 40,
+    "feature": "app:89",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39848:61:t7735"
+    },
+    "status": "applied",
+    "sendCount": 1,
+    "answerBy": "2026-11-29T15:59:20+00:00",
+    "applyLease": null,
+    "answeredBy": "user:1",
+    "answeredAt": "2026-11-29T15:00:56+00:00",
+    "lastError": null,
+    "dropsAt": null,
+    "createdAt": "2026-11-29T14:59:20+00:00",
+    "data": {
+      "reason": "sale",
+      "program": {
+        "id": 61,
+        "name": "CLI review r9 b",
+        "units": "USD"
+      },
+      "conversionType": "sale",
+      "opportunity": {
+        "id": 39848
+      },
+      "transaction": {
+        "id": 7735,
+        "status": "complete",
+        "units": "USD",
+        "currency": {
+          "id": "USD",
+          "symbol": "$",
+          "position": "before",
+          "name": "US Dollar",
+          "scale": 2,
+          "decimalPlaces": 2,
+          "type": "monetary"
+        },
+        "total": 500,
+        "lines": [
+          {
+            "id": 10401,
+            "type": "product",
+            "name": "Order",
+            "quantity": 1,
+            "value": 500
+          }
+        ]
+      },
+      "binding": null,
+      "engagements": [
+        {
+          "engagementId": 41697,
+          "collaboratorId": 506,
+          "score": 100,
+          "createdDate": "2026-11-29T14:59:17+00:00"
+        }
+      ]
+    },
+    "answer": {
+      "outcome": "award",
+      "units": "USD",
+      "pool": 300,
+      "engagementIds": [
+        41697
+      ]
+    },
+    "answeredByUser": {
+      "id": 1,
+      "email": "admin@siren-uat.local"
+    },
+    "attempts": [
+      {
+        "send": 1,
+        "status": "failed",
+        "tries": 1,
+        "httpStatus": null,
+        "error": "The webhook was paused before this event was sent. The last try failed: The host name in the URL could not be found.",
+        "stopReason": "paused",
+        "lastTryError": "The host name in the URL could not be found.",
+        "queuedAt": "2026-11-29T14:59:20+00:00",
+        "lastTriedAt": "2026-11-29T14:59:21+00:00",
+        "nextTryAt": "2026-11-29T15:00:21+00:00",
+        "deliveredAt": null
+      }
+    ]
+  },
+  "chain7753": {
+    "record": {
+      "type": "transaction",
+      "id": 7753
+    },
+    "scopeTransactionId": 7753,
+    "replacedObligation": null,
+    "capped": false,
+    "caps": {
+      "engagements": 25,
+      "transactions": 25,
+      "conversions": 200,
+      "opportunities": 5
+    },
+    "chains": [
+      {
+        "opportunity": {
+          "id": 39857,
+          "status": "active",
+          "dateCreated": "2026-11-29T15:10:08+00:00",
+          "lastTriggered": "2026-11-29T15:10:08+00:00"
+        },
+        "outcome": "none",
+        "ending": null,
+        "winningEngagementIds": [],
+        "reversedEngagementIds": [],
+        "engagementTotal": 1,
+        "capped": false,
+        "rewardsShown": true,
+        "salesLeftOut": 0,
+        "paths": [
+          {
+            "engagement": {
+              "id": 41706,
+              "status": "active",
+              "dateCreated": "2026-11-29T15:10:08+00:00",
+              "dateModified": "2026-11-29T15:10:08+00:00",
+              "collaborator": {
+                "id": 510,
+                "name": "CLI review r9 f"
+              },
+              "program": {
+                "id": 65,
+                "name": "CLI review r9 f"
+              },
+              "couponCode": null,
+              "couponCodeSale": null,
+              "via": null
+            },
+            "state": "lost",
+            "ending": null,
+            "conversions": [],
+            "obligations": [],
+            "reason": null,
+            "notCredited": "app_set_aside"
+          }
+        ],
+        "transactions": [
+          {
+            "id": 7753,
+            "status": "complete",
+            "isTest": false,
+            "dateCreated": "2026-11-29T15:10:10+00:00",
+            "opportunityId": 39857,
+            "renewalOf": null,
+            "name": "Order",
+            "moreLines": 0,
+            "amount": 500,
+            "amountFormatted": "$5.00 USD",
+            "currency": "USD",
+            "refunded": null,
+            "orderEnd": null,
+            "refunds": [],
+            "notCredited": null
+          }
+        ],
+        "payouts": [],
+        "otherReasons": []
+      }
+    ],
+    "emptySale": null
+  }
+}
