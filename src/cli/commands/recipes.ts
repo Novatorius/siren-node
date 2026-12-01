@@ -6,7 +6,7 @@ import { RecipesResource, recipeProblems } from '../../resources/recipes';
 import type { Recipe, RecipeCatalogEntry, RecipeCatalogFilters, RecipeImport, RecipePreview, RecipeProblem } from '../../resources/recipes';
 import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
-import { enumProblem, schemaProblem } from '../recipe-schema';
+import { enumProblem, recipeSections, schemaProblem } from '../recipe-schema';
 import { stamp, zoneName } from '../record-view';
 import { REPORT_WIDTH, clean, hanging, styleFor } from '../style';
 import type { NextStep, Style } from '../style';
@@ -26,6 +26,11 @@ import { orgNamed } from './apply';
  * type calls text can come back as a number or a list from another Siren,
  * and a recipe command must never fail on how it prints an answer.
  */
+/** `text` ending in a stop, so the tool's next words start a sentence of their own (every-command run, B25). */
+function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 function say(value: unknown): string {
   return clean(typeof value === 'string' ? value : value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value));
 }
@@ -576,6 +581,13 @@ function hint(input: CommandInput, out: { rich: boolean }, text: string): void {
 /** `siren recipes export [--include a,b]`: the organization's setup as a recipe, on standard output. */
 export async function recipesExport(input: CommandInput): Promise<number> {
   const run = contextOf(input);
+  // Every-command run, B26: Siren leaves a section it lacks out without a word, so a name that is none is refused first.
+  const named = typeof input.values.include === 'string' ? input.values.include.split(',').map((part) => part.trim()).filter((part) => part !== '') : [];
+  const sections = recipeSections();
+  const unknown = named.filter((part) => !sections.includes(part));
+  if (unknown.length > 0) {
+    throw new CliUsageError(`${unknown.map(say).join(', ')} ${unknown.length === 1 ? "isn't a section" : "aren't sections"} of a recipe, so nothing was sent. --include takes ${sections.join(', ')}.`);
+  }
   await run.signedIn();
   const recipes = run.siren().recipes;
   if (input.values.sizes === true) {
@@ -766,7 +778,7 @@ export async function recipesFetch(input: CommandInput): Promise<number> {
     run.print(JSON.stringify(await run.siren().recipes.fetch(token), null, 2));
   } catch (error) {
     if (error instanceof SirenError && error.statusCode === 422) {
-      throw new CliRefusal("Siren couldn't read that handoff.", { why: `${say(error.message.replace(/^Siren: /, ''))}`, fixText: 'Ask Beacon for a new handoff link, since each one expires.' });
+      throw new CliRefusal("Siren couldn't read that handoff.", { why: sentence(say(error.message.replace(/^Siren: /, ''))), fixText: 'Ask Beacon for a new handoff link, since each one expires.' });
     }
     throw error;
   }

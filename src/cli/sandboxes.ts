@@ -99,9 +99,11 @@ export class SandboxRecords {
  * edition read is sent. `words` is the command, such as `sandbox reset`,
  * for the fix line. `reads` is true for a command that only reads, such as
  * `sandbox list`, whose refusal never says it changes data (review round 1,
- * C19). The refusal names the host, as every other refusal does.
+ * C19). The refusal names the host, as every other refusal does. `org` is
+ * false for a command that acts on no one organization, such as `sandbox
+ * list`, which lists them all (every-command run, B31).
  */
-export async function onSandbox(run: CommandContext, words: string, reads = false, tool: DevTool = 'sandbox'): Promise<StoredSession> {
+export async function onSandbox(run: CommandContext, words: string, reads = false, tool: DevTool = 'sandbox', org = true): Promise<StoredSession> {
   if (run.target.live) {
     throw new CliRefusal(`siren ${words} runs only on a sandbox Siren, and --live names a live one.`, {
       why: 'Nothing was sent.',
@@ -118,7 +120,7 @@ export async function onSandbox(run: CommandContext, words: string, reads = fals
       fixWords: 'or pass --base-url with a sandbox Siren',
     });
   }
-  return run.signedIn();
+  return run.signedIn({ org });
 }
 
 /**

@@ -157,6 +157,16 @@ function orList(values: readonly string[]): string {
   return values.length < 2 ? values.join('') : `${values.slice(0, -1).join(', ')} or ${values.at(-1)}`;
 }
 
+/** "a, b and c", for fields that are each needed (every-command run, B15). */
+function andList(values: readonly string[]): string {
+  return values.length < 2 ? values.join('') : `${values.slice(0, -1).join(', ')} and ${values.at(-1)}`;
+}
+
+/** A resource's name as words in a sentence, "collaborator groups" for collaborator-groups (every-command run, B10). */
+function inWords(name: string): string {
+  return name.replace(/-/g, ' ');
+}
+
 /**
  * The lists Siren pages by `page` and `perPage` in place of `offset` and
  * `number`, with the filters openapi.json leaves out, from the route's
@@ -204,9 +214,15 @@ function filterQuery(input: CommandInput, route: ResourceRoute, resource?: Resou
   return query;
 }
 
-/** True when a list route takes both orderBy and order, so the tool can ask for newest first. */
+/**
+ * True when a list route takes both orderBy and order, and orders by id, so
+ * the tool can ask for newest first. Siren refuses orderBy=id with a 400 on a
+ * route whose orderBy names other values, such as collaborator-aliases
+ * (every-command run, B9).
+ */
 function ordersNewestFirst(route: ResourceRoute): boolean {
-  return route.query?.includes('orderBy') === true && route.query.includes('order');
+  const by = route.filters?.find((filter) => filter.name === 'orderBy')?.values;
+  return route.query?.includes('orderBy') === true && route.query.includes('order') && (by === undefined || by.includes('id'));
 }
 
 /**
@@ -283,6 +299,8 @@ function fieldsOf(value: string | boolean | undefined): string[] | undefined {
 
 /** Singular, for a one-record headline: program-groups is program-group. */
 function singular(name: string): string {
+  // Every-command run, B8: "aliases" is one alias, not one aliase.
+  if (/(alias|status)es$/.test(name)) return name.slice(0, -2);
   return name.endsWith('ies') ? `${name.slice(0, -3)}y` : name.endsWith('s') && !name.endsWith('ss') ? name.slice(0, -1) : name;
 }
 
@@ -762,7 +780,7 @@ function refuseMissing(resource: ResourceCommand, route: ResourceRoute, body: Re
   if (missing.length === 0) return;
   const them = missing.length === 1 ? 'it' : 'them';
   throw new CliUsageError(
-    `siren ${resource.name} create needs ${orList(missing)}, since Siren requires ${them}, so nothing was sent. For example: siren ${resource.name} create ${exampleBody(resource, route, 'create')}`,
+    `siren ${resource.name} create needs ${andList(missing)}, since Siren requires ${them}, so nothing was sent. For example: siren ${resource.name} create ${exampleBody(resource, route, 'create')}`,
   );
 }
 
@@ -1421,7 +1439,7 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     const page = paged ? style.dim(`  page ${(body as Envelope).page ?? 1} of ${(body as Envelope).totalPages}`) : '';
     // Review round 3, C3-n24: a page of a longer list says how many there are, so "3 conversions" never reads as the whole.
     const total = isEnvelope(body) && typeof body.total === 'number' && body.total > rows.length ? body.total : undefined;
-    const counted = total === undefined ? `${rows.length} ${rows.length === 1 ? singular(name) : name}` : `${rows.length} of ${total} ${name}`;
+    const counted = total === undefined ? `${rows.length} ${inWords(rows.length === 1 ? singular(name) : name)}` : `${rows.length} of ${total} ${inWords(name)}`;
     const headline = style.success(`${style.bold(counted)}${page}`);
     const own = LIST_WORDS[name];
     const dated = { zone: input.io.env.TZ, now: input.io.now(), ...(plan.fields === undefined ? {} : { keys: plan.fields }), ...(own === undefined ? {} : { words: own }) };
@@ -1451,10 +1469,13 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     const record = body as Record<string, unknown>;
     const id = record.id;
     const viewOptions = { what: singular(name), words: name, zone: input.io.env.TZ, iso: !style.rich, resources: RESOURCE_COMMANDS.filter((resource) => resource.ops.get !== undefined).map((resource) => resource.name) };
-    if (plan.outgoing.method === 'DELETE') {
+    // Every-command run, B6: a raw delete of a route under a record, such as an app's key, whose path ends past the
+    // record's id, removed that alone, so it prints what Siren answered, as any raw write no record command has does.
+    const wholeRecord = plan.unmatched !== true || plan.deleteId === plan.outgoing.path.split('/').filter(Boolean).at(-1);
+    if (plan.outgoing.method === 'DELETE' && wholeRecord) {
       // A feature no record selects is deleted outright, and Siren's answer may not name it, so the path's id does.
       const featureId = /^\/apps\/[^/]+\/features\/(\d+)$/.exec(plan.outgoing.path)?.[1];
-      out(style.success(deletedWords(record, singular(name), id ?? (featureId === undefined ? undefined : `app:${featureId}`))));
+      out(style.success(deletedWords(record, inWords(singular(name)), id ?? (featureId === undefined ? undefined : `app:${featureId}`))));
       return;
     }
     if (plan.outgoing.method !== 'GET' && plan.unmatched === true) {
@@ -1673,13 +1694,20 @@ function deletedWords(record: Record<string, unknown>, what: string, id: unknown
   const named = `${what}${shownId}${nameKey === undefined ? '' : ` · ${clean(String(record[nameKey]))}`}`;
   // Review round 13, R13-1: Siren answers a first delete with the record, now in the trash, and only a second delete
   // removes it for good, so the line says which this was.
-  if (inTrash(record)) return `Moved ${named} to the trash. It isn't deleted for good yet.`;
+  if (record.status === 'deleted') return `Moved ${named} to the trash. It isn't deleted for good yet.`;
+  // Every-command run, B21: Siren's first delete of an obligation cancels it, and of a personal token revokes it.
+  if (record.status === 'cancelled') return `Cancelled ${named}. It isn't deleted for good yet.`;
+  if (record.status === 'revoked') return `Revoked ${named}.`;
   return `Deleted ${named}.`;
 }
 
-/** True for a record Siren answered a delete with that sits in the trash, which it serves with the status `deleted`. */
+/**
+ * True for a record Siren answered a delete with that a second delete
+ * removes for good: one in the trash, which it serves with the status
+ * `deleted`, and a cancelled obligation (every-command run, B21).
+ */
 function inTrash(record: Record<string, unknown>): boolean {
-  return record.status === 'deleted';
+  return record.status === 'deleted' || record.status === 'cancelled';
 }
 
 function upperFirst(text: string): string {

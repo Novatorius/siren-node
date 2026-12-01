@@ -558,18 +558,18 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'apps test': {
     usage: 'apps test [key] [--json]',
-    summary: "Send the app's address one signed test delivery, and print what it answered.",
+    summary: "Send the app's address one signed test delivery, and print what it answered. On a live Siren it needs --live, since the delivery reaches the app.",
     group: 'Developer tools',
     short: "Send the app's address a test delivery",
     options: { json: { type: 'boolean' } },
     flags: { json: JSON_FLAG },
-    examples: ['siren apps test', 'siren apps test acme-payouts'],
+    examples: ['siren apps test', 'siren apps test acme-payouts --live'],
     positionals: [0, 1],
     run: appsTest.appsTest,
   },
   trigger: {
-    usage: 'trigger <sale|refund|visit|event> [flags]',
-    summary: 'Make a sale, refund, visit or custom event in a sandbox, and print who earns what and what each app was sent, or why it was sent nothing.',
+    usage: 'trigger <sale|refund|visit|slug> [flags]',
+    summary: "Make a sale, refund, visit or custom event, named by its slug, in a sandbox, and print who earns what and what each app was sent, or why it was sent nothing.",
     group: 'Developer tools',
     short: 'Make test activity in a sandbox',
     options: { ...ACTIVITY_OPTIONS, opportunity: { type: 'string' }, transaction: { type: 'string' }, approve: { type: 'boolean' }, wait: { type: 'string' }, json: { type: 'boolean' } },
@@ -766,7 +766,7 @@ const SPECS: Record<Command, CommandSpec> = {
     short: 'Show one recipe import',
     options: { json: { type: 'boolean' } },
     flags: { json: ['--json', 'Print the whole import, with every person, as JSON'] },
-    examples: ['siren recipes status 7f3a9c'],
+    examples: ['siren recipes status 7f3a9c0e5b1d4a2c8e6f0b9d3a7c5e1f'],
     positionals: [1, 1],
     readsOnly: true,
     sessionOnly: true,
@@ -1614,7 +1614,8 @@ function read(argv: readonly string[], options: Options, line: string, spec?: Co
     const unknown = /^Unknown option '([^']+)'/.exec(message);
     if (unknown) {
       const typed = unknown[1]!;
-      const names = Object.keys(options).filter((option) => option !== 'version' || spec === undefined).map((option) => `--${option}`);
+      // Every-command run, B13: a one-letter option such as -d is typed with one dash, so it is never offered as --d.
+      const names = Object.keys(options).filter((option) => (option !== 'version' || spec === undefined) && option.length > 1).map((option) => `--${option}`);
       const guess = typed.startsWith('--') ? nearest(typed, names) : undefined;
       throw new CliUsageError(`There is no option ${typed} for ${line}.`, guess === undefined ? [] : [guess], false);
     }
