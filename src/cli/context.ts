@@ -280,7 +280,7 @@ export class CommandContext {
    * match the edition (`assertEditionAllowed`). With no session nothing is
    * sent at all.
    */
-  async signedIn(options: { org?: boolean } = {}): Promise<StoredSession> {
+  async signedIn(options: { org?: boolean; sandboxOnly?: boolean } = {}): Promise<StoredSession> {
     const pick = options.org !== false;
     const token = tokenFrom(this.io.env);
     if (token !== undefined && this.sessionOnly === undefined) {
@@ -296,7 +296,7 @@ export class CommandContext {
         fixWords: 'to log in',
       });
     }
-    if (session === null) throw await notSignedIn(this.store, this.target, this.command('login'));
+    if (session === null) throw await notSignedIn(this.store, this.target, this.command('login'), options.sandboxOnly === true);
     // Review round 2, C2-33: a write with a session made for a live Siren and no --live refuses before anything
     // is sent, even the edition check. Were the Siren a sandbox now, the session would not match it either.
     if (!this.readsOnly && session.edition === 'production' && !this.target.live) assertEditionAllowed(this.target, 'production', this.retry);
@@ -631,7 +631,7 @@ export class CommandContext {
  * Siren a session is kept for, when there is one, so a person who signed in
  * elsewhere learns where.
  */
-export async function notSignedIn(store: CredentialStore, target: Target, typed: string): Promise<CliRefusal> {
+export async function notSignedIn(store: CredentialStore, target: Target, typed: string, sandboxOnly = false): Promise<CliRefusal> {
   const detail = [`Siren: ${shortAddress(target.baseUrl)}`];
   // Review round 2, C2-9: the login line names this Siren's address whenever it isn't the sandbox the bare command
   // reaches, so following it never sends one Siren's password to another.
@@ -640,7 +640,9 @@ export async function notSignedIn(store: CredentialStore, target: Target, typed:
     return new CliRefusal('Not logged in.', { why: `You logged out of ${hostName(target.baseUrl)}, the Siren you last used.`, fix: login, fixWords: 'to log in there again', detail });
   }
   const sessions = Object.entries(await store.all().catch(() => ({}) as Record<string, StoredSession>));
-  const [base, other] = sessions.find(([key]) => key !== target.baseUrl) ?? [];
+  // Every-command run, round 2, B32: a command that runs only on a sandbox never offers a live session, whose
+  // refusal sent the person back to --sandbox.
+  const [base, other] = sessions.find(([key, session]) => key !== target.baseUrl && (!sandboxOnly || session.edition === 'sandbox')) ?? [];
   const none = `The tool keeps no session for ${hostName(target.baseUrl)}.`;
   if (base === undefined || other === undefined) return new CliRefusal('Not logged in.', { why: none, fix: login, fixWords: 'to log in', detail });
   const live = other.edition === 'production' ? ' --live' : '';

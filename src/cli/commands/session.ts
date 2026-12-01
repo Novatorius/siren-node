@@ -111,6 +111,13 @@ async function signupHeld(input: CommandInput): Promise<number> {
     headline: made,
     rows: [['Signed in as', clean(session.email)], ['Siren', siren]],
     next: [{ text: out.command(run.commandAfterSignIn('apps init')), aside: 'write siren.app.json in this folder' }],
+    // Review round 1, C18: a new sandbox has no program, so trigger and seed have nothing to credit until a recipe makes one.
+    tips:
+      edition === 'production'
+        ? []
+        : [
+            `A new sandbox has no program yet. ${run.commandAfterSignIn('recipes catalog')} lists ready-made setups. Save one with ${run.commandAfterSignIn('recipes show basic-affiliate-program')} > recipe.json, then make it with ${run.commandAfterSignIn('recipes apply recipe.json')}.`,
+          ],
   });
   const pending = confirmationLine(registered.emailConfirmation ?? registered.tokens.emailConfirmation, io.now());
   if (pending !== null) run.print(pending);

@@ -1,5 +1,6 @@
 import { AppRequestNext } from '../errors';
 import type { AppFeature } from '../record-types';
+import { unbroken } from './style';
 
 /**
  * Where an organization picks each feature kind, and the recipe field that
@@ -26,6 +27,9 @@ const PICKS: Record<string, { on: string; field?: string; value?: (ref: string) 
   transactionFilter: { on: 'a program or a distributor' },
   customEvent: { on: 'a program or a distributor' },
 };
+
+/** The record command that picks a feature on each place {@link PICKS} names. */
+const UPDATES: Readonly<Record<string, string>> = { 'a program': 'programs update', 'a distributor': 'distributors update' };
 
 /** How many records select `item`, from `usedBy` or `uses` as `GET /apps/{key}` answers them, and 0 for a feature Siren just made. */
 export function recordsPicking(item: AppFeature | undefined): number {
@@ -71,7 +75,10 @@ export function unpickedSummary(items: readonly AppFeature[]): string | undefine
   for (const item of known) places.set(PICKS[item.kind]!.on, [...(places.get(PICKS[item.kind]!.on) ?? []), item.key]);
   const one = known.length === 1;
   const where = places.size === 1 ? `${one ? 'it' : 'them'} on ${[...places.keys()][0]!}` : listed([...places].map(([on, keys]) => `${listed(keys)} on ${on}`));
-  return `Nothing picks ${listed(known.map((item) => item.key))} yet, so Siren never calls ${one ? 'it' : 'them'}. Pick ${where} in the dashboard.`;
+  // Review round 4, C4-7: the line names the record command too, where there is one.
+  const commands = [...new Set([...places.keys()].map((on) => UPDATES[on]))];
+  const tool = commands.every((command) => command !== undefined) ? ` or with ${listed(commands.map((command) => `siren ${command!}`))}` : '';
+  return `Nothing picks ${listed(known.map((item) => item.key))} yet, so Siren never calls ${one ? 'it' : 'them'}. Pick ${where} in the dashboard${tool}.`;
 }
 
 /** One record that picks a feature, with its name and status when the tool could read them. */
@@ -142,29 +149,93 @@ export function pickingWords(use: PickingRecord): string {
 }
 
 /**
- * The command that takes every one of `features` off `use` at once, as a
- * sentence, or undefined when this build has no command for that record.
- * One line per record, since a line per feature that kept the record's
- * other picks as they stood put back what the line before took off (review
- * round 3, C3-3). The features' kinds say which of the record's fields pick
- * them (Apps screen review, round 2, item 4). feat/apps has no record
- * commands, so it answers undefined. pkt/cli-lean, which adds `siren
- * programs update` and the other record commands, fills this in. `command`
- * turns words into a command line with the flags that reach the same Siren,
- * and `read` reads a record's fields from it, so the line can keep the
- * record's other picks.
+ * The list field each kind of feature is picked in, on the record that
+ * picks it: a program picks post-conversion actions, a distributor
+ * post-allocation actions. Each holds entries such as `{"type": "app:6"}`.
  */
-export async function unpickLine(
+const PICK_LISTS: Readonly<Record<string, { record: string; path: string; field: string }>> = {
+  postConversionAction: { record: 'program', path: '/programs/{id}', field: 'postConversionActions' },
+  postAllocationAction: { record: 'distributor', path: '/distributors/{id}', field: 'postAllocationActions' },
+};
+
+/** One `-d field=value` pair, quoted for a shell, with the value as JSON. */
+const dPair = (field: string, value: unknown): string => {
+  const pair = `${field}=${typeof value === 'string' ? value : JSON.stringify(value)}`;
+  return /^[\w@%+=:,./-]+$/.test(pair) ? `-d ${pair}` : `-d '${pair.replace(/'/g, `'\\''`)}'`;
+};
+
+/**
+ * The lines that take every one of `features` off `use`, or undefined when
+ * there is no record command for that record or kind. One line per record
+ * clears its actions at once, since a line per feature that kept the
+ * record's other picks as they stood put back what the line before took off
+ * (review round 3, C3-3). The features' kinds say which of the record's
+ * fields pick them (Apps screen review, round 2, item 4). An action is
+ * dropped from the record's list: the line reads that list with `read`, so
+ * it keeps every other pick, deleted records included, since a deleted
+ * program still holds its picks.
+ *
+ * An incentive structure is the one way a program pays, and the tool never
+ * picks another for the person (review round 4, C4-5). The line pauses an
+ * active program instead, with `status`, and a second line says it still
+ * pays through the app until the person picks another way to pay, and
+ * where the choices are. Each command is a line of its own (review round 5,
+ * C5-4). Every field the line sets is one `programs update
+ * --help` lists, and the command ends its line, so a copy takes no comma.
+ * `command` turns words into a command line with the flags that reach the
+ * same Siren.
+ */
+export async function unpickLines(
   use: PickingRecord,
   features: ReadonlyArray<{ ref: string; kind: string }>,
   command: (words: string) => string,
   read?: (path: string, query: Record<string, string>) => Promise<unknown>,
-): Promise<string | undefined> {
-  void use;
-  void features;
-  void command;
-  void read;
-  return Promise.resolve(undefined);
+): Promise<string[] | undefined> {
+  const id = String(use.id);
+  if (!/^\d+$/.test(id) || features.length === 0) return undefined;
+  const data: Array<[string, unknown]> = [];
+  const paying: string[] = [];
+  const lists = new Map<string, Set<string>>();
+  for (const { ref, kind } of features) {
+    if (kind === 'incentiveType' && use.record === 'program') {
+      paying.push(ref);
+      continue;
+    }
+    const pick = PICK_LISTS[kind];
+    if (pick === undefined || pick.record !== use.record || read === undefined) return undefined;
+    lists.set(pick.field, (lists.get(pick.field) ?? new Set()).add(ref));
+  }
+  const typeOf = (entry: unknown) => (typeof entry === 'string' ? entry : typeof entry === 'object' && entry !== null ? (entry as { type?: unknown }).type : undefined);
+  for (const [field, refs] of lists) {
+    const path = Object.values(PICK_LISTS).find((pick) => pick.field === field)!.path.replace('{id}', id);
+    let current: unknown;
+    try {
+      current = await read!(path, { fields: field });
+    } catch {
+      return undefined;
+    }
+    const list = (current as Record<string, unknown> | null)?.[field];
+    if (!Array.isArray(list)) return undefined;
+    data.push([field, list.filter((entry) => !refs.has(String(typeOf(entry))))]);
+  }
+  const pauses = paying.length > 0 && use.status === 'active';
+  if (pauses) data.unshift(['status', 'inactive']);
+  const listed = (refs: readonly string[]) => (refs.length === 1 ? refs[0]! : `${refs.slice(0, -1).join(', ')} and ${refs.at(-1)!}`);
+  const plural = use.record === 'program' ? 'programs' : 'distributors';
+  const taken = features.map((feature) => feature.ref).filter((ref) => !paying.includes(ref));
+  const lines: string[] = [];
+  // Review round 5, C5-4 and C5-6: each command sits on a line of its own, so a copy of one line is the whole
+  // command, and each sentence is short enough to stay on one line at 80 columns.
+  if (data.length > 0) {
+    const what = taken.length === 0 ? `pause ${use.record} ${id}` : `take ${listed(taken)} off ${use.record} ${id}${pauses ? ' and pause it' : ''}`;
+    lines.push(`To ${what}, run`, unbroken(command(`${plural} update ${id} ${data.map(([field, value]) => dPair(field, value)).join(' ')}`)));
+  }
+  if (paying.length > 0) {
+    // Review round 9, C9-n5: a deleted program pays no one either way, but it keeps the feature until it selects another.
+    const lead = use.status === 'deleted' ? `Program ${id} is deleted, and still selects ${listed(paying)} until you give it another incentiveType from` : `Program ${id} still pays through ${listed(paying)}. Give it another incentiveType from`;
+    lines.push(lead, unbroken(command('get /incentives/types')));
+  }
+  return lines;
 }
 
 /** The records that pick `item`, from `usedBy` as `GET /apps/{key}` answers it. */
@@ -380,16 +451,17 @@ export interface Step {
 
 /**
  * The steps that bring a trashed program back so its held ask can be
- * answered (review round 10, C10-2). Siren restores a program as
- * `inactive`, and an answer to an inactive program's ask pays nothing, so
- * the steps turn it on too. feat/apps has no record commands, so the
- * dashboard does it. pkt/cli-lean, which adds `siren programs`, gives the
- * commands. `command` turns words into a command line with the flags that
- * reach the same Siren.
+ * answered (review round 10, C10-2): a restore with `siren programs bulk
+ * restore`, then `status=active`, since Siren restores a program as
+ * `inactive` and an answer to an inactive program's ask pays nothing.
+ * `command` turns words into a command line with the flags that reach the
+ * same Siren.
  */
 export function restoreSteps(programId: number, command: (words: string) => string): Step[] {
-  void command;
-  return [{ words: `Restore program ${programId} in the dashboard and turn it on, since a restored program comes back off.` }];
+  return [
+    { command: command(`programs bulk restore ${programId} --yes`), words: `restores program ${programId}.` },
+    { command: command(`programs update ${programId} -d status=active`), words: 'then turns it on, since a restored program comes back off.' },
+  ];
 }
 
 /**
@@ -398,8 +470,7 @@ export function restoreSteps(programId: number, command: (words: string) => stri
  * and pkt/cli-lean gives the command.
  */
 export function turnOnSteps(programId: number, command: (words: string) => string): Step[] {
-  void command;
-  return [{ words: `Turn program ${programId} on in the dashboard.` }];
+  return [{ command: command(`programs update ${programId} -d status=active`), words: 'turns it on.' }];
 }
 
 /** The steps that let a program pay again for a `next` code: a restore and a turn-on, or a turn-on alone. */

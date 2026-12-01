@@ -1,3 +1,4 @@
+import { moneyText } from '../money';
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { AppErrorCode, AppRequestNext, BadRequestError, ConflictError, ErrorCode, NotFoundError, SirenError, ValidationError, appErrorCode } from '../../errors';
@@ -10,6 +11,7 @@ import type { AskStanding, GroupedWhere, Step } from '../feature-picks';
 import { kindLabel, kindName } from '../app-kinds';
 import { KNOWN_REFUSAL_CODES as KNOWN_CODES, unknownCodeWords } from '../refusal-fields';
 import { contextOf } from '../context';
+import { fieldProblems } from '../validation';
 import type { CommandContext, CommandInput } from '../context';
 import { clean, styleFor, unbroken, visibleLength, wrapWords } from '../style';
 import { isoTime, withIsoTimes } from '../times';
@@ -116,7 +118,7 @@ const PREFIX_LIMIT = 2;
  * don't start with `start`. Two or fewer that all match from such a Siren
  * are every request it holds, so they are the answer either way.
  */
-async function requestsStartingWith(run: CommandContext, start: string): Promise<string[] | undefined> {
+async function requestsStartingWith(run: Pick<CommandContext, 'siren'>, start: string): Promise<string[] | undefined> {
   let rows: AppRequestRecord[];
   try {
     rows = await run.siren().apps.requests.list({ idPrefix: `apr_${start}` });
@@ -158,9 +160,9 @@ async function requestIdFor(run: CommandContext, typed: string, org: string): Pr
 }
 
 /** How a command prints a request id: short, or whole on a Siren that can't find a request by its start. */
-type IdLabel = (id: string) => string;
+export type IdLabel = (id: string) => string;
 
-const whole: IdLabel = (id) => id;
+export const whole: IdLabel = (id) => id;
 
 /**
  * How to print request ids against this Siren: {@link shortId} when one
@@ -168,10 +170,21 @@ const whole: IdLabel = (id) => id;
  * can't, so the tool never prints a short id that no command could find.
  * A start the person typed was found that way already, so it costs no call.
  */
-async function idLabelFor(run: CommandContext, sample: string, typed?: string): Promise<IdLabel> {
+export async function idLabelFor(run: Pick<CommandContext, 'siren'>, sample: string, typed?: string): Promise<IdLabel> {
   if (typed !== undefined && !REQUEST_ID.test(typed)) return shortId;
   const ids = await requestsStartingWith(run, shortId(sample)).catch(() => undefined);
   return ids?.length === 1 && ids[0] === sample ? shortId : whole;
+}
+
+/**
+ * {@link idLabelFor} asked once per run, at the first request id, for a
+ * command that prints ids as they come, such as `listen` and `logs tail`.
+ * Every later id takes the same answer, so a run costs Siren one
+ * `idPrefix` call at most.
+ */
+export function idLabeller(run: Pick<CommandContext, 'siren'>): (sample: string) => Promise<IdLabel> {
+  let label: Promise<IdLabel> | undefined;
+  return (sample) => (label ??= idLabelFor(run, sample).catch(() => whole));
 }
 
 /** Enough of `id` to tell it from the others that start with `start`. */
@@ -1162,6 +1175,9 @@ function dataLines(out: Style, entries: ReadonlyArray<readonly [string, unknown]
   return lines;
 }
 
+/** The fields of an ask's data that hold an amount in the currency's smallest unit. */
+const AMOUNT_WORDS = ['value', 'amount', 'total', 'subtotal', 'pool'];
+
 /**
  * The data with each record on one line: an object under a top-level key
  * reads as `id 7605, status complete, total 2000`, a record inside it, such
@@ -1175,15 +1191,26 @@ function briefData(entries: ReadonlyArray<readonly [string, unknown]>): Array<re
     if (Array.isArray(value)) return `(${value.length})`;
     if (typeof value === 'object' && value !== null) {
       const { id, amount, currency } = value as Record<string, unknown>;
-      if (typeof amount === 'number' && typeof currency === 'string') return `${amount} ${currency}`;
+      if (typeof amount === 'number' && typeof currency === 'string') return moneyText(amount, currency, undefined) ?? `${amount} ${currency}`;
       return typeof id === 'string' || typeof id === 'number' ? String(id) : `(${Object.keys(value).length} fields)`;
     }
     return scalarText(value);
   };
-  const line = (record: Record<string, unknown>) =>
-    Object.entries(record)
-      .map(([key, value]) => `${key} ${short(value)}`)
+  // Every-command run, round 2, B7: an amount reads as money with its currency, as "value $22.35 USD", since a bare
+  // 2235 reads as dollars. The fields that named the currency go, as the amount carries it.
+  const codeOf = (record: Record<string, unknown>): string | undefined => {
+    const named = record.currency ?? record.units;
+    if (typeof named === 'string') return named;
+    return typeof named === 'object' && named !== null && typeof (named as { id?: unknown }).id === 'string' ? (named as { id: string }).id : undefined;
+  };
+  const line = (record: Record<string, unknown>) => {
+    const code = codeOf(record);
+    const money = new Map(Object.entries(record).flatMap(([key, value]) => (AMOUNT_WORDS.includes(key) && code !== undefined ? [[key, moneyText(value, code, undefined)] as const] : [])).filter((entry): entry is readonly [string, string] => entry[1] !== undefined));
+    return Object.entries(record)
+      .filter(([key]) => money.size === 0 || (key !== 'currency' && key !== 'units'))
+      .map(([key, value]) => `${key} ${money.get(key) ?? short(value)}`)
       .join(', ');
+  };
   return entries.map(([key, value]) => {
     if (Array.isArray(value) && value.some((item) => typeof item === 'object' && item !== null && !Array.isArray(item))) {
       return [key, Object.fromEntries(value.map((item, at) => [String(at + 1), typeof item === 'object' && item !== null && !Array.isArray(item) ? line(item as Record<string, unknown>) : item]))] as const;
@@ -1381,6 +1408,8 @@ function sentence(text: string): string {
  */
 function answerRefusal(run: ReturnType<typeof contextOf>, error: unknown, id: string, tell = false): unknown {
   if (!(error instanceof SirenError) || error.statusCode === undefined) return error;
+  // A validation failure prints one row a field, as every command prints it (run.ts asRefusal).
+  if (fieldProblems(error).length > 0) return error;
   const code = appErrorCode(error);
   if (code === AppErrorCode.NotNeedingAttention) {
     return new CliRefusal("This request doesn't need an answer.", { why: error.message, fix: run.command('apps requests --attention'), fixWords: 'to list the ones that do' });

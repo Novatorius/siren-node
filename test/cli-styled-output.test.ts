@@ -80,10 +80,11 @@ describe('siren apps init: the success output', () => {
     expect(h.err()).toBe(
       [
         'Next',
-        '  siren apps apply   once SIREN_APP_URL is set',
+        '  siren apps apply   once SIREN_APP_URL in .env names your https handler',
         '',
-        'Set SIREN_APP_URL in .env to the https address of your handler.',
-        'Add features in siren.app.json. Your editor completes them.',
+        // Review round 2, C2-8: through a pipe a tip stays on one line.
+        "On a sandbox with Siren's developer tools, the listen command can forward requests to your machine instead, and apply says whether this one has them.",
+        'Add features in siren.app.json. siren apps kinds lists the kinds.',
         '',
       ].join('\n'),
     );

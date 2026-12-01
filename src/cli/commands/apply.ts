@@ -18,9 +18,11 @@ import { APP_KINDS, kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
 import { askProgramId, askProgramsOf, awardSale, shortId } from './requests';
 import { askOrg, findOrg, membershipsOf, orgList } from '../org';
-import { askStanding, paysNoConversionType, pickingRecords, pickingWords, recordsPicking, unpickLine, unpickedSummary } from '../feature-picks';
+import { askStanding, paysNoConversionType, pickingRecords, pickingWords, recordsPicking, unpickLines, unpickedSummary } from '../feature-picks';
 import type { PickingRecord } from '../feature-picks';
 import { clean, printReport, styleFor, unbroken, visibleLength, wrapWords } from '../style';
+import { DEV_TOOLS_WORDS } from '../sandboxes';
+import { SANDBOX_BASE_URL } from '../../http';
 import { isoTime, withIsoTimes } from '../times';
 import type { Style } from '../style';
 import type { CommandContext, CommandInput } from '../context';
@@ -100,6 +102,8 @@ export async function appsInit(input: CommandInput): Promise<number> {
   }
   const missing = await keepEnvFilesOutOfGit(io.cwd);
   const style = styleFor(io, 'stdout', {});
+  // Live when --live was typed, or when the Siren a hint reaches is live, as after a live login: the hints then carry --live (review round 1, C10).
+  const live = values.live === true || /(?:^| )--live(?: |$)/.test(input.command('apps apply'));
   printReport(io, style, {
       headline: `Created ${style.bold(APP_FILE_NAME)}`,
       rows: [
@@ -108,9 +112,16 @@ export async function appsInit(input: CommandInput): Promise<number> {
         ['Feature', `notify · ${kindName('postConversionAction')}`],
         ...(missing.length > 0 ? [['Ignored', `${missing.join(', ')} (added to .gitignore)`] as const] : []),
       ],
+      // Review round 2, C2-2: siren listen runs on no Siren today, so init's Next never names it.
       // Review round 3, C3-12 and C3-n21: the address is said once, in a sentence, and Next holds only commands.
-      next: [{ text: style.command(input.command('apps apply')), aside: 'once SIREN_APP_URL is set' }],
-      tips: ['Set SIREN_APP_URL in .env to the https address of your handler.', `Add features in ${APP_FILE_NAME}. Your editor completes them.`],
+      // Review round 5, C5-n12: the step says what to set before it, since Next prints above the tips.
+      next: [{ text: style.command(input.command('apps apply')), aside: 'once SIREN_APP_URL in .env names your https handler' }],
+      tips: [
+        ...(live ? [] : [`On a sandbox with ${DEV_TOOLS_WORDS.name}, the listen command can forward requests to your machine instead, and apply says whether this one has them.`]),
+        // Review round 5, C5-5 and C5-n14: the file's $schema answers 404 until this version is published, so no editor completes
+        // the features yet, and the tip names the command that lists the kinds a feature takes.
+        `Add features in ${APP_FILE_NAME}. ${input.command('apps kinds')} lists the kinds.`,
+      ],
     });
   return 0;
 }
@@ -410,6 +421,7 @@ export async function appsApply(input: CommandInput): Promise<number> {
   const { shown, path, parsed, shell, session, key, params, changes, lines, envPath } = plan;
   const out = styleFor(io, 'stdout', input.values);
   const err = styleFor(io, 'stderr', input.values);
+  const listens = params.url == null && session.edition !== 'production';
   if (lines.length === 0) {
     if (json) run.print(JSON.stringify({ plan: planData(plan), applied: false }, null, 2));
     else {
@@ -461,7 +473,7 @@ export async function appsApply(input: CommandInput): Promise<number> {
     // Review round 11: Siren refuses a removal while open requests wait on the feature, and names each one.
     const waiting = waitingOf(error);
     if (waiting !== undefined) throw await waitingRefusal(run, error as SirenError, waiting, run.command(`apps apply${fileWord(input)}`));
-    throw error;
+    throw noAddressRefusal(run, error, params) ?? error;
   } finally {
     spinner?.cancel();
   }
@@ -512,8 +524,14 @@ export async function appsApply(input: CommandInput): Promise<number> {
   if (unpicked !== undefined) tips.push(clean(unpicked));
   // Review round 1, C24: name the env file the handler loads, and no server file init never wrote.
   if (app.created) tips.push(`Your handler reads its key and secret from ${envName}. With Node, start it with --env-file=${envName}.`);
-  // A read, which needs no --live.
-  const next = app.created ? [{ text: out.command(commandLine(run.target, 'apps requests --follow', false)), aside: 'watch what Siren sends it' }] : [];
+  const next = app.created
+    ? [
+        // An app with no address on a sandbox gets its requests through siren listen. Review round 1, C10: a command that runs as printed.
+        ...(listens ? [{ text: out.command(run.command('listen --forward-to localhost:3000/siren')) }] : []),
+        // A read, which needs no --live.
+        { text: out.command(commandLine(run.target, 'apps requests --follow', false)), aside: 'watch what Siren sends it' },
+      ]
+    : [];
   // Review round 2, C2-17: through a pipe the Next steps and tips go to standard error.
   run.report(out, { headline: `${app.created ? 'Made' : 'Updated'} ${out.bold(key)} in ${clean(session.orgName)}`, rows, next, tips });
   return 0;
@@ -570,12 +588,23 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   }
 
   // The shell wins over .env beside the file, as Node's --env-file and dotenv do.
-  // The shell wins over .env beside the file, as Node's --env-file and dotenv do.
   const folder = dirname(path);
   const lines = await appVariableLines(folder, '.env');
   const fromFile = Object.fromEntries(Object.entries(lines).map(([name, { value }]) => [name, value]));
   const shell = (name: string) => io.env[name] !== undefined && io.env[name] !== '';
-  const parsed = parseAppFile(text, { ...fromFile, ...Object.fromEntries(Object.entries(io.env).filter(([name]) => shell(name))) });
+  const variables = { ...fromFile, ...Object.fromEntries(Object.entries(io.env).filter(([name]) => shell(name))) };
+  let parsed = parseAppFile(text, variables);
+  // On a sandbox, siren listen carries the requests, so an app may go without a url.
+  run.appFilePath = path;
+  const withoutUrl = parsed.file === null ? parseAppFile(text, variables, { urlMayBeUnset: true }) : undefined;
+  // The edition the target reports, so a file problem shows before anyone is asked to sign in (review of PR 94).
+  // Review round 3, C3-n1: --live names a live Siren, where an app needs its url, so the file problem shows with nothing sent.
+  // Review round 4, C4-n1: a Siren that can't be reached names no edition, and the file problem shows, as a live
+  // Siren's would, in place of "Can't reach". The sandbox's own address needs no read.
+  if (withoutUrl?.file && !run.target.live) {
+    const edition = run.target.baseUrl === SANDBOX_BASE_URL ? 'sandbox' : await run.targetEdition().catch(() => undefined);
+    if (edition !== undefined && edition !== 'production') parsed = withoutUrl;
+  }
   if (parsed.file === null) {
     // Apps screen review, round 2, item 5: a value that came from .env is fixed there, so the problem names .env and its line.
     const envFile = shortPath(io.cwd, join(folder, '.env'));
@@ -606,9 +635,10 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
     });
   }
 
-  run.appFilePath = path;
   const session = await run.signedIn();
   const { key, params } = declarationFor(parsed.file);
+  // --json prints the plan and nothing else, so this line goes only to a reader.
+  if (input.values.json !== true) for (const name of parsed.unset ?? []) run.print(`${name} is not set, so ${key} has no address. On a sandbox, siren listen sends its requests to your machine.`);
   if (params.url != null && onThisMachine(params.url)) {
     // Every-command run, round 2, B33: only a Siren on this machine runs in a container here. One elsewhere can't
     // reach this machine's own address at all.
@@ -617,7 +647,7 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
         ? "siren: The app's url is on this machine's own address, which a Siren running in a container cannot reach. " +
             'Use host.docker.internal in its place, and see "Running against your own Siren Cloud" in the README.'
         : `siren: The app's url is on this machine's own address, which ${hostName(run.target.baseUrl)} cannot reach, since it runs elsewhere. ` +
-            'Give the app an https url that reaches this machine, such as a tunnel.',
+            'siren listen brings its requests here, or give the app an https url that reaches this machine.',
     );
   }
   const envPath = join(dirname(path), run.envFileName());
@@ -1936,6 +1966,8 @@ export async function inUseRefusal(run: CommandContext, key: string, error: Sire
   // Review round 2, C2-4: the refusal names each record that still picks a feature, and the line that unpicks it where this build has one.
   const picks = (app?.features ?? []).flatMap((item) => pickingRecords(item).map((use) => ({ use, ref: item.ref, kind: item.kind })));
   const steps: string[] = [];
+  /** The programs that still pay through the app once their lines run. */
+  const paying: string[] = [];
   if (picks.length > 0) {
     const names = await namedPicks(run, picks.map(({ use }) => use));
     // Review round 3, C3-3: one line per record, taking every feature of this app off it at once.
@@ -1947,23 +1979,32 @@ export async function inUseRefusal(run: CommandContext, key: string, error: Sire
       records.set(id, entry);
     }
     const groups = [...records.values()];
+    paying.push(...groups.filter(({ use, features }) => use.record === 'program' && features.some((feature) => feature.kind === 'incentiveType')).map(({ use }) => String(use.id)));
     // A deleted program still holds its picks, so it says so.
     why.splice(0, 1, ...groups.map(({ use, features }) => `${upperFirst(clean(pickingWords(use))).replace(/, deleted$/, ', though deleted,')} still selects ${listedWords(features.map((feature) => feature.ref))}.`));
     const http = createHttpTransport({ accessToken: new CallbackAccessTokenSource(() => run.accessToken(), () => run.refresh()), httpClient: run.io.httpClient, baseUrl: run.target.baseUrl });
     const read = (path: string, query: Record<string, string>) => http.requestData<unknown>({ method: 'GET', path, query, retriable: true });
-    for (const line of await Promise.all(groups.map(({ use, features }) => unpickLine(use, features, (words) => unbroken(run.command(words)), read)))) if (line !== undefined) steps.push(line);
+    for (const lines of await Promise.all(groups.map(({ use, features }) => unpickLines(use, features, (words) => unbroken(run.command(words)), read)))) if (lines !== undefined) steps.push(...lines);
   }
   if (steps.length > 0) {
+    // Review round 5, C5-4: a program that still pays through the app keeps it after the first line, so the delete
+    // waits until that program pays another way, and "then" is said only when the lines before it are enough.
     // Each record's line on its own, and the lines that end its open asks (review round 7, C7-2), then the delete,
-    // with turning it off as the other way. Review round 11: the requests come first, since Siren refuses to move a
-    // program off the app while one of its asks waits.
+    // with turning it off as the other way. The delete's lead names the asks the close lines end.
+    // Review round 8, C8-n1: with more open asks than close lines, the lead waits for every one, so the delete it prints runs.
+    // Review round 11: the requests come first, since Siren refuses to move a program off the app while one of its asks waits.
+    // Review round 12, R12-n4: the requests Siren lists clear by an answer or a send as well as a close. An older
+    // Siren's asks get close lines only, so they are closed.
+    const done = listed === undefined ? 'closed' : 'cleared';
+    const closed = ending.rest > 0 ? (listed === undefined ? ' and every open ask is closed' : ' and every open request is cleared') : ending.closing.length === 0 ? '' : ` and ${ending.closing.length === 1 ? `${ending.closing[0]!} is` : `${listedWords(ending.closing)} are`} ${done}`;
     return new CliRefusal(headline, {
       why: why.join(' '),
       steps: listed === undefined ? [...steps, ...ending.steps] : [...ending.steps, ...steps],
-      fixLead: thenRun,
-      fix: deleteAgain,
-      fixWords: 'again',
-      ...(status === 'inactive' ? {} : { note: `${run.command(`apps off ${key}`)} turns it off instead, and keeps what it already did.` }),
+      ...(paying.length === 0
+        ? { fixLead: thenRun, fix: deleteAgain, fixWords: 'again' }
+        : { fixLead: `Once ${paying.length === 1 ? `program ${paying[0]} pays` : `programs ${listedWords(paying)} pay`} another way${closed}, run`, fix: deleteAgain }),
+      // Review round 5, C5-6: the other way in one short line.
+      ...(status === 'inactive' ? {} : { note: `${run.command(`apps off ${key}`)} turns it off and keeps what it did.` }),
     });
   }
   const change = 'change each record that selects those features to another choice, then run';
@@ -2013,7 +2054,7 @@ interface ShownSecrets {
  * the file is revoked. Never
  * prints either value, and answers false.
  */
-async function saveSecrets(run: CommandContext, key: string, envPath: string, secrets: ShownSecrets, revoked: boolean): Promise<string | false> {
+export async function saveSecrets(run: CommandContext, key: string, envPath: string, secrets: ShownSecrets, revoked: boolean): Promise<string | false> {
   const { rawKey, signingSecret } = secrets;
   const both = rawKey !== undefined && signingSecret !== undefined;
   try {
@@ -2153,4 +2194,24 @@ async function isFile(path: string): Promise<boolean> {
 function keyFromFolder(cwd: string): string {
   const key = basename(cwd).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64).replace(/-+$/, '');
   return key === '' || key === 'requests' ? 'my-app' : key;
+}
+
+/**
+ * Review round 1, C2: a Siren that has no `siren listen` yet refuses an app
+ * with features and no address, 409 `app_features_need_key_and_address`
+ * (AppsOwnPartsFlowTest.php). Siren's sentence says what it lacks, not what
+ * to do, so the tool says the fix: the address in SIREN_APP_URL. Undefined
+ * for any other error, which prints as it always does.
+ */
+function noAddressRefusal(run: CommandContext, error: unknown, params: Plan['params']): CliRefusal | undefined {
+  if (params.url != null || appErrorCode(error) !== 'app_features_need_key_and_address') return undefined;
+  const data = (error as { data?: unknown }).data;
+  const missing = typeof data === 'object' && data !== null ? (data as { missing?: unknown }).missing : undefined;
+  if (Array.isArray(missing) && !missing.includes('address')) return undefined;
+  return new CliRefusal(`${hostName(run.target.baseUrl)} needs an address for an app with features, so nothing was sent.`, {
+    why: "This Siren doesn't have siren listen yet, so the app can't go without one.",
+    fixLead: "Set SIREN_APP_URL to your handler's https address in .env, then run",
+    fix: run.command('apps apply'),
+    fixWords: 'again',
+  });
 }

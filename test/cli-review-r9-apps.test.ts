@@ -105,7 +105,7 @@ describe('review round 9, C9-1: the archive plan, now a refusal Siren gives whil
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
     const out = flat(h.out());
     expect(out).toContain('removes feature pays (incentiveType): Siren refuses to archive it while 1 app request is open on it');
-    expect(out).toContain(`Ask 2f353273 about sale 7753 waits on program 65, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it: Restore program 65 in the dashboard and turn it on, since a restored program comes back off. siren apps answer 2f353273 --body '{"outcome":"none"}' --base-url ${UAT} --live Or close it, which can't be undone and sets the sale aside: siren apps close 2f353273 --yes --base-url ${UAT} --live`);
+    expect(out).toContain(`Ask 2f353273 about sale 7753 waits on program 65, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it: siren programs bulk restore 65 --yes --base-url ${UAT} --live siren programs update 65 -d status=active --base-url ${UAT} --live siren apps answer 2f353273 --body '{"outcome":"none"}' --base-url ${UAT} --live Or close it, which can't be undone and sets the sale aside: siren apps close 2f353273 --yes --base-url ${UAT} --live`);
     expect(out).not.toContain('wait on a person');
   });
 

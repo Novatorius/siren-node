@@ -80,11 +80,11 @@ const flat = (text: string) => text.replace(/\n {2,}/g, ' ');
  * The program's steps as this branch words them. feat/apps sends a person to the dashboard, and pkt/cli-lean, which
  * has the record commands, gives them as commands, so a merge up changes only these two.
  */
-const TURN_ON = 'Turn program 77 on in the dashboard.';
-const RESTORE = 'Restore program 77 in the dashboard and turn it on, since a restored program comes back off.';
-/** The same steps as the strand guard's lines print them, one to a line under the request's sentence (review round 12). */
-const GUARD_TURN_ON = `  ${TURN_ON}`;
-const GUARD_RESTORE = `  ${RESTORE}`;
+const TURN_ON = `siren programs update 77 -d status=active${LIVE} turns it on.`;
+const RESTORE = `siren programs bulk restore 77 --yes${LIVE} restores program 77.\nsiren programs update 77 -d status=active${LIVE} then turns it on, since a restored program comes back off.`;
+/** The same steps as the strand guard's lines print them, one command to a line under the request's sentence (review round 12). */
+const GUARD_TURN_ON = `  siren programs update 77 -d status=active${LIVE}`;
+const GUARD_RESTORE = `  siren programs bulk restore 77 --yes${LIVE}\n  siren programs update 77 -d status=active${LIVE}`;
 
 /** A strand guard refusal as PR 1188's 76a3212fa0 sends it. */
 function waiting(message: string, reason: string, requests: Array<{ id: string; mode: string; feature: string; saleId: number | null }>, code = 'app_requests_waiting', more: Record<string, unknown> = {}) {

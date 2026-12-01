@@ -112,7 +112,8 @@ describe('review round 3, the small findings on feat/apps', () => {
     const h = harness([reply(404, { error: { message: 'Not found.', context: [] } })]);
     h.signedIn();
     expect(await h.run(['apps', 'requests'])).toBe(1);
-    expect(h.err()).toContain('Check the command and the Siren it went to.');
+    // Every-command run, round 2, B40: a 404 says what to check.
+    expect(h.err()).toContain('Check the id and the organization it is in.');
     expect(h.err()).not.toContain('Fix what it names');
   });
 
@@ -144,8 +145,7 @@ describe('review round 3, the small findings on feat/apps', () => {
   it('C3-n21: init says where SIREN_APP_URL goes in a sentence, and Next holds the command', async () => {
     const h = harness([]);
     expect(await h.run(['apps', 'init', '--key', APP_KEY]), h.err()).toBe(0);
-    expect(h.err()).toContain('Next\n  siren apps apply   once SIREN_APP_URL is set\n');
-    expect(h.err()).toContain('Set SIREN_APP_URL in .env to the https address of your handler.');
+    expect(h.err()).toContain(`Next\n  siren apps apply   once SIREN_APP_URL in .env names your https handler\n`);
     expect(h.err().match(/https/g)).toHaveLength(1);
   });
 
