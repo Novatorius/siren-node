@@ -240,10 +240,11 @@ describe('siren get, post, put, patch and delete', () => {
   });
 
   it('refuses a raw delete that names no record, before asking or sending', async () => {
-    for (const path of ['/programs', '/coupon-codes', '/programs/7/frobnicate']) {
+    // Every-command run, round 2, B23: /coupon-codes finds its record by query, so it names the key it needs.
+    for (const [path, said] of [['/programs', 'needs a path that names one record'], ['/coupon-codes', 'needs -d code=...'], ['/programs/7/frobnicate', 'needs a path that names one record']] as const) {
       const h = signedInLive([reply(200, {})], { env: { SIREN_BASE_URL: LIVE }, interactive: true, typed: ['programs'] });
       expect(await h.run(['delete', path, '--live']), path).toBe(2);
-      expect(h.err(), path).toContain('needs a path that names one record');
+      expect(h.err(), path).toContain(said);
       expect(h.prompts, path).toEqual([]);
       expect(h.paths(), path).toEqual([]);
     }

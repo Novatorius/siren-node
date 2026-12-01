@@ -196,7 +196,8 @@ describe('review round 3, C3-12: the output a developer reads most is shorter', 
     h.signedIn();
     expect(await h.run(['apps', 'requests', request.id]), h.err()).toBe(0);
     const shown = h.out().slice(h.out().indexOf('DATA'));
-    expect(shown).toContain('  transaction  id 7605, status complete, currency USD, total 2000, lines (1)\n');
+    // Every-command run, round 2, B7: an amount reads as money, with its currency, never as 2000 that looks like dollars.
+    expect(shown).toContain('  transaction  id 7605, status complete, total $20.00 USD, lines (1)\n');
     expect(shown).toContain('    1  engagementId 41623, collaboratorId 484, score 100\n');
     expect(shown).not.toContain('symbol');
     expect(shown.trimEnd().split('\n').length).toBeLessThanOrEqual(8);

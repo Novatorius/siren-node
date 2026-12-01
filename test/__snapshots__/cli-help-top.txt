@@ -70,11 +70,13 @@ CONDITION SETS
   condition-sets conditions  List the conditions a set can use
 
 ENROLLERS
-  enrollers list      List the enrollers
-  enrollers get       Show one enroller
-  enrollers log       Show what an enroller did
-  enrollers run       Run an enroller now
-  enrollers create    Make an enroller from JSON
+  enrollers list        List the enrollers
+  enrollers get         Show one enroller
+  enrollers log         Show what an enroller did
+  enrollers run         Run an enroller now
+  enrollers create      Make an enroller from JSON
+  enrollers activate    Turn an enroller on
+  enrollers deactivate  Turn an enroller off
 
 RECORDS
   <resource> <op>     List, get, create, update or delete a record

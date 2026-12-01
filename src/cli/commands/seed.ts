@@ -2,7 +2,7 @@ import { readObject, writeRecord } from '../../resources/record-requests';
 import { contextOf } from '../context';
 import type { CommandInput } from '../context';
 import { orgScope } from '../org';
-import { onSandbox, orNotYet } from '../sandboxes';
+import { counted, onSandbox, orNotYet } from '../sandboxes';
 import { clean, styleFor } from '../style';
 import { SirenError } from '../../errors';
 import { CliRefusal, CliUsageError } from '../targets';
@@ -97,7 +97,8 @@ export async function seed(input: CommandInput): Promise<number> {
     else
       input.io.stdout(
         style.report({
-          headline: `Queued ${queued.sales} sample sales for ${style.bold(slug)}`,
+          // Every-command run, round 2, B34: one sale in the singular.
+          headline: `Queued ${counted(queued.sales, 'sample sale', 'sample sales')} for ${style.bold(slug)}`,
           rows: [['Job', clean(queued.jobId)], ['Months', String(queued.months)]],
           tips: [`Siren answers GET /jobs/${clean(queued.jobId)} with its progress.`],
         }),
@@ -105,7 +106,7 @@ export async function seed(input: CommandInput): Promise<number> {
     return 0;
   }
 
-  const progress = json ? null : style.spinner(`Seeding ${slug}: 0 of ${queued.sales} sales`, (chunk) => input.io.stdout(chunk));
+  const progress = json ? null : style.spinner(`Seeding ${slug}: 0 of ${queued.sales} sales`, (chunk) => input.io.stdout(chunk), (chunk) => input.io.stderr(chunk));
   const read = () => readObject<SeedJob>(http, `/jobs/${encodeURIComponent(queued.jobId)}`);
   const ended = (status: string) => status === 'complete' || status === 'failed';
   // Read once at once: a Siren that runs tasks in the request answers a seed that has already ended.

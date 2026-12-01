@@ -383,10 +383,10 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
     expect(h.credentials().sessions[SANDBOX_BASE_URL]?.envFiles).toEqual({ [KEY]: join(h.cwd, '.env.sandbox') });
   });
 
-  it('says once, before sending, that a Siren in a container cannot reach an app on localhost, and names host.docker.internal', async () => {
+  it('says once, before sending, that a Siren elsewhere cannot reach an app on localhost (every-command run, round 2, B33)', async () => {
     const NOTE =
-      "siren: The app's url is on this machine's own address, which a Siren running in a container cannot reach. " +
-      'Use host.docker.internal in its place, and see "Running against your own Siren Cloud" in the README.\n';
+      "siren: The app's url is on this machine's own address, which sandbox.sirenaffiliates.com cannot reach, since it runs elsewhere. " +
+      'siren listen brings its requests here, or give the app an https url that reaches this machine.\n';
     for (const url of ['http://localhost:8787', 'http://127.0.0.1:8787/siren', 'http://localhost']) {
       const h = harness([appMissing(), reply(201, { ...app, rawKey: RAW_KEY, signingSecret: SIGNING_SECRET })], { env: { SIREN_APP_URL: url } });
       h.signedIn();
@@ -394,7 +394,7 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
       expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
       // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips follow the note on standard error.
       expect(h.err().startsWith(NOTE), h.err()).toBe(true);
-      expect(h.err().split("which a Siren running in a container cannot reach").length, url).toBe(2);
+      expect(h.err().split('cannot reach').length, url).toBe(2);
       // A new app's plan shows the address's scheme and host since CLI pass 1 (finding 6), and nothing after them.
       expect(h.printed().replaceAll(new URL(url).origin, ''), url).not.toContain(url);
     }
@@ -405,6 +405,15 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
       expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
       expect(h.err(), url).not.toContain('cannot reach');
     }
+  });
+
+  it('says a Siren in a container on this machine cannot reach localhost, and names host.docker.internal', async () => {
+    const LOCAL = 'http://localhost:8080/siren/v1';
+    const h = harness([appMissing(), reply(201, { ...app, rawKey: RAW_KEY, signingSecret: SIGNING_SECRET })], { env: { SIREN_APP_URL: 'http://localhost:8787', SIREN_BASE_URL: LOCAL } });
+    h.signedIn({ [LOCAL]: session({ baseUrl: LOCAL }) });
+    h.write('siren.app.json', exampleFile);
+    expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
+    expect(h.err()).toContain('which a Siren running in a container cannot reach. Use host.docker.internal in its place');
   });
 
   it('leaves the env file as it is when a later apply answers no secret, and says when this machine holds no key', async () => {

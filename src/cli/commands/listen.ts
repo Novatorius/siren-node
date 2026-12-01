@@ -355,7 +355,16 @@ export async function listen(input: CommandInput): Promise<number> {
           note: 'To listen again, ask whoever runs this Siren to set SIREN_LISTEN_ALLOWED=1, or give the app a url and run siren apps apply.',
         });
       }
-      if (code === 'listen_session_replaced' || code === 'listen_session_ended' || code === 'listen_session_not_found') throw error;
+      // Every-command run, round 2, B40: another listen owns the app now, which nothing in this one can fix.
+      if (code === 'listen_session_replaced') {
+        throw new CliRefusal(`Another siren listen took over this app, so this session for ${appKey} ended.`, {
+          why: 'Siren sends each app\'s requests to one listen session at a time, and the newest one has them now.',
+          fixLead: 'Stop the other one first, then run',
+          fix: run.command(`listen --app ${appKey}`),
+          fixWords: 'again',
+        });
+      }
+      if (code === 'listen_session_ended' || code === 'listen_session_not_found') throw error;
       if (!(error instanceof ConnectionError || error instanceof ApiError)) throw error;
       outOfReachSince ??= io.now();
       if (io.now() - outOfReachSince >= OUT_OF_REACH_MS) {

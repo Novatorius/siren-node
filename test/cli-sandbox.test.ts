@@ -617,7 +617,8 @@ describe('sandbox: siren sandbox inbox', () => {
     expect(h.paths()).toEqual(['GET /sandbox/inbox']);
     expect(new URL(h.http.requests[0]!.url).searchParams.get('number')).toBe('5');
     expect(h.err()).toContain("1 email in acme's sandbox inbox");
-    expect(h.out()).toMatch(/#31\t2026-11-24 17:40\tana@example\.com\tYour commission was approved/);
+    // Every-command run, round 2, B39: through a pipe a time is ISO 8601 with its offset, as a list's are.
+    expect(h.out()).toMatch(/#31\t2026-11-24T17:40:00(Z|\+00:00)\tana@example\.com\tYour commission was approved/);
     expect(h.err()).toContain('siren sandbox inbox --org acme 31');
 
     const one = harness([reply(200, { ...email, text: 'Your commission of $12.00 was approved.', html: '<p>…</p>', headers: {} })], { env: { SIREN_ORG: '3' } });

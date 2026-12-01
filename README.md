@@ -2307,6 +2307,8 @@ takes them out, when something happens to them, such as starting to match a cond
 | `siren enrollers log <id>` | Shows what an enroller did, newest first. |
 | `siren enrollers run <id>` | Says how many people a run would move, asks, then runs the enroller on everyone who matches now. `--yes` skips the question. |
 | `siren enrollers create <file\|->` | Makes an enroller from JSON, in the fields `siren enrollers get <id> --json` shows. |
+| `siren enrollers activate <id>` | Turns an enroller on. A new enroller is a draft, and runs only once it is active. |
+| `siren enrollers deactivate <id>` | Turns an enroller off. It keeps its settings. |
 
 A set needs a plan that includes condition sets, and an enroller a plan that includes enrollers.
 Enrollers arrive in a newer Siren than condition sets. A Siren without one of them, or a plan

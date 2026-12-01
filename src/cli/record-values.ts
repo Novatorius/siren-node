@@ -158,7 +158,8 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
   conversions: {
     engagementId: { words: 'The id of the engagement it converts, a whole number. siren engagements list shows them', sample: 41287 },
   },
-  'credit-holds': { currency: CURRENCY },
+  // Every-command run, B19: Siren keeps credit only in an organization's internal currencies, so USD is refused.
+  'credit-holds': { currency: { words: "The code of one of the organization's internal currencies, such as PTS. Credit is kept only in those. siren get /registries/currencies lists them", sample: 'PTS' } },
   autofulfillers: {
     currency: CURRENCY,
     method: { words: 'The fulfillment method, such as paypal or credit', sample: 'paypal' },
@@ -205,6 +206,38 @@ export const OPEN_BODY_FIELDS: Readonly<Record<string, ReadonlyArray<readonly [s
     ['integration', { words: 'The store integration the code belongs to, such as woocommerce', sample: 'woocommerce', required: true }],
     ['propertyId', { words: 'The id of the store, a whole number. siren properties list shows them', sample: 1, required: true }],
     ['holderId', { words: 'The id of the collaborator the code credits, a whole number, or leave it out' }],
+  ],
+  // Every-command run, B17: SendMoveEmails, AddProduct, CreateProperty and NotificationRules::create, whose bodies openapi leaves open.
+  'move-emails POST': [
+    ['collaboratorIds', { words: 'A JSON list of the ids of the collaborators to email, at most 100, such as [12,14]. siren collaborators list shows them', sample: [12], required: true }],
+    ['again', { words: 'true to email someone who has had it already' }],
+  ],
+  'products POST': [
+    ['propertyId', { words: 'The id of the store, a whole number. siren properties list shows them', sample: 1, required: true }],
+    ['integration', { words: 'The store integration the product belongs to, such as stripe', sample: 'stripe', required: true }],
+    ['platformId', { words: "Text, the store's own id for the product", sample: 'prod_123', required: true }],
+    ['name', { words: 'Text, the product name', sample: 'Linen throw', required: true }],
+  ],
+  'properties POST': [
+    ['name', { words: 'Text, the website or storefront name', sample: 'Main shop', required: true }],
+    ['kind', { words: 'site or storefront (site)' }],
+    ['siteUrl', { words: 'The address, starting with http:// or https://', sample: 'https://shop.example.com' }],
+  ],
+  'notifications POST': [
+    ['event', { words: 'The event that sends it, such as applied. siren get /notifications --json lists the events', sample: 'applied', required: true }],
+    ['audience', { words: 'Who it emails, such as custom with customAddress', sample: 'custom' }],
+    ['customAddress', { words: 'The email address a custom audience gets', sample: 'team@example.com' }],
+    ['name', { words: 'Text, the name the dashboard shows' }],
+    ['subject', { words: 'Text, the email subject', sample: 'New application', required: true }],
+    [
+      'body',
+      {
+        words: 'An editor document as JSON, such as {"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hello"}]}]}. --data @file.json is easier',
+        sample: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello' }] }] },
+        required: true,
+      },
+    ],
+    ['enabled', { words: 'true or false' }],
   ],
   // UpdateCoupon: who the coupon credits, or the code the merchant knows it by.
   'coupons PATCH': [

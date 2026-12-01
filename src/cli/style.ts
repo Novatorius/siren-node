@@ -424,9 +424,11 @@ export class Style {
    * clears it for one ✓ or ✗ line and shows the cursor again. Plain, it
    * writes the words once, and `stop` writes the last line.
    */
-  spinner(text: string, write: (text: string) => void): Spinner {
+  spinner(text: string, write: (text: string) => void, note: (text: string) => void = write): Spinner {
+    // Every-command run, round 2, B43: through a pipe the line that says work has started goes to `note`, standard
+    // error, so standard output carries the result alone.
     if (!this.rich) {
-      write(`${text}...\n`);
+      note(`${text}...\n`);
       return { update: () => undefined, stop: (_ok, line) => write(`${line}\n`), cancel: () => undefined };
     }
     let words = text;

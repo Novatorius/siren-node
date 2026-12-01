@@ -1092,7 +1092,7 @@ const R14_VIEWS: Record<string, string> = {
     `  program         id 48, name CLI review r6, units USD\n` +
     `  conversionType  sale\n` +
     `  opportunity     id 39798\n` +
-    `  transaction     id 7658, status complete, units USD, currency USD, total 500, lines (1)\n` +
+    `  transaction     id 7658, status complete, total $5.00 USD, lines (1)\n` +
     `  binding         null\n` +
     `  engagements\n` +
     `    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n` +
@@ -1133,7 +1133,7 @@ const R14_VIEWS: Record<string, string> = {
     `  program         id 48, name CLI review r6, units USD\n` +
     `  conversionType  sale\n` +
     `  opportunity     id 39798\n` +
-    `  transaction     id 7658, status complete, units USD, currency USD, total 500, lines (1)\n` +
+    `  transaction     id 7658, status complete, total $5.00 USD, lines (1)\n` +
     `  binding         null\n` +
     `  engagements\n` +
     `    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n` +
@@ -1161,7 +1161,7 @@ const R14_VIEWS: Record<string, string> = {
     `  program         id 48, name CLI review r6, units USD\n` +
     `  conversionType  sale\n` +
     `  opportunity     id 39798\n` +
-    `  transaction     id 7658, status complete, units USD, currency USD, total 500, lines (1)\n` +
+    `  transaction     id 7658, status complete, total $5.00 USD, lines (1)\n` +
     `  binding         null\n` +
     `  engagements\n` +
     `    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n` +
@@ -1255,7 +1255,7 @@ const R16_CELLS: Array<{ name: string; argv: string[] }> = [
 ];
 const R16_VIEWS: Record<string, string> = {
   'R16-n1, the view of a grouped held answer':
-    `apr_488bcfb68006a89f756252e1b0a39c4c\n\n  State     needs attention: Program 48 is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. The ask already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.\n  Kind      ask · Incentive structure (incentiveType)\n  App       cli-review-r6 · pays (app:74)\n  About     sale 7658\n  Created   2026-11-29T06:54:00+00:00\n  Answer    {"outcome":"none"}\n  From      user:1 at 2026-11-30T07:14:58+00:00\n\nSENDS\nSiren hasn't sent it yet.\n\nDATA\n  reason          sale\n  program         id 48, name CLI review r6, units USD\n  conversionType  sale\n  opportunity     id 39798\n  transaction     id 7658, status complete, units USD, currency USD, total 500, lines (1)\n  binding         null\n  engagements\n    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n\nsiren apps resend 488bcfb6${LIVE} applies it now, or its refusal names the program to turn on.\n`,
+    `apr_488bcfb68006a89f756252e1b0a39c4c\n\n  State     needs attention: Program 48 is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. The ask already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.\n  Kind      ask · Incentive structure (incentiveType)\n  App       cli-review-r6 · pays (app:74)\n  About     sale 7658\n  Created   2026-11-29T06:54:00+00:00\n  Answer    {"outcome":"none"}\n  From      user:1 at 2026-11-30T07:14:58+00:00\n\nSENDS\nSiren hasn't sent it yet.\n\nDATA\n  reason          sale\n  program         id 48, name CLI review r6, units USD\n  conversionType  sale\n  opportunity     id 39798\n  transaction     id 7658, status complete, total $5.00 USD, lines (1)\n  binding         null\n  engagements\n    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n\nsiren apps resend 488bcfb6${LIVE} applies it now, or its refusal names the program to turn on.\n`,
   'R16-n1, explain of a grouped held answer':
     `sale 7658 · Order, $5.00 USD\n\n  CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. Its request already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.\n  Send it to apply the answer now, or to see which program to turn on:\n  siren apps resend 488bcfb6${LIVE}\n\n  1  engagement 41647  cli-review-r6@example.com (collaborator 496) on CLI review r6 (program 48), not credited yet\n\nApps\n  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658\n  siren apps requests 488bcfb6${READ}\n\nhttps://uat.example.com/transactions/7658?org=uat-org\n`,
   'R16-1, a second answer':

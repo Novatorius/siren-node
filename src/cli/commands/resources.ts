@@ -246,6 +246,9 @@ const LIST_FIELDS: Readonly<Record<string, readonly string[]>> = {
 /** What `programs get` asks for: Siren's default fields for one program, with its incentive's settings and the actions it picks. */
 const PROGRAM_FIELDS = ['id', 'name', 'description', 'status', 'units', 'incentiveType', 'incentiveTypeArgs', 'incentiveResolverType', 'postConversionActions', 'createdDate', 'modifiedDate'];
 
+/** What `transactions get` asks for: what the list shows, with where the sale came from and whether it is a test. */
+const TRANSACTION_FIELDS = ['id', 'status', 'totalValue', 'currency', 'source', 'isTest', 'dateCreated'];
+
 /** The statuses `programs list` reads when --status names none: all but deleted. */
 const LISTED_PROGRAMS = 'active,inactive,draft';
 
@@ -335,8 +338,11 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
         options,
         flags,
         examples: [
-          method === 'GET' ? 'siren get /programs --limit 5' : method === 'DELETE' ? 'siren delete /programs/12' : `siren ${verb} /programs${method === 'POST' ? '' : '/12'} -d name="Referral program"`,
+          // Every-command run, B24: PATCH goes to a route that serves it, since /programs/12 takes PUT.
+          method === 'GET' ? 'siren get /programs --limit 5' : method === 'DELETE' ? 'siren delete /programs/12' : method === 'PATCH' ? 'siren patch /coupons/12 -d holderId=14' : `siren ${verb} /programs${method === 'POST' ? '' : '/12'} -d name="Referral program"`,
           // The fix walk sent this body on PR 1188's preview, and Siren asked the program's app.
+          // Every-command run, B23: a route that finds its record by query takes the keys with -d.
+          ...(method === 'DELETE' ? ['siren delete /collaborator-programs -d collaboratorId=4 -d programId=21'] : []),
           ...(method === 'POST' ? ['siren post /event/sale -d source=my-shop -d externalId=order-1001 -d total=20.00 -d currency=USD -d trackingId=39797 --live'] : []),
         ],
         positionals: [1, 1],
@@ -684,7 +690,7 @@ interface Plan {
 /** `siren get|post|put|patch|delete <path>`. */
 async function sendRaw(input: CommandInput, method: HttpMethod): Promise<number> {
   const { path, query } = apiPath(input.args[0]!);
-  const deleteId = method === 'DELETE' ? recordIdOf(path) : undefined;
+  const deleteId = method === 'DELETE' ? recordIdOf(path, { ...query, ...Object.fromEntries(pairs(input)) }) : undefined;
   const matched = routeOf(method, path);
   if (matched !== undefined && method !== 'GET' && method !== 'DELETE') checkFieldValues(input, matched.resource, matched.route, `${method.toLowerCase()} ${path}`.replace(/^(\S+) .*$/, '$1'));
   const fields = method === 'GET' ? fieldsOf(input.values.fields) : undefined;
@@ -704,20 +710,47 @@ async function sendRaw(input: CommandInput, method: HttpMethod): Promise<number>
 }
 
 /**
- * The id of the record a raw delete removes: the value at the last parameter
- * of the DELETE route in openapi.json that the path matches. A path that
- * matches no DELETE route, or one whose route has no parameter, names no
- * record, and is refused before anything is asked or sent.
+ * The DELETE routes Siren finds a record by its query, and the keys each
+ * requires, from openapi.json (every-command run, B23). DELETE /test-sales
+ * is left out, since it clears every test sale, and the tool never sends it.
  */
-export function recordIdOf(path: string): string {
+const KEYED_DELETES: Readonly<Record<string, readonly string[]>> = {
+  '/collaborator-aliases': ['code', 'type'],
+  '/collaborator-programs': ['collaboratorId', 'programId'],
+  '/coupon-codes': ['code'],
+  '/mappings': ['localType'],
+};
+
+/** The DELETE route in openapi.json a path matches, the one with the most fixed segments, or undefined. */
+function deleteRouteOf(path: string): DeleteRoute | undefined {
   const given = path.split('/').filter(Boolean);
   const matches = DELETE_ROUTES.filter((route) => {
     const parts = route.path.split('/').filter(Boolean);
     return parts.length === given.length && parts.every((part, i) => /^\{[^}]+\}$/.test(part) || part === given[i]);
   });
-  // A route with more fixed segments is the closer match.
   const fixed = (route: DeleteRoute) => route.path.split('/').filter((part) => part !== '' && !part.startsWith('{')).length;
-  const route = matches.sort((a, b) => fixed(b) - fixed(a))[0];
+  return matches.sort((a, b) => fixed(b) - fixed(a))[0];
+}
+
+/**
+ * The id of the record a raw delete removes: the value at the last parameter
+ * of the DELETE route in openapi.json that the path matches. A route Siren
+ * finds the record on by its query, such as DELETE /collaborator-programs,
+ * takes its keys with -d, and the id is those keys, such as
+ * `collaboratorId=4,programId=21`. A path that matches no DELETE route, or
+ * one that names no record, is refused before anything is asked or sent.
+ */
+export function recordIdOf(path: string, query: Readonly<Record<string, string>> = {}): string {
+  const given = path.split('/').filter(Boolean);
+  const route = deleteRouteOf(path);
+  const keys = route === undefined ? undefined : KEYED_DELETES[route.path];
+  if (route !== undefined && route.param === undefined && keys !== undefined) {
+    const missing = keys.filter((key) => query[key] === undefined || query[key] === '');
+    if (missing.length > 0) {
+      throw new CliUsageError(`siren delete ${path} needs ${andList(missing.map((key) => `-d ${key}=...`))}, since Siren finds the record by ${missing.length === 1 ? 'it' : 'them'}, so nothing was sent.`);
+    }
+    return keys.map((key) => `${key}=${query[key]}`).join(',');
+  }
   const at = route?.param === undefined ? -1 : route.path.split('/').filter(Boolean).indexOf(`{${route.param}}`);
   if (route === undefined || at < 0) {
     throw new CliUsageError(
@@ -750,6 +783,8 @@ async function sendResource(input: CommandInput, resource: ResourceCommand, op: 
   }
   // Review round 3, C3-9: one read names the program's post-conversion actions too, which Siren's default fields leave out.
   if (resource.name === 'programs' && op === 'get' && input.values.fields === undefined) base.fields = PROGRAM_FIELDS.join(',');
+  // Every-command run, B41: Siren's default fields for one transaction leave out its total, which the list asks for.
+  if (resource.name === 'transactions' && op === 'get' && input.values.fields === undefined) base.fields = TRANSACTION_FIELDS.join(',');
   if (route.method !== 'GET' && route.method !== 'DELETE') checkFieldValues(input, resource, route, `${resource.name} ${op}`);
   const sent = await outgoingOf(input, route.method, path, base, typesFor(resource, route));
   if (op === 'create') refuseMissing(resource, route, sent.body ?? {});
@@ -1406,9 +1441,63 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * The key a list answer keeps its rows under, where Siren names it apart
+ * from the route, as GET /notifications answers its rules beside the events
+ * they take.
+ */
+const WRAPPED_ROWS: Readonly<Record<string, string>> = { notifications: 'rules' };
+
+/**
+ * A read's answer as the table or record view reads it (every-command run,
+ * B12). Siren answers some lists as `{properties: [...], total}` and some
+ * records, read or written, as `{coupon: {...}, mergedFrom: null}`. A list's rows become an
+ * envelope, from the one list of records the answer holds, or with several,
+ * the one its route or {@link WRAPPED_ROWS} names. A record comes out of the
+ * key its singular names, with the answer's other filled fields beside it.
+ * --json keeps Siren's answer whole.
+ */
+function unwrapped(plan: Plan, name: string, body: unknown): unknown {
+  // A registry, such as GET /programs/currency-types, prints as its own table further on.
+  if (plan.outgoing.method === 'DELETE' || !isObject(body) || isEnvelope(body) || body.id !== undefined || /(^\/registries\/|types$)/.test(plan.outgoing.path)) return body;
+  const op = plan.resource === undefined ? routeOf(plan.outgoing.method, plan.outgoing.path)?.op : plan.words.split(' ').at(-1);
+  const camel = (words: string) => words.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  const lists = Object.entries(body).filter(([, value]) => Array.isArray(value) && value.every(isObject));
+  const parts = name.split('-');
+  const wanted = [WRAPPED_ROWS[name], camel(name), parts.at(-1), `${parts[0]}s`].filter((key): key is string => key !== undefined);
+  const listKey = lists.length === 1 && /s$/.test(lists[0]![0]) ? lists[0]![0] : wanted.find((key) => lists.some(([listed]) => listed === key));
+  const one = camel(singular(name));
+  if ((op === 'get' || op === 'create' || op === 'update') && isObject(body[one])) {
+    const rest = Object.fromEntries(Object.entries(body).filter(([key, value]) => key !== one && value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0)));
+    return { ...(body[one] as Record<string, unknown>), ...rest };
+  }
+  if (op !== 'list' || listKey === undefined) return body;
+  const items = body[listKey] as unknown[];
+  const number = (key: string) => (typeof body[key] === 'number' ? (body[key] as number) : undefined);
+  const total = number('total');
+  const perPage = number('perPage');
+  const page = number('page');
+  const totalPages = perPage !== undefined && perPage > 0 && total !== undefined ? Math.ceil(total / perPage) : undefined;
+  return { items, ...(total === undefined ? {} : { total }), ...(page === undefined ? {} : { page }), ...(perPage === undefined ? {} : { perPage }), ...(totalPages === undefined ? {} : { totalPages }) };
+}
+
+/**
+ * Siren's answer as --json prints it. --fields cuts each record to the
+ * fields named, and keeps the answer's shape. A money field named keeps its
+ * text beside it.
+ */
+function jsonShaped(plan: Plan, body: unknown): unknown {
+  const pick = (record: unknown) => (plan.fields !== undefined && isObject(record) ? Object.fromEntries(plan.fields.flatMap((field) => [field, `${field}${FORMATTED_SUFFIX}`]).filter((field) => field in record).map((field) => [field, record[field]])) : record);
+  const items = isEnvelope(body) ? body.items.map(pick) : Array.isArray(body) ? body.map(pick) : undefined;
+  return items === undefined ? body : isEnvelope(body) ? { ...body, items } : items;
+}
+
 /** Prints Siren's answer: JSON, a table, a record, or one line. A record read ends with its page in Siren's app. */
-function print(input: CommandInput, plan: Plan, status: number, body: unknown, org?: string, link?: string): void {
+function print(input: CommandInput, plan: Plan, status: number, answer: unknown, org?: string, link?: string): void {
   const out = (text: string) => input.io.stdout(text.endsWith('\n') ? text : `${text}\n`);
+  // Review round 3, C3-10: a feature's route sits under its app's, so it names a feature, not an app.
+  const name = plan.resource?.name ?? (/^\/apps\/[^/]+\/features(\/|$)/.test(plan.outgoing.path) ? 'features' : (plan.outgoing.path.split('/').filter(Boolean)[0] ?? 'records'));
+  const body = unwrapped(plan, name, answer);
   const listed = isEnvelope(body) ? body.items : Array.isArray(body) ? body : undefined;
   const listedRecords = (listed ?? []).filter(isObject);
   if (plan.fields !== undefined && listedRecords.length > 0) {
@@ -1426,18 +1515,12 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     return;
   }
   if (plan.json) {
-    // --fields cuts each record to the fields named, and keeps the answer's shape.
-    // A money field named keeps its text beside it.
-    const pick = (record: unknown) => (plan.fields !== undefined && isObject(record) ? Object.fromEntries(plan.fields.flatMap((field) => [field, `${field}${FORMATTED_SUFFIX}`]).filter((field) => field in record).map((field) => [field, record[field]])) : record);
-    const items = isEnvelope(body) ? body.items.map(pick) : Array.isArray(body) ? body.map(pick) : undefined;
-    const shaped = items === undefined ? body : isEnvelope(body) ? { ...body, items } : items;
+    const shaped = jsonShaped(plan, answer);
     out(JSON.stringify(link !== undefined && isObject(shaped) && !('url' in shaped) ? { ...shaped, url: link } : (shaped ?? null), null, 2));
     return;
   }
 
   const style = styleFor(input.io, 'stdout', {});
-  // Review round 3, C3-10: a feature's route sits under its app's, so it names a feature, not an app.
-  const name = plan.resource?.name ?? (/^\/apps\/[^/]+\/features(\/|$)/.test(plan.outgoing.path) ? 'features' : (plan.outgoing.path.split('/').filter(Boolean)[0] ?? 'records'));
   const rows = isEnvelope(body) ? body.items : Array.isArray(body) ? body : undefined;
   if (rows !== undefined) {
     const records = rows.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && !Array.isArray(row));
@@ -1474,14 +1557,15 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
   if (typeof body === 'object' && body !== null) {
     const record = body as Record<string, unknown>;
     const id = record.id;
-    const viewOptions = { what: singular(name), words: name, zone: input.io.env.TZ, iso: !style.rich, resources: RESOURCE_COMMANDS.filter((resource) => resource.ops.get !== undefined).map((resource) => resource.name) };
+    const viewOptions = { what: inWords(singular(name)), words: name, zone: input.io.env.TZ, iso: !style.rich, resources: RESOURCE_COMMANDS.filter((resource) => resource.ops.get !== undefined).map((resource) => resource.name) };
     // Every-command run, B6: a raw delete of a route under a record, such as an app's key, whose path ends past the
     // record's id, removed that alone, so it prints what Siren answered, as any raw write no record command has does.
     const wholeRecord = plan.unmatched !== true || plan.deleteId === plan.outgoing.path.split('/').filter(Boolean).at(-1);
     if (plan.outgoing.method === 'DELETE' && wholeRecord) {
       // A feature no record selects is deleted outright, and Siren's answer may not name it, so the path's id does.
       const featureId = /^\/apps\/[^/]+\/features\/(\d+)$/.exec(plan.outgoing.path)?.[1];
-      out(style.success(deletedWords(record, inWords(singular(name)), id ?? (featureId === undefined ? undefined : `app:${featureId}`))));
+      // Every-command run, B18: an answer that names no id, as an autofulfiller's, is named by the id the command typed.
+      out(style.success(deletedWords(record, inWords(singular(name)), id ?? (featureId === undefined ? plan.deleteId : `app:${featureId}`))));
       return;
     }
     if (plan.outgoing.method !== 'GET' && plan.unmatched === true) {
@@ -1504,7 +1588,7 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     if (plan.outgoing.method !== 'GET') {
       // A write's answer reads as the record view does, with labels and each time's zone, under what was done (review round 2, C2-19 and C2-11).
       const written = recordView(style, record, { ...viewOptions, nameRow: true });
-      const what = `${singular(name)}${id !== undefined && id !== null ? ` ${cell(id)}` : ''}`;
+      const what = `${inWords(singular(name))}${id !== undefined && id !== null ? ` ${cell(id)}` : ''}`;
       out([style.report({ headline: `${style.bold(what)} ${pastTense(plan.outgoing.method)} in ${org}` }).replace(/\n+$/, ''), ...written.lines.slice(1)].join('\n'));
       return;
     }
@@ -1539,7 +1623,7 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
   // Review round 3, C3-n15: a write whose answer is no record still says what it did to which record, as every other write does.
   const written = plan.resource !== undefined && plan.outgoing.method !== 'GET' ? /\/(\d+)$/.exec(plan.outgoing.path)?.[1] : undefined;
   if (written !== undefined && (body === null || body === undefined || body === true || body === '')) {
-    out(style.success(`${style.bold(`${singular(name)} ${written}`)} ${pastTense(plan.outgoing.method)}${org === undefined ? '' : ` in ${org}`}.`));
+    out(style.success(`${style.bold(`${inWords(singular(name))} ${written}`)} ${pastTense(plan.outgoing.method)}${org === undefined ? '' : ` in ${org}`}.`));
     return;
   }
   out(style.report({ headline: `${plan.outgoing.method} ${plan.outgoing.path} answered ${status}${org === undefined ? '' : ` in ${org}`}.`, ...(body !== undefined && body !== null ? { rows: [['answer', cell(body)]] } : {}) }));
@@ -1737,6 +1821,28 @@ function notReadyFields(data: unknown): string[] | undefined {
   return fields.length > 0 ? fields : undefined;
 }
 
+/**
+ * What a 405 says to do (every-command run, B24): the methods this tool
+ * knows Siren serves at the path, from openapi.json, or where to look when
+ * it knows none.
+ */
+function methodsWords(method: HttpMethod, path: string): string {
+  const served = (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const).filter((each) => each !== method && (routeOf(each, path) !== undefined || (each === 'DELETE' && deleteRouteOf(path) !== undefined)));
+  if (served.length === 0) return `Siren serves no ${method} on ${path}. siren resources lists the routes this tool knows.`;
+  return `Siren serves no ${method} on ${path}. Send ${served.length === 1 ? served[0] : `${served.slice(0, -1).join(', ')} or ${served.at(-1)}`} there instead.`;
+}
+
+/**
+ * The help that lists a write's fields: its record command's, as `programs
+ * create --help`, for a raw write too, whose own help lists none
+ * (every-command run, B24). Undefined for a read, a delete, or a route no
+ * record command writes.
+ */
+function writeHelp(plan: Pick<Plan, 'outgoing' | 'resource' | 'words'>): string | undefined {
+  const reached = plan.resource === undefined ? routeOf(plan.outgoing.method, plan.outgoing.path) : { resource: plan.resource, op: plan.words.slice(plan.resource.name.length + 1) };
+  return reached !== undefined && (reached.op === 'create' || reached.op === 'update') ? `${reached.resource.name} ${reached.op} --help` : undefined;
+}
+
 export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'resource' | 'words'>, input: Pick<CommandInput, 'command'> & Partial<Pick<CommandInput, 'args' | 'values'>>, org?: string): CliRefusal {
   const { method, path } = plan.outgoing;
   // The line as typed, -d and all, so a hint that offers it again runs as printed (review round 1, C10).
@@ -1745,7 +1851,7 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
   if (problems.length > 0) {
     // A validation failure: what was refused, how many fields, then one row a field (lean output, "Validation failures").
     const op = plan.resource === undefined ? undefined : plan.words.slice(plan.resource.name.length + 1);
-    const thing = plan.resource === undefined ? '' : singular(plan.resource.name);
+    const thing = plan.resource === undefined ? '' : inWords(singular(plan.resource.name));
     const what =
       op === 'create' ? `the new ${thing}` : op === 'update' ? `the change to ${thing} ${clean(decodeURIComponent(path.split('/').filter(Boolean).at(-1) ?? ''))}` : `${method} ${path}`;
     const them = problems.length === 1 ? 'it' : 'them';
@@ -1754,7 +1860,7 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
       problems,
       problemsAs: 'rows',
       // Only a write's help lists fields, so a read or a delete never says it does (review round 2, C2-21).
-      ...(plan.resource === undefined || (op !== 'create' && op !== 'update') ? { fixText: `Fix ${them} and run again.` } : { fixLead: `Fix ${them} and run again.`, fix: `siren ${plan.words} --help`, fixWords: 'lists the fields' }),
+      ...(writeHelp(plan) === undefined ? { fixText: `Fix ${them} and run again.` } : { fixLead: `Fix ${them} and run again.`, fix: `siren ${writeHelp(plan)}`, fixWords: 'lists the fields' }),
       detail: [`HTTP status: ${error.statusCode ?? 400}`, ...(error.code === undefined ? [] : [`Error code: ${error.code}`])],
     });
   }
@@ -1778,20 +1884,21 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
   // A raw call on a route no generated list reaches, such as get /nope, points to siren resources, never to the same failing call.
   const listed = plan.resource ?? routeOf('GET', `/${path.split('/').filter(Boolean)[0] ?? ''}`)?.resource;
   const list = listed?.ops.list !== undefined ? `${listed.name} list` : 'resources';
-  const help = `${plan.words} --help`;
+  const help = writeHelp(plan) ?? `${plan.words} --help`;
   const typedId = plan.resource !== undefined && input.args?.[0] !== undefined ? input.args[0] : undefined;
   if (status === 404 && typedId !== undefined && plan.resource !== undefined) {
     // A record that isn't there is named the way siren explain names it (review round 1, C16).
     // The transport's own "Request failed with status 404" repeats the headline, so only Siren's own words go under it.
     const generic = /^Request failed with status \d+\.$/.test(said) && fields === '';
-    return new CliRefusal(`Siren has no ${singular(plan.resource.name)} ${clean(typedId)}${org === undefined ? '' : ` in ${org}`}.`, {
+    return new CliRefusal(`Siren has no ${inWords(singular(plan.resource.name))} ${clean(typedId)}${org === undefined ? '' : ` in ${org}`}.`, {
       why: generic ? (method === 'GET' ? 'So there is nothing to show.' : 'So nothing was changed.') : why,
       fix: input.command(list),
       fixWords: `to list the ${plan.resource.name.replace(/-/g, ' ')} there`,
       detail: [`HTTP status: ${status}`, ...(error.code === undefined ? [] : [`Error code: ${error.code}`])],
     });
   }
-  if (status === 404 && plan.resource === undefined && listed === undefined) {
+  // Every-command run, B11: a list Siren has no route for is a Siren older or newer than the tool, and the same list fails again.
+  if (status === 404 && (plan.words === list || (plan.resource === undefined && listed === undefined))) {
     return new CliRefusal(`Siren has no route at ${method} ${path}.`, {
       why,
       fix: input.command('resources'),
@@ -1799,7 +1906,7 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
       detail: [`HTTP status: ${status}`, ...(error.code === undefined ? [] : [`Error code: ${error.code}`])],
     });
   }
-  const fix: { fix: string; fixWords: string } =
+  const fix: { fix: string; fixWords: string } | { fixText: string } =
     status === 401
       ? { fix: input.command('login'), fixWords: 'to log in again' }
       : status === 403
@@ -1809,7 +1916,7 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
           : status === 400 || status === 422
             ? { fix: `siren ${help}`, fixWords: 'for the fields it takes' }
             : status === 405
-              ? { fix: `siren ${help}`, fixWords: `to see the methods, since Siren serves no ${method} on ${path}` }
+              ? { fixText: methodsWords(method, path) }
               : status >= 500
                 ? { fix: input.command(`${again} --dry-run`), fixWords: 'to see what was sent, and try again in a minute' }
                 : { fix: input.command(`${again} --dry-run`), fixWords: 'to see what was sent' };
@@ -1957,7 +2064,7 @@ async function sendBulk(input: CommandInput, resource: ResourceCommand, bulk: No
     return 0;
   }
   await run.signedIn();
-  const many = `${ids.length} ${ids.length === 1 ? singular(resource.name) : resource.name}`;
+  const many = `${ids.length} ${ids.length === 1 ? inWords(singular(resource.name)) : inWords(resource.name)}`;
   await confirmMany(input, run, `Run ${action} on ${many} in ${orgLabel(run)}?`, againLine(input, words, [action], typed));
   const transport = transportOf(input, run);
   const answers: unknown[] = [];

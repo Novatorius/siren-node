@@ -1,3 +1,4 @@
+import { moneyText } from '../money';
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { AppErrorCode, AppRequestNext, BadRequestError, ConflictError, ErrorCode, NotFoundError, SirenError, ValidationError, appErrorCode } from '../../errors';
@@ -490,7 +491,8 @@ function padded(cells: readonly string[], columns: readonly Column[]): string {
  * C3-n10).
  */
 export function subjectWords(subject: { type: string; id: string | number }): string {
-  const sale = subject.type === 'award' ? /^\d+:\d+:t(\d+)$/.exec(String(subject.id)) : null;
+  // Every-command run, round 2, B35: PR 1250 names the subject reward, where older Sirens named it award.
+  const sale = subject.type === 'award' || subject.type === 'reward' ? /^\d+:\d+:t(\d+)$/.exec(String(subject.id)) : null;
   return sale === null ? `${subject.type} ${String(subject.id)}` : `sale ${sale[1]}`;
 }
 
@@ -535,9 +537,9 @@ export function askProgramId(request: Pick<AppRequestRecord, 'kind' | 'subject'>
   return Number.isInteger(id) && id > 0 ? id : undefined;
 }
 
-/** The sale an ask about a reward is for, from its `award` subject, or undefined for any other request. */
+/** The sale an ask about a reward is for, from its `award` or `reward` subject, or undefined for any other request. */
 export function awardSale(subject: { type: string; id: string | number } | null | undefined): { opportunity: number; program: number; sale: number } | undefined {
-  const match = subject?.type === 'award' ? /^(\d+):(\d+):t(\d+)$/.exec(String(subject.id)) : null;
+  const match = subject?.type === 'award' || subject?.type === 'reward' ? /^(\d+):(\d+):t(\d+)$/.exec(String(subject.id)) : null;
   return match === null || match === undefined ? undefined : { opportunity: Number(match[1]), program: Number(match[2]), sale: Number(match[3]) };
 }
 
@@ -1173,6 +1175,9 @@ function dataLines(out: Style, entries: ReadonlyArray<readonly [string, unknown]
   return lines;
 }
 
+/** The fields of an ask's data that hold an amount in the currency's smallest unit. */
+const AMOUNT_WORDS = ['value', 'amount', 'total', 'subtotal', 'pool'];
+
 /**
  * The data with each record on one line: an object under a top-level key
  * reads as `id 7605, status complete, total 2000`, a record inside it, such
@@ -1186,15 +1191,26 @@ function briefData(entries: ReadonlyArray<readonly [string, unknown]>): Array<re
     if (Array.isArray(value)) return `(${value.length})`;
     if (typeof value === 'object' && value !== null) {
       const { id, amount, currency } = value as Record<string, unknown>;
-      if (typeof amount === 'number' && typeof currency === 'string') return `${amount} ${currency}`;
+      if (typeof amount === 'number' && typeof currency === 'string') return moneyText(amount, currency, undefined) ?? `${amount} ${currency}`;
       return typeof id === 'string' || typeof id === 'number' ? String(id) : `(${Object.keys(value).length} fields)`;
     }
     return scalarText(value);
   };
-  const line = (record: Record<string, unknown>) =>
-    Object.entries(record)
-      .map(([key, value]) => `${key} ${short(value)}`)
+  // Every-command run, round 2, B7: an amount reads as money with its currency, as "value $22.35 USD", since a bare
+  // 2235 reads as dollars. The fields that named the currency go, as the amount carries it.
+  const codeOf = (record: Record<string, unknown>): string | undefined => {
+    const named = record.currency ?? record.units;
+    if (typeof named === 'string') return named;
+    return typeof named === 'object' && named !== null && typeof (named as { id?: unknown }).id === 'string' ? (named as { id: string }).id : undefined;
+  };
+  const line = (record: Record<string, unknown>) => {
+    const code = codeOf(record);
+    const money = new Map(Object.entries(record).flatMap(([key, value]) => (AMOUNT_WORDS.includes(key) && code !== undefined ? [[key, moneyText(value, code, undefined)] as const] : [])).filter((entry): entry is readonly [string, string] => entry[1] !== undefined));
+    return Object.entries(record)
+      .filter(([key]) => money.size === 0 || (key !== 'currency' && key !== 'units'))
+      .map(([key, value]) => `${key} ${money.get(key) ?? short(value)}`)
       .join(', ');
+  };
   return entries.map(([key, value]) => {
     if (Array.isArray(value) && value.some((item) => typeof item === 'object' && item !== null && !Array.isArray(item))) {
       return [key, Object.fromEntries(value.map((item, at) => [String(at + 1), typeof item === 'object' && item !== null && !Array.isArray(item) ? line(item as Record<string, unknown>) : item]))] as const;
