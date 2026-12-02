@@ -261,6 +261,57 @@ console.log(conversions.estimatedCount); // total across all pages, if known
 
 Pages hold up to 200 records, and Siren's default page size is 10.
 
+## Recipes
+
+Recipes are plain JSON documents that describe Siren configuration. `recipes.check` validates a
+recipe and shows what it would create without changing the organization. It is the dry run for an
+import. `recipes.apply` starts an import. Give an apply an `importKey` when a retry must create one
+import only.
+
+```ts
+import { type Recipe, Siren } from '@novatorius/siren';
+
+const siren = new Siren({ apiKey: process.env.SIREN_API_KEY! });
+const recipe: Recipe = {
+  version: 1,
+  name: 'Starter affiliates',
+  description: 'A small affiliate program.',
+};
+
+const check = await siren.recipes.check(recipe);
+console.log(check.preview);
+
+const importing = await siren.recipes.apply(recipe, { importKey: 'starter-affiliates-v1' });
+console.log(importing.jobId);
+```
+
+`recipes.export`, `recipes.catalog`, `recipes.fetch`, `recipes.schema`, `recipes.imports` and
+`recipes.import` expose the rest of the recipe routes. The generated `Recipe` and stanza types
+come from the copied Siren recipe schema.
+
+## Simulations
+
+`simulations.run` sends a scenario document to Siren and removes every row it creates before the
+call returns. Leave out `recipe` to test the organization's current configuration. Include it to
+test a recipe without applying it.
+
+```ts
+const currentSetup = await siren.simulations.run({
+  actions: [{ type: 'sale', payload: { total: 49.99 }, as: 'first sale' }],
+});
+
+const recipeSetup = await siren.simulations.run({
+  recipe,
+  actions: [{ type: 'sale', payload: { total: 49.99 } }],
+});
+
+console.log(currentSetup.simulated, recipeSetup.validation.valid);
+```
+
+Read `simulations.actions()` to get the action payload schemas that the connected Siren can run.
+An invalid document raises `BadRequestError`, a busy engine raises `ConflictError`, and a plan gate
+raises `PermissionError`.
+
 ## Collaborators and programs
 
 The client reads and writes the records a connector works with: collaborators with their codes and

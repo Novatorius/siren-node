@@ -79,13 +79,16 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsup",
-    "test": "vitest run",
+    "test": "npm run check:recipe-types && vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
+    "generate:recipe-types": "node scripts/generate-recipe-types.mjs",
+    "check:recipe-types": "node scripts/generate-recipe-types.mjs --check",
     "prepare": "tsup"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "json-schema-to-typescript": "^15.0.4",
     "tsup": "^8.3.5",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"

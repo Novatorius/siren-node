@@ -126,5 +126,36 @@ export { CustomCurrenciesResource } from './resources/custom-currencies';
 export { CreditsResource } from './resources/credits';
 export { MappingsResource } from './resources/mappings';
 export { SettingsResource } from './resources/settings';
+export { RecipesResource } from './resources/recipes';
+export { SimulationsResource } from './resources/simulations';
+export type {
+  Recipe,
+  RecipeTracking,
+  RecipeCommerce,
+  RecipeProgram,
+  RecipeProgramGroup,
+  RecipeDistributor,
+  RecipeCollaborator,
+  RecipeProduct,
+  RecipeMapping,
+  RecipeCurrency,
+  RecipeAutofulfiller,
+  RecipeConditionSet,
+  RecipeEnroller,
+  RecipeApplyOptions,
+  RecipeCheckResponse,
+  RecipeImport,
+  RecipeImportListResponse,
+  RecipeExportOptions,
+  RecipeExportResponse,
+  RecipeCatalogParams,
+  RecipeCatalogResponse,
+  RecipeSchemaGuide,
+  ScenarioAction,
+  ScenarioDocument,
+  ScenarioActionOutcome,
+  ScenarioResult,
+  SimulationAction,
+} from './recipe-types';
 
 export { Siren as default } from './client';

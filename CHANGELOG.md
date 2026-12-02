@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `recipes`, with `check`, `apply`, `export`, `catalog`, `fetch`, `schema`, `imports` and `import`
+  for the Siren recipe routes. `check` is the read-only import preview. `apply` accepts the route's
+  `importKey` for one import per organization.
+- `simulations.run` and `simulations.actions` for isolated scenario runs and their live action
+  schemas. Scenario writes are undone before the run returns.
+- Generated TypeScript recipe and stanza types from the copied Siren recipe schema. `npm test`
+  checks that the generated files match the copied schema.
+
 ## [0.4.0] - 2026-11-18
 
 ### Breaking

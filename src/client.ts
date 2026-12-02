@@ -18,6 +18,8 @@ import { MappingsResource } from './resources/mappings';
 import { OpportunitiesResource } from './resources/opportunities';
 import { ProgramGroupsResource } from './resources/program-groups';
 import { ProgramsResource } from './resources/programs';
+import { RecipesResource } from './resources/recipes';
+import { SimulationsResource } from './resources/simulations';
 import { ConversionsResource, RecordsResource, TransactionsResource } from './resources/records';
 import { SettingsResource } from './resources/settings';
 import { WebhooksResource } from './resources/webhooks';
@@ -94,6 +96,10 @@ export class Siren {
   readonly mappings: MappingsResource;
   /** The organization settings Siren shares with a connected site. */
   readonly settings: SettingsResource;
+  /** Import, export, inspect and validate configuration recipes. */
+  readonly recipes: RecipesResource;
+  /** Run isolated scenarios against a recipe or the organization's current setup. */
+  readonly simulations: SimulationsResource;
 
   /**
    * Reads only the options object's own properties: `apiKey`,
@@ -164,6 +170,8 @@ export class Siren {
     this.credits = new CreditsResource(http);
     this.mappings = new MappingsResource(http);
     this.settings = new SettingsResource(http);
+    this.recipes = new RecipesResource(http);
+    this.simulations = new SimulationsResource(http);
   }
 }
 
