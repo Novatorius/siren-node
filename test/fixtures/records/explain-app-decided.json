@@ -1,0 +1,698 @@
+{
+ "chain7605": {
+  "record": {
+   "type": "transaction",
+   "id": 7605
+  },
+  "scopeTransactionId": 7605,
+  "replacedObligation": null,
+  "capped": false,
+  "caps": {
+   "engagements": 25,
+   "transactions": 25,
+   "conversions": 200,
+   "opportunities": 5
+  },
+  "chains": [
+   {
+    "opportunity": {
+     "id": 39771,
+     "status": "active",
+     "dateCreated": "2026-11-29T03:11:48+00:00",
+     "lastTriggered": "2026-11-29T03:11:48+00:00"
+    },
+    "outcome": "won",
+    "ending": null,
+    "winningEngagementIds": [
+     41623
+    ],
+    "reversedEngagementIds": [],
+    "engagementTotal": 1,
+    "capped": false,
+    "rewardsShown": true,
+    "salesLeftOut": 0,
+    "paths": [
+     {
+      "engagement": {
+       "id": 41623,
+       "status": "complete",
+       "dateCreated": "2026-11-29T03:11:48+00:00",
+       "dateModified": "2026-11-29T03:11:48+00:00",
+       "collaborator": {
+        "id": 484,
+        "name": "cli-review-r3@example.com"
+       },
+       "program": {
+        "id": 31,
+        "name": "CLI review r3"
+       },
+       "couponCode": null,
+       "couponCodeSale": null,
+       "via": null
+      },
+      "state": "won",
+      "ending": null,
+      "conversions": [
+       {
+        "id": 5679,
+        "type": "sale",
+        "status": "complete",
+        "dateCreated": "2026-11-29T03:15:24+00:00",
+        "transactionId": 7605,
+        "obligationId": 5919,
+        "won": true,
+        "reversed": false,
+        "ending": null,
+        "orderEnd": null,
+        "wonNothing": false,
+        "decidedBy": {
+         "kind": "member",
+         "name": "admin@siren-uat.local"
+        },
+        "manualReason": null,
+        "reason": null
+       }
+      ],
+      "obligations": [
+       {
+        "id": 5919,
+        "status": "approved",
+        "conversionId": 5679,
+        "dateCreated": "2026-11-29T03:15:24+00:00",
+        "value": 300,
+        "valueFormatted": "$3.00 USD",
+        "currency": "USD",
+        "payoutId": null
+       }
+      ],
+      "reason": null,
+      "notCredited": null
+     }
+    ],
+    "transactions": [
+     {
+      "id": 7605,
+      "status": "complete",
+      "isTest": false,
+      "dateCreated": "2026-11-29T03:12:24+00:00",
+      "opportunityId": 39771,
+      "renewalOf": null,
+      "name": "CLI review r3 item",
+      "moreLines": 0,
+      "amount": 2000,
+      "amountFormatted": "$20.00 USD",
+      "currency": "USD",
+      "refunded": null,
+      "orderEnd": null,
+      "refunds": [],
+      "notCredited": null
+     }
+    ],
+    "payouts": [],
+    "otherReasons": []
+   }
+  ],
+  "emptySale": null
+ },
+ "chain7578": {
+  "record": {
+   "type": "transaction",
+   "id": 7578
+  },
+  "scopeTransactionId": 7578,
+  "replacedObligation": null,
+  "capped": false,
+  "caps": {
+   "engagements": 25,
+   "transactions": 25,
+   "conversions": 200,
+   "opportunities": 5
+  },
+  "chains": [
+   {
+    "opportunity": {
+     "id": 39747,
+     "status": "active",
+     "dateCreated": "2026-11-28T23:34:00+00:00",
+     "lastTriggered": "2026-11-28T23:34:00+00:00"
+    },
+    "outcome": "none",
+    "ending": null,
+    "winningEngagementIds": [],
+    "reversedEngagementIds": [],
+    "engagementTotal": 1,
+    "capped": false,
+    "rewardsShown": true,
+    "salesLeftOut": 0,
+    "paths": [
+     {
+      "engagement": {
+       "id": 41598,
+       "status": "active",
+       "dateCreated": "2026-11-28T23:34:01+00:00",
+       "dateModified": "2026-11-28T23:34:01+00:00",
+       "collaborator": {
+        "id": 478,
+        "name": null
+       },
+       "program": {
+        "id": 25,
+        "name": null
+       },
+       "couponCode": null,
+       "couponCodeSale": null,
+       "via": null
+      },
+      "state": "lost",
+      "ending": null,
+      "conversions": [],
+      "obligations": [],
+      "reason": null,
+      "notCredited": "app_set_aside"
+     }
+    ],
+    "transactions": [
+     {
+      "id": 7578,
+      "status": "complete",
+      "isTest": false,
+      "dateCreated": "2026-11-28T23:34:12+00:00",
+      "opportunityId": 39747,
+      "renewalOf": null,
+      "name": "Apps review r3 item",
+      "moreLines": 0,
+      "amount": 2000,
+      "amountFormatted": "$20.00 USD",
+      "currency": "USD",
+      "refunded": null,
+      "orderEnd": null,
+      "refunds": [],
+      "notCredited": null
+     }
+    ],
+    "payouts": [],
+    "otherReasons": []
+   }
+  ],
+  "emptySale": null
+ },
+ "chain7582": {
+  "record": {
+   "type": "transaction",
+   "id": 7582
+  },
+  "scopeTransactionId": 7582,
+  "replacedObligation": null,
+  "capped": false,
+  "caps": {
+   "engagements": 25,
+   "transactions": 25,
+   "conversions": 200,
+   "opportunities": 5
+  },
+  "chains": [
+   {
+    "opportunity": {
+     "id": 39748,
+     "status": "active",
+     "dateCreated": "2026-11-28T23:40:04+00:00",
+     "lastTriggered": "2026-11-28T23:40:04+00:00"
+    },
+    "outcome": "none",
+    "ending": null,
+    "winningEngagementIds": [],
+    "reversedEngagementIds": [],
+    "engagementTotal": 1,
+    "capped": false,
+    "rewardsShown": true,
+    "salesLeftOut": 0,
+    "paths": [
+     {
+      "engagement": {
+       "id": 41599,
+       "status": "complete",
+       "dateCreated": "2026-11-28T23:40:04+00:00",
+       "dateModified": "2026-11-28T23:40:04+00:00",
+       "collaborator": {
+        "id": 479,
+        "name": null
+       },
+       "program": {
+        "id": 25,
+        "name": null
+       },
+       "couponCode": null,
+       "couponCodeSale": null,
+       "via": null
+      },
+      "state": "lost",
+      "ending": null,
+      "conversions": [],
+      "obligations": [],
+      "reason": null,
+      "notCredited": "app_gave_nothing"
+     }
+    ],
+    "transactions": [
+     {
+      "id": 7582,
+      "status": "complete",
+      "isTest": false,
+      "dateCreated": "2026-11-28T23:40:35+00:00",
+      "opportunityId": 39748,
+      "renewalOf": null,
+      "name": "Apps review r3 item",
+      "moreLines": 0,
+      "amount": 2000,
+      "amountFormatted": "$20.00 USD",
+      "currency": "USD",
+      "refunded": null,
+      "orderEnd": null,
+      "refunds": [],
+      "notCredited": null
+     }
+    ],
+    "payouts": [],
+    "otherReasons": []
+   }
+  ],
+  "emptySale": null
+ },
+ "chain7599": {
+  "record": {
+   "type": "transaction",
+   "id": 7599
+  },
+  "scopeTransactionId": 7599,
+  "replacedObligation": null,
+  "capped": false,
+  "caps": {
+   "engagements": 25,
+   "transactions": 25,
+   "conversions": 200,
+   "opportunities": 5
+  },
+  "chains": [
+   {
+    "opportunity": {
+     "id": 39765,
+     "status": "active",
+     "dateCreated": "2026-11-29T02:17:47+00:00",
+     "lastTriggered": "2026-11-29T02:17:47+00:00"
+    },
+    "outcome": "none",
+    "ending": null,
+    "winningEngagementIds": [],
+    "reversedEngagementIds": [],
+    "engagementTotal": 1,
+    "capped": false,
+    "rewardsShown": true,
+    "salesLeftOut": 0,
+    "paths": [
+     {
+      "engagement": {
+       "id": 41617,
+       "status": "active",
+       "dateCreated": "2026-11-29T02:17:47+00:00",
+       "dateModified": "2026-11-29T02:17:47+00:00",
+       "collaborator": {
+        "id": 481,
+        "name": "apps-fix-r3@example.com"
+       },
+       "program": {
+        "id": 28,
+        "name": null
+       },
+       "couponCode": null,
+       "couponCodeSale": null,
+       "via": null
+      },
+      "state": "lost",
+      "ending": null,
+      "conversions": [],
+      "obligations": [],
+      "reason": null,
+      "notCredited": "app_set_aside"
+     }
+    ],
+    "transactions": [
+     {
+      "id": 7599,
+      "status": "complete",
+      "isTest": false,
+      "dateCreated": "2026-11-29T02:17:52+00:00",
+      "opportunityId": 39765,
+      "renewalOf": null,
+      "name": "Apps fix r3 item",
+      "moreLines": 0,
+      "amount": 2000,
+      "amountFormatted": "$20.00 USD",
+      "currency": "USD",
+      "refunded": null,
+      "orderEnd": null,
+      "refunds": [],
+      "notCredited": null
+     }
+    ],
+    "payouts": [],
+    "otherReasons": []
+   }
+  ],
+  "emptySale": null
+ },
+ "chain7610": {
+  "record": {
+   "type": "transaction",
+   "id": 7610
+  },
+  "scopeTransactionId": 7610,
+  "replacedObligation": null,
+  "capped": false,
+  "caps": {
+   "engagements": 25,
+   "transactions": 25,
+   "conversions": 200,
+   "opportunities": 5
+  },
+  "chains": [
+   {
+    "opportunity": {
+     "id": 39776,
+     "status": "active",
+     "dateCreated": "2026-11-29T03:27:24+00:00",
+     "lastTriggered": "2026-11-29T03:27:24+00:00"
+    },
+    "outcome": "none",
+    "ending": null,
+    "winningEngagementIds": [],
+    "reversedEngagementIds": [],
+    "engagementTotal": 1,
+    "capped": false,
+    "rewardsShown": true,
+    "salesLeftOut": 0,
+    "paths": [
+     {
+      "engagement": {
+       "id": 41628,
+       "status": "active",
+       "dateCreated": "2026-11-29T03:27:24+00:00",
+       "dateModified": "2026-11-29T03:27:24+00:00",
+       "collaborator": {
+        "id": 482,
+        "name": "apps-review-r4@example.com"
+       },
+       "program": {
+        "id": 29,
+        "name": "Apps review r4 program"
+       },
+       "couponCode": null,
+       "couponCodeSale": null,
+       "via": null
+      },
+      "state": "lost",
+      "ending": null,
+      "conversions": [],
+      "obligations": [],
+      "reason": null,
+      "notCredited": "app_deciding"
+     }
+    ],
+    "transactions": [
+     {
+      "id": 7610,
+      "status": "complete",
+      "isTest": false,
+      "dateCreated": "2026-11-29T03:27:24+00:00",
+      "opportunityId": 39776,
+      "renewalOf": null,
+      "name": "Apps review r4 item",
+      "moreLines": 0,
+      "amount": 2000,
+      "amountFormatted": "$20.00 USD",
+      "currency": "USD",
+      "refunded": null,
+      "orderEnd": null,
+      "refunds": [],
+      "notCredited": null
+     }
+    ],
+    "payouts": [],
+    "otherReasons": []
+   }
+  ],
+  "emptySale": null
+ },
+ "requests": {
+  "requests": [
+   {
+    "id": "apr_707ed9e0a99ed2082e77e681c54d5898",
+    "appId": 18,
+    "feature": "app:38",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+     "type": "award",
+     "id": "39776:29:t7610"
+    },
+    "status": "sent",
+    "sendCount": 1,
+    "answerBy": "2026-11-29T04:28:16+00:00",
+    "applyLease": null,
+    "answeredBy": null,
+    "answeredAt": null,
+    "lastError": "The host name in the URL could not be found.",
+    "dropsAt": null,
+    "createdAt": "2026-11-29T03:27:25+00:00"
+   },
+   {
+    "id": "apr_db1bcb753c1daf1275b534e852ee28a0",
+    "appId": 21,
+    "feature": "app:47",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+     "type": "award",
+     "id": "39771:31:t7605"
+    },
+    "status": "applied",
+    "sendCount": 2,
+    "answerBy": "2026-11-29T04:14:01+00:00",
+    "applyLease": null,
+    "answeredBy": "app:21",
+    "answeredAt": "2026-11-29T03:15:18+00:00",
+    "lastError": "The host name in the URL could not be found.",
+    "dropsAt": null,
+    "createdAt": "2026-11-29T03:12:25+00:00"
+   },
+   {
+    "id": "apr_e00453f75144d3f2c6def816c93d7517",
+    "appId": 16,
+    "feature": "app:35",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+     "type": "award",
+     "id": "39765:28:t7599"
+    },
+    "status": "dropped",
+    "sendCount": 1,
+    "answerBy": "2026-11-29T03:17:54+00:00",
+    "applyLease": null,
+    "answeredBy": null,
+    "answeredAt": null,
+    "lastError": "Closed by admin@siren-uat.local, earning nothing from the app.",
+    "dropsAt": null,
+    "createdAt": "2026-11-29T02:17:52+00:00"
+   },
+   {
+    "id": "apr_7d3e9277d37275bdaf664780aed71be0",
+    "appId": 13,
+    "feature": "app:25",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+     "type": "award",
+     "id": "39748:25:t7582"
+    },
+    "status": "applied",
+    "sendCount": 0,
+    "answerBy": null,
+    "applyLease": null,
+    "answeredBy": "user:1",
+    "answeredAt": "2026-11-28T23:41:15+00:00",
+    "lastError": null,
+    "dropsAt": null,
+    "createdAt": "2026-11-28T23:40:35+00:00"
+   },
+   {
+    "id": "apr_0423fdb9e040038a8796dcf96a9b21ae",
+    "appId": 13,
+    "feature": "app:25",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+     "type": "award",
+     "id": "39747:25:t7578"
+    },
+    "status": "applied",
+    "sendCount": 1,
+    "answerBy": "2026-11-29T00:34:14+00:00",
+    "applyLease": null,
+    "answeredBy": "app:13",
+    "answeredAt": "2026-11-29T00:08:11+00:00",
+    "lastError": null,
+    "dropsAt": null,
+    "createdAt": "2026-11-28T23:34:13+00:00"
+   }
+  ]
+ },
+ "apps": [
+  {
+   "id": 18,
+   "key": "apps-review-r4",
+   "name": "Apps review r4",
+   "status": "active",
+   "waitingSales": 2,
+   "needsAttention": 1,
+   "features": [
+    {
+     "id": 37,
+     "ref": "app:37",
+     "key": "notify",
+     "kind": "postConversionAction",
+     "name": "Apps review r4 tell",
+     "status": "active"
+    },
+    {
+     "id": 38,
+     "ref": "app:38",
+     "key": "pay",
+     "kind": "incentiveType",
+     "name": "Apps review r4 incentive",
+     "status": "active"
+    },
+    {
+     "id": 40,
+     "ref": "app:40",
+     "key": "apps-review-r4-dash-action",
+     "kind": "postConversionAction",
+     "name": "Apps review r4 dash action",
+     "status": "active"
+    },
+    {
+     "id": 51,
+     "ref": "app:51",
+     "key": "dash2",
+     "kind": "postConversionAction",
+     "name": "Apps review r4 dash two",
+     "status": "active"
+    },
+    {
+     "id": 52,
+     "ref": "app:52",
+     "key": "dash2",
+     "kind": "incentiveType",
+     "name": "Apps review r4 dash two",
+     "status": "active"
+    }
+   ]
+  }
+ ],
+ "chain7604": {
+  "record": {
+   "type": "transaction",
+   "id": 7604
+  },
+  "scopeTransactionId": 7604,
+  "replacedObligation": null,
+  "capped": false,
+  "caps": {
+   "engagements": 25,
+   "transactions": 25,
+   "conversions": 200,
+   "opportunities": 5
+  },
+  "chains": [
+   {
+    "opportunity": {
+     "id": 39771,
+     "status": "active",
+     "dateCreated": "2026-11-29T03:11:48+00:00",
+     "lastTriggered": "2026-11-29T03:11:48+00:00"
+    },
+    "outcome": "none",
+    "ending": null,
+    "winningEngagementIds": [],
+    "reversedEngagementIds": [],
+    "engagementTotal": 1,
+    "capped": false,
+    "rewardsShown": true,
+    "salesLeftOut": 0,
+    "paths": [
+     {
+      "engagement": {
+       "id": 41623,
+       "status": "complete",
+       "dateCreated": "2026-11-29T03:11:48+00:00",
+       "dateModified": "2026-11-29T03:11:48+00:00",
+       "collaborator": {
+        "id": 484,
+        "name": "cli-review-r3@example.com"
+       },
+       "program": {
+        "id": 31,
+        "name": "CLI review r3"
+       },
+       "couponCode": null,
+       "couponCodeSale": null,
+       "via": null
+      },
+      "state": "lost",
+      "ending": null,
+      "conversions": [],
+      "obligations": [],
+      "reason": {
+       "noteId": 13595,
+       "key": "sale_earned_nothing_test_sale_asks_no_app",
+       "text": "Siren awarded nothing for sale ($5.00 USD). It is a test sale, and a test sale asks no app, so the app that decides this program's rewards decided nothing for it. A real sale asks the app.",
+       "dateCreated": "2026-11-29T03:11:49+00:00",
+       "records": [
+        {
+         "type": "transaction",
+         "id": 7604
+        },
+        {
+         "type": "engagement",
+         "id": 41623
+        }
+       ]
+      },
+      "notCredited": "engagement_used_later"
+     }
+    ],
+    "transactions": [
+     {
+      "id": 7604,
+      "status": "complete",
+      "isTest": true,
+      "dateCreated": "2026-11-29T03:11:48+00:00",
+      "opportunityId": 39771,
+      "renewalOf": null,
+      "name": "Test sale",
+      "moreLines": 0,
+      "amount": 500,
+      "amountFormatted": "$5.00 USD",
+      "currency": "",
+      "refunded": null,
+      "orderEnd": null,
+      "refunds": [],
+      "notCredited": null
+     }
+    ],
+    "payouts": [],
+    "otherReasons": []
+   }
+  ],
+  "emptySale": null
+ }
+}

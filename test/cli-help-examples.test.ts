@@ -34,8 +34,8 @@ const APP_FILE = JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'Acme p
  * a scenario, a fixture file, a recipe, a condition set and an enroller.
  */
 const EXAMPLE_FILES: Record<string, unknown> = {
-  'sale.json': { actions: [{ type: 'site_visited', as: 'visit', payload: { collaborator: 'collaborator_39' } }] },
-  'checkout.json': { fixtures: [{ name: 'sale', trigger: 'sale', params: { wait: 0 } }] },
+  'transaction.json': { actions: [{ type: 'site_visited', as: 'visit', payload: { collaborator: 'collaborator_39' } }] },
+  'checkout.json': { fixtures: [{ name: 'transaction', trigger: 'transaction', params: { wait: 0 } }] },
   'launch.recipe.json': { version: '1.0.0', name: 'Partner launch', programs: { gold: { name: 'Gold partners', status: 'active' } } },
   'joined-this-month.json': { name: 'Joined this month', conditions: [{ id: 'joined_days', args: { comparison: 'less_than', days: 30 } }] },
   'draft.json': { name: 'Draft', conditions: [{ id: 'joined_days', args: { comparison: 'less_than', days: 30 } }] },
@@ -85,7 +85,7 @@ function sirenAnswer(request: HttpRequest): HttpResponse {
   // A recipe, for export and for the catalog entry the recipe examples name, basic-affiliate-program, which Siren's real catalog holds.
   const recipe = EXAMPLE_FILES['launch.recipe.json'];
   if (route === 'GET /recipes/export') return reply(200, { recipe, skipped: {} });
-  if (route === 'GET /recipes/catalog') return reply(200, { recipes: [{ id: 2117, title: 'Basic Affiliate Program', slug: 'basic-affiliate-program', description: 'Pays a partner for each sale.', fits: true, payload: JSON.stringify(recipe) }] });
+  if (route === 'GET /recipes/catalog') return reply(200, { recipes: [{ id: 2117, title: 'Basic Affiliate Program', slug: 'basic-affiliate-program', description: 'Pays a partner for each transaction.', fits: true, payload: JSON.stringify(recipe) }] });
   if (route === 'GET /apps/scopes') return AppAnswers.scopes();
   if (route === 'GET /apps/events') return AppAnswers.events();
   if (route === 'GET /apps/requests') return reply(200, { requests: [requestRow({ id: REQUEST_ID })], total: 1 });

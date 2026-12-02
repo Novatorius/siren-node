@@ -302,7 +302,7 @@ export function archiveWords(kind: string, appName: string, one = false): string
   const pick = (many: string, single: string) => (one ? single : many);
   switch (kind) {
     case FeatureKind.IncentiveType:
-      return `Siren stops asking ${appName}. ${pick('These programs earn', 'This program earns')} no reward from it until you pick another way to pay on ${pick('each', 'it')}:`;
+      return `Siren stops asking ${appName}. ${pick('These programs earn', 'This program earns')} no obligation from it until you pick another way to pay on ${pick('each', 'it')}:`;
     case FeatureKind.PostConversionAction:
       return `Siren stops telling ${appName} about approved conversions in ${pick('these programs', 'this program')}:`;
     case FeatureKind.PostAllocationAction:
@@ -310,7 +310,7 @@ export function archiveWords(kind: string, appName: string, one = false): string
     case FeatureKind.PayoutMethod:
       return `Siren stops paying through ${appName}. Payouts ${pick('these autofulfillers', 'this autofulfiller')} would send stay unpaid until you pick another way to pay:`;
     case FeatureKind.ProgramGroupSorter:
-      return `Siren stops asking ${appName}. Sales in ${pick('these groups', 'this group')} wait in Needs attention, and ${pick('their', 'its')} programs pay nothing, until you pick another structure on ${pick('each', 'it')}:`;
+      return `Siren stops asking ${appName}. Transactions in ${pick('these groups', 'this group')} wait in Needs attention, and ${pick('their', 'its')} programs pay nothing, until you pick another structure on ${pick('each', 'it')}:`;
     default:
       return `Siren stops asking ${appName}. Work on ${pick('these', 'this record')} that needs its answer waits in Needs attention until you pick something else on ${pick('each', 'it')}:`;
   }
@@ -326,7 +326,7 @@ const RECORD_WORDS: Readonly<Record<string, string>> = {
   distribution: 'distribution',
 };
 
-/** A record in a plan line, as `program 26 · Spring partners, in the trash`, then its page. */
+/** A record in a plan line, as `program 26 · Spring collaborators, in the trash`, then its page. */
 export function droppedRecordWords(use: DroppedRecord): string {
   const named = use.name === undefined || use.name === '' ? '' : ` · ${use.name}`;
   const trashed = use.trashed === true ? ', in the trash' : '';

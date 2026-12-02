@@ -69,7 +69,7 @@ const SENT_TELL = { ...r10.tell788ff2c9, status: 'sent', sendCount: 1 };
 const SENT_ASK = { ...r10.ask15872cf0, status: 'sent', sendCount: 1 };
 
 /** Ask 15872cf0 holding an answer the job parked while program 77 was off, as PR 1188's f58dc03348 shows it. */
-const HELD = { ...r10.ask15872cf0, status: 'needs_attention', sendCount: 0, answeredBy: 'user:1', answeredAt: '2026-11-30T07:14:58+00:00', answer: { outcome: 'none' }, lastError: "The program this sale waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, then send this again." };
+const HELD = { ...r10.ask15872cf0, status: 'needs_attention', sendCount: 0, answeredBy: 'user:1', answeredAt: '2026-11-30T07:14:58+00:00', answer: { outcome: 'none' }, lastError: "The program this transaction waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, then send this again." };
 const OFF_APP = { ...r10.app43WithNotify, status: 'inactive' };
 const flat = (text: string) => text.replace(/\n {2,}/g, ' ');
 const all = (h: { out: () => string; err: () => string }) => flat(`${h.out()}${h.err()}`);
@@ -157,7 +157,7 @@ describe('review round 14, R14-n2: the send of a held answer says Siren applied 
 
 describe("review round 14, R14-1: Siren's held-answer phrase where the read names no one who answered", () => {
   it('an ask whose lastError carries the phrase gets the send', async () => {
-    const lost = { ...HELD, answeredBy: null, answeredByUser: null, lastError: "The program this sale waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, and Siren applies it within a few minutes, or send this again to apply it at once." };
+    const lost = { ...HELD, answeredBy: null, answeredByUser: null, lastError: "The program this transaction waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, and Siren applies it within a few minutes, or send this again to apply it at once." };
     const h = live(siren(ON_APP, [lost], INACTIVE));
     expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT])).toBe(0);
     const out = all(h);

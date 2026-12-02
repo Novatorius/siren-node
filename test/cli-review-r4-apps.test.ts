@@ -182,7 +182,7 @@ describe('review round 4, nits on feat/apps', () => {
     h.signedIn();
     expect(await h.run(['apps', 'close', REQUEST, '--yes']), h.err()).toBe(0);
     expect(h.paths()[0]).toBe(`POST /apps/requests/${REQUEST}/close`);
-    expect(h.out()).toContain('Its sale earns nothing from the app.');
+    expect(h.out()).toContain('Its transaction creates no obligation from the app.');
   });
 
   it('C4-n7: an answer to a closed request says it takes none, with no line to fix and run again', async () => {

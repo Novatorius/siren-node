@@ -35,7 +35,7 @@ describe('help: siren --help', () => {
       'REQUESTS',
       'DEVELOPER TOOLS',
       'SANDBOX',
-      'RECIPES',
+      'RECIPE',
       'CONDITION SETS',
       'ENROLLERS',
       'RECORDS',
@@ -57,14 +57,17 @@ describe('help: siren --help', () => {
       const end = lines.indexOf('', start);
       return lines.slice(start + 1, end).map((line) => line.trim().split(/ {2,}/)[0]!);
     };
-    expect(under('DEVELOPER TOOLS')).toEqual(['listen', 'trigger', 'trigger ask', 'logs tail', 'simulate', 'fixtures', 'apps test']);
+    expect(under('DEVELOPER TOOLS')).toEqual(['listen', 'trigger', 'trigger ask', 'logs tail', 'simulate', 'fixtures', 'apps test', 'explain']);
     expect(under('SANDBOX')).toEqual(['sandbox create', 'sandbox list', 'sandbox reset', 'sandbox inbox', 'seed']);
-    expect(under('RECORDS')).toEqual(['<resource> <op>', 'get <path>', 'post <path>', 'resources']);
+    expect(under('RECORDS')).toEqual(['<resource> <op>', 'get <path>', 'post <path>', 'resources', 'open']);
+    // Review round 1: activity and notes are an operator's, which the connector covers, so the CLI has neither.
+    expect(text).not.toContain('ACTIVITY');
+    expect(text).not.toContain('NOTES');
   });
 
   it('lists every command once, on one line, with its name and a short summary aligned', async () => {
     const text = await helpOf(['--help']);
-    const listed = text.split('\n').filter((line) => /^ {2}((apps|logs|trigger|sandbox|recipes|condition-sets|enrollers) )?[a-z-]+ {2,}\S/.test(line) && !line.trimStart().startsWith('-'));
+    const listed = text.split('\n').filter((line) => /^ {2}((apps|logs|trigger|sandbox|recipe|condition-sets|enrollers) )?[a-z-]+(?: [a-z-]+)? {2,}\S/.test(line) && !line.trimStart().startsWith('-'));
     const names = listed.map((line) => line.trim().split(/ {2,}/)[0]);
     // RECORDS adds `resources` beside its lines with arguments, which the pattern skips.
     expect([...names].sort()).toEqual([...COMMANDS, 'resources'].sort());
@@ -78,9 +81,10 @@ describe('help: siren --help', () => {
     expect(sections(apps)).toEqual(['USAGE', 'APPS', 'REQUESTS']);
     expect(apps).toContain("siren apps <command> --help shows a command's flags and examples.");
     expect(apps).not.toContain('  login');
-    const recipes = await helpOf(['recipes']);
-    expect(sections(recipes)).toEqual(['USAGE', 'RECIPES', 'LEARN MORE']);
-    expect(recipes).toContain("an API key can't use recipes yet");
+    const recipe = await helpOf(['recipe']);
+    expect(sections(recipe)).toEqual(['USAGE', 'RECIPE', 'LEARN MORE']);
+    expect(recipe).toContain('recipes:read');
+    expect(recipe).toContain('recipes:apply');
   });
 });
 

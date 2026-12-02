@@ -228,7 +228,7 @@ export function notYetRefusal(run: Pick<CommandContext, 'target'>, tool: DevTool
   if (instead === undefined) {
     const fixText =
       tool === 'trigger'
-        ? `Until then, a sale on your store makes a conversion, which ${commandLine(run.target, 'conversions list', false)} shows.`
+        ? `Until then, a transaction on your store makes a conversion, which ${commandLine(run.target, 'conversions list', false)} shows.`
         : `Until then, the record commands work here, such as ${commandLine(run.target, 'programs list', false)}.`;
     return new CliRefusal(headline, { why: DEV_TOOLS_WORDS.ships, fixText });
   }

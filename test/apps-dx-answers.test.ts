@@ -238,9 +238,9 @@ describe("DX pass 2, from pass 1: simulate() checks an answer as Siren's answer 
     ['distributionResolver', (a) => (a.shares = { '41': 6000, '43': 4001 }), 'the shares add up to 10001, more than the pool of 10000'],
     // lib/Apps/Service/Rewards/AppRewardQuestion.php, validate()
     ['incentiveResolver', (a) => (a.outcome = 'reward'), 'The answer\'s outcome must be "rewards".'],
-    ['incentiveResolver', (a) => (a.rewards = [900, 600]), "The answer's rewards must be an object with one key per conversion id in the question."],
-    ['incentiveResolver', (a) => (a.rewards = { '1042': 900 }), 'The answer has no reward for conversion 1043. Give every conversion of the question a key, null for one the app did not choose.'],
-    ['incentiveResolver', (a) => (a.rewards = { '1042': 1600, '1043': null }), 'The reward for conversion 1042 is 1600, more than the pool of 1500 Siren offered.'],
+    ['incentiveResolver', (a) => (a.rewards = [900, 600]), "The answer's rewards field must be an object with one key per conversion id in the question."],
+    ['incentiveResolver', (a) => (a.rewards = { '1042': 900 }), 'The answer has no obligation for conversion 1043. Give every conversion of the question a key, null for one the app did not choose.'],
+    ['incentiveResolver', (a) => (a.rewards = { '1042': 1600, '1043': null }), 'The obligation for conversion 1042 is 1600, more than the pool of 1500 Siren offered.'],
     // lib/Apps/Service/IncentiveTypes/AppIncentiveTypeQuestion.php, validate()
     ['incentiveType', (a) => (a.engagementIds = [880, 999]), 'The answer names engagement 999, which the question does not hold.'],
     ['incentiveType', (a) => (a.engagementIds = [880, 880]), 'The answer names engagement 880 more than once.'],
@@ -262,7 +262,7 @@ describe("DX pass 2, from pass 1: simulate() checks an answer as Siren's answer 
     // lib/Apps/Service/GroupOrders/AppGroupOrderQuestion.php, validate()
     ['programGroupSorter', (a) => (a.programIds = [9]), 'The answer leaves out program 12. List every program Siren asked about.'],
     // lib/Apps/Service/TransactionFilters/AppTransactionFilterQuestion.php, validate()
-    ['transactionFilter', (a) => (a.include = [5501, 7000]), 'The answer includes line 7000, which is not a line of the sale Siren asked about.'],
+    ['transactionFilter', (a) => (a.include = [5501, 7000]), 'The answer includes line 7000, which is not a line of the transaction Siren asked about.'],
     // lib/Apps/Service/Handlers/AppGroupStructureAnswerHandler.php, problem(), chainProblem() and treeProblem()
     ['collaboratorGroupStructure', (a) => (a.order = [63, 57]), 'order leaves out member 42. List every member of the question once.'],
     ['collaboratorGroupStructure', (a) => Object.assign(a, { shape: 'tree', parents: { '63': null, '57': 42, '42': 57 } }), 'parents form a cycle through member 42. Every member must reach the top.'],

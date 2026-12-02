@@ -99,7 +99,7 @@ export interface PickingRecord {
  * True when `program`, as `GET /programs/{id}` answers it, pays through an
  * app's incentive structure (`app:{id}`) and its
  * `incentiveTypeArgs.activeConversionTypes` is empty or unset. Siren's
- * conversion check then passes no sale, lead or renewal, so it never asks
+ * conversion check then passes no transaction, lead or renewal, so it never asks
  * the app (review round 4, C4-1). Siren's dashboard fills the list when a
  * program is set up, and `POST /programs` does not.
  */
@@ -265,7 +265,7 @@ export function pickingRecords(item: AppFeature | undefined): PickingRecord[] {
  * couldn't read stands undefined.
  *
  * A program in a program group that is in the trash or off stands
- * `grouped`. Siren's award queue pays a group's sale at the program its
+ * `grouped`. Siren's award queue pays a group's transaction at the program its
  * group order reaches, which may be another program in the group, and only
  * the refusal of an answer or a send names it, in `context.program`
  * (PR 1188, bc8adf3bd3). So the tool names no steps for the ask's own
@@ -396,16 +396,16 @@ export function heldByPhrase(lastError: string | null | undefined): boolean {
  */
 export function askStandingWords(programId: number, standing: AskStanding | undefined, status = 'needs_attention', where?: GroupedWhere, held = false): string | undefined {
   if (standing === 'grouped') return held ? groupedHeldAnswerWords(programId, where) : groupedWords(programId, where);
-  if (standing === 'moved') return `Program ${programId} pays another way now, so Siren drops this ask, and its sale earns nothing from the app.`;
+  if (standing === 'moved') return `Program ${programId} pays another way now, so Siren drops this ask, and its transaction creates no obligation from the app.`;
   if (cantPay(standing)) return `${cantPayCause(programId, standing, held)} ${nextSays(nextFor(standing, status, held), held)}`;
   // A program row gone some other way than a purge, which Siren refuses while an ask waits, drops the ask.
-  if (standing === 'deleted') return `Program ${programId} is deleted, so Siren drops this ask, and its sale earns nothing from the app.`;
+  if (standing === 'deleted') return `Program ${programId} is deleted, so Siren drops this ask, and its transaction creates no obligation from the app.`;
   return undefined;
 }
 
 /**
  * What a view says of an open ask whose program is in a group and in the
- * trash or off (review round 12, R12-n1). Siren may pay the sale at another
+ * trash or off (review round 12, R12-n1). Siren may pay the transaction at another
  * program in the group, and while that program is off it refuses every
  * answer, the app's too, and every send, and names the program in the
  * refusal. The tool can't tell which program that is, so it says so and
@@ -414,25 +414,25 @@ export function askStandingWords(programId: number, standing: AskStanding | unde
 export function groupedWords(programId: number, where: GroupedWhere | undefined): string {
   const own = where === undefined ? 'is in the trash or off' : where.own === 'trashed' ? 'is in the trash' : 'is off';
   const group = where === undefined ? 'a program group' : `program group ${where.group}`;
-  return `Program ${programId} ${own}, and it sits in ${group}, so Siren may pay this sale at another program in that group. If that program is off too, Siren takes no answer for this ask, the app's included, and sends nothing, and an answer it refuses names the program to turn on.`;
+  return `Program ${programId} ${own}, and it sits in ${group}, so Siren may pay this transaction at another program in that group. If that program is off too, Siren takes no answer for this ask, the app's included, and sends nothing, and an answer it refuses names the program to turn on.`;
 }
 
 /**
  * What a view says of a grouped ask that already holds an answer (review round 16, R16-n1 and R16-1). Siren applies it
- * only once the program the group pays the sale at is on, and nothing the tool reads names that program, so the words
+ * only once the program the group pays the transaction at is on, and nothing the tool reads names that program, so the words
  * say so, and that a send applies it now or its refusal names the program. `named` false leaves out that the ask
  * holds an answer, for a line that already says so.
  */
 export function groupedHeldAnswerWords(programId: number, where: GroupedWhere | undefined, named = true): string {
   const own = where === undefined ? 'is in the trash or off' : where.own === 'trashed' ? 'is in the trash' : 'is off';
   const group = where === undefined ? 'a program group' : `program group ${where.group}`;
-  return `Program ${programId} ${own}, and it sits in ${group}, so Siren may pay this sale at another program in that group. ${named ? 'The ask already holds an answer, which Siren applies' : 'Siren applies the answer'} once that program is on. A send applies it now, or its refusal names the program to turn on.`;
+  return `Program ${programId} ${own}, and it sits in ${group}, so Siren may pay this transaction at another program in that group. ${named ? 'The ask already holds an answer, which Siren applies' : 'Siren applies the answer'} once that program is on. A send applies it now, or its refusal names the program to turn on.`;
 }
 
 /**
  * What the strand guard says of a grouped program's ask when Siren's code
  * for it, from PR 1188's b01ac33a3c, is a program's: the program its group
- * pays the sale at is off or in the trash. The guard lists no program, so
+ * pays the transaction at is off or in the trash. The guard lists no program, so
  * the words name the group, and the answer's refusal names the program.
  */
 export function groupedHeldWords(programId: number, where: GroupedWhere | undefined, next: AppRequestNext, held = false): string {
@@ -440,7 +440,7 @@ export function groupedHeldWords(programId: number, where: GroupedWhere | undefi
   const group = where === undefined ? 'its program group' : `program group ${where.group}`;
   const at = restoresFirst(next) ? 'in the trash' : 'off';
   const kept = held ? "keeps the answer it holds and doesn't apply it until that program is on, and a send it refuses names that program" : 'takes no answer for it until that program is on, and an answer it refuses names that program';
-  return `Program ${programId} ${own}, so Siren pays the sale at another program in ${group}, and that program is ${at} too. Siren ${kept}.`;
+  return `Program ${programId} ${own}, so Siren pays the transaction at another program in ${group}, and that program is ${at} too. Siren ${kept}.`;
 }
 
 /** One step a view prints: a command with the words after it, or words alone where there is no command. */
@@ -489,7 +489,7 @@ export function programSteps(next: AppRequestNext, programId: number, command: (
 export function nextSteps(next: AppRequestNext, programId: number, short: string, command: (words: string) => string, appKey?: string, held = false): Step[] {
   const steps = programSteps(next, programId, command);
   if (next.endsWith('_app_on_resend')) steps.push(appKey === undefined ? { words: 'Then turn the app on.' } : { command: command(`apps on ${appKey}`), words: 'then turns the app on.' });
-  if (next.endsWith('_answer')) steps.push({ command: command(`apps answer ${short} --body '{"outcome":"none"}'`), words: 'then answers it with no reward. Put the award in --body to pay one.' });
+  if (next.endsWith('_answer')) steps.push({ command: command(`apps answer ${short} --body '{"outcome":"none"}'`), words: 'then answers it with no obligation. Put an obligation in --body to pay one.' });
   if (held && (next === AppRequestNext.TurnOnResend || next === AppRequestNext.RestoreTurnOnResend)) steps.push({ command: command(`apps resend ${short}`), words: 'then applies the answer it holds now.' });
   else if (next.endsWith('_resend')) steps.push({ command: command(`apps resend ${short}`), words: 'then sends it again.' });
   return steps;

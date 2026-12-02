@@ -14,7 +14,7 @@ import { reply } from './http-fakes';
  * review-r9.json holds Siren's answers from PR 1188's preview as the
  * review saved them: app cli-review-r9 (app 40), whose feature pays
  * (app:89) program 60 picks, programs 61 and 62 in the trash pick too, and
- * whose two open asks belong to program 63, which pays 10% of each sale now.
+ * whose two open asks belong to program 63, which pays 10% of each transaction now.
  */
 const r9 = JSON.parse(readFileSync(new URL('./fixtures/review-r9.json', import.meta.url), 'utf8')) as Record<string, any>;
 const UAT = 'https://uat.example.com/siren/v1';
@@ -69,7 +69,7 @@ describe('review round 9, C9-1: the archive plan, now a refusal Siren gives whil
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
     const out = h.out();
     expect(out).toContain('  - removes feature pays (incentiveType): Siren refuses to archive it while 2 app requests are open on it\n');
-    expect(flat(out)).toContain('Ask 068b2570 about sale 7749 waits on program 63, which pays another way now, so Siren drops it within five minutes. Close it now, which sets the sale aside:');
+    expect(flat(out)).toContain('Ask 068b2570 about transaction 7749 waits on program 63, which pays another way now, so Siren drops it within five minutes. Close it now, which sets the transaction aside:');
     expect(out).not.toContain('wait on a person');
     // Review round 9, C9-n5, and round 10, C10-2: the programs in the trash are counted apart, and claim nothing they earn.
     expect(out).toContain('    Programs 61 and 62 are in the trash, and keep pays archived until you give each another incentiveType.');
@@ -91,7 +91,7 @@ describe('review round 9, C9-1: the archive plan, now a refusal Siren gives whil
     h.write('siren.app.json', FILE);
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
     const out = flat(h.out());
-    expect(out).toContain(`Ask 02e1c2f1 about sale 7739 needs you. Answer it, here with no reward, or close it, which sets the sale aside: siren apps answer 02e1c2f1 --body '{"outcome":"none"}' --base-url ${UAT} --live siren apps close 02e1c2f1 --yes --base-url ${UAT} --live`);
+    expect(out).toContain(`Ask 02e1c2f1 about transaction 7739 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside: siren apps answer 02e1c2f1 --body '{"outcome":"none"}' --base-url ${UAT} --live siren apps close 02e1c2f1 --yes --base-url ${UAT} --live`);
     expect(out).toContain('which pays another way now, so Siren drops it within five minutes.');
   });
 
@@ -105,7 +105,7 @@ describe('review round 9, C9-1: the archive plan, now a refusal Siren gives whil
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
     const out = flat(h.out());
     expect(out).toContain('removes feature pays (incentiveType): Siren refuses to archive it while 1 app request is open on it');
-    expect(out).toContain(`Ask 2f353273 about sale 7753 waits on program 65, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it: siren programs bulk restore 65 --yes --base-url ${UAT} --live siren programs update 65 -d status=active --base-url ${UAT} --live siren apps answer 2f353273 --body '{"outcome":"none"}' --base-url ${UAT} --live Or close it, which can't be undone and sets the sale aside: siren apps close 2f353273 --yes --base-url ${UAT} --live`);
+    expect(out).toContain(`Ask 2f353273 about transaction 7753 waits on program 65, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it: siren programs bulk restore 65 --yes --base-url ${UAT} --live siren programs update 65 -d status=active --base-url ${UAT} --live siren apps answer 2f353273 --body '{"outcome":"none"}' --base-url ${UAT} --live Or close it, which can't be undone and sets the transaction aside: siren apps close 2f353273 --yes --base-url ${UAT} --live`);
     expect(out).not.toContain('wait on a person');
   });
 
@@ -140,7 +140,7 @@ describe('review round 9, C9-1: the request views say Siren drops a moved progra
     const h = live(withRequests(OFF, [r9.held068b2570, r9.heldD5308966]));
     expect(await h.run(['apps', 'requests', '--attention', '--app', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
     const out = `${h.out()}${h.err()}`;
-    expect(out).toContain('Program 63 pays another way now, so Siren drops this ask, and its sale earns nothing from the app.');
+    expect(out).toContain('Program 63 pays another way now, so Siren drops this ask, and its transaction creates no obligation from the app.');
     expect(out).not.toContain('Turn the app on');
     expect(out).not.toContain('apps resend');
     // Neither ask needs the admin, so the count says so.
@@ -163,7 +163,7 @@ describe('review round 9, C9-1: the request views say Siren drops a moved progra
   it('the request view says why and prints no step', async () => {
     const h = live(withRequests(OFF, [r9.held068b2570]));
     expect(await h.run(['apps', 'requests', '068b2570', '--base-url', UAT, '--live']), h.err()).toBe(0);
-    expect(h.out()).toContain('  State     dropping: Program 63 pays another way now, so Siren drops this ask, and its sale earns nothing from the app.\n');
+    expect(h.out()).toContain('  State     dropping: Program 63 pays another way now, so Siren drops this ask, and its transaction creates no obligation from the app.\n');
     expect(`${h.out()}${h.err()}`).not.toMatch(/apps (resend|on|answer) /);
   });
 });
@@ -180,7 +180,7 @@ describe('review round 9, C9-2, the apps side: a held ask whose program was dele
   it('the request view says the program is deleted and Siren drops the ask, and prints no step', async () => {
     const h = live(withRequests(OFF, [held], undefined, PURGED));
     expect(await h.run(['apps', 'requests', '2f353273', '--base-url', UAT, '--live']), h.err()).toBe(0);
-    expect(h.out()).toContain('  State     dropping: Program 65 is deleted, so Siren drops this ask, and its sale earns nothing from the app.\n');
+    expect(h.out()).toContain('  State     dropping: Program 65 is deleted, so Siren drops this ask, and its transaction creates no obligation from the app.\n');
     const all = `${h.out()}${h.err()}`;
     expect(all).not.toMatch(/apps (resend|on|answer|close) /);
   });

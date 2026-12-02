@@ -39,7 +39,7 @@ describe('devtools output: the terminal width in a terminal, whole lines through
 
   it("siren trigger's rows keep a long name whole, in a terminal as through a pipe", () => {
     const result: ActivityResult = {
-      event: 'sale',
+      event: 'transaction',
       simulated: false,
       status: 'recorded',
       message: null,

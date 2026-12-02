@@ -25,7 +25,7 @@ const flat = (h: ReturnType<typeof harness>) => h.err().replace(/\s+/g, ' ');
 describe('a developer tool refused on a live Siren', () => {
   const cases = [
     { argv: ['listen', '--app', 'acme-payouts', '--forward-to', 'localhost:8787/siren'], probe: '/listen-sessions', headline: 'siren listen runs on a sandbox only.' },
-    { argv: ['trigger', 'sale', '--collaborator', '42', '--program', '3', '--amount', '4999', '--currency', 'USD'], probe: '/test-activity/sales/1', headline: 'siren trigger sale runs on a sandbox only.' },
+    { argv: ['trigger', 'transaction', '--collaborator', '42', '--program', '3', '--amount', '4999', '--currency', 'USD'], probe: '/test-activity/sales/1', headline: 'siren trigger transaction runs on a sandbox only.' },
     { argv: ['seed'], probe: '/sandbox/seed', headline: 'siren seed runs only on a sandbox Siren' },
     { argv: ['sandbox', 'reset', '--confirm', 'acme'], probe: '/sandbox/reset', headline: 'siren sandbox reset runs only on a sandbox Siren' },
   ];
@@ -58,11 +58,11 @@ describe('a developer tool refused on a live Siren', () => {
     expect(h.err()).not.toContain('--sandbox');
   });
 
-  // Review round 5, C5-4: simulate needs the developer tools too, so trigger points at a real sale, which runs here.
-  it('points trigger at a real sale through siren post, never at simulate, which needs the same tools', async () => {
+  // Review round 5, C5-4: simulate needs the developer tools too, so trigger points at a real transaction, which runs here.
+  it('points trigger at a real transaction through siren post, never at simulate, which needs the same tools', async () => {
     const h = live([lacks()]);
-    expect(await h.run(['trigger', 'sale', '--collaborator', '42', '--program', '3', '--amount', '4999', '--currency', 'USD'])).toBe(1);
-    expect(flat(h)).toContain('siren post --help shows how to send a real sale here, which asks your apps.');
+    expect(await h.run(['trigger', 'transaction', '--collaborator', '42', '--program', '3', '--amount', '4999', '--currency', 'USD'])).toBe(1);
+    expect(flat(h)).toContain('siren post --help shows how to send a real transaction here, which asks your apps.');
     expect(flat(h)).not.toContain('simulate');
   });
 });

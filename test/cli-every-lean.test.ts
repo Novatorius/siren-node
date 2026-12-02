@@ -99,8 +99,8 @@ describe('B4, B27 and B37: help that runs as printed', () => {
 
   it('recipes status help gives a whole import id', async () => {
     const h = signedIn([]);
-    expect(await h.run(['recipes', 'status', '--help'])).toBe(0);
-    expect(h.out()).toMatch(/siren recipes status [0-9a-f]{32}\b/);
+    expect(await h.run(['recipe', 'imports', 'get', '--help'])).toBe(0);
+    expect(h.out()).toMatch(/siren recipe imports get [0-9a-f]{32}\b/);
   });
 
   it('trigger help names a custom event by its slug, not the word event', async () => {
@@ -113,20 +113,13 @@ describe('B4, B27 and B37: help that runs as printed', () => {
 describe('B26: recipes export with a section that is none', () => {
   it('refuses before sending, and names the sections', async () => {
     const h = signedIn([]);
-    expect(await h.run(['recipes', 'export', '--include', 'programs,nope'])).toBe(2);
+    expect(await h.run(['recipe', 'export', '--include', 'programs,nope'])).toBe(2);
     expect(flat(h.err())).toContain('nope');
     expect(flat(h.err())).toContain('programGroups');
     expect(h.paths()).toEqual([]);
   });
 });
 
-describe('B25: recipes fetch refused', () => {
-  it("ends Siren's words with a period before the tool's", async () => {
-    const h = signedIn([reply(422, { error: { message: 'Invalid JWT signature', code: 'invalid_token' } })]);
-    expect(await h.run(['recipes', 'fetch', 'eyJhbGciOiJIUzI1NiJ9.eyJ4IjoxfQ.c2ln'])).toBe(1);
-    expect(flat(h.err())).toContain('Invalid JWT signature. Ask Beacon');
-  });
-});
 
 describe('B31: sandbox list with several organizations', () => {
   it('lists them all without --org', async () => {

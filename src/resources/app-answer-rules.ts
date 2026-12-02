@@ -100,7 +100,7 @@ function rewardProblem(question: Record<string, unknown>, answer: Record<string,
   if (answer.units !== units) return `The answer's units must be "${units}", the units of the pool Siren offered.`;
   const rewards = answer.rewards;
   if (!isPhpArray(rewards) || (entries(rewards).length > 0 && isPhpList(rewards))) {
-    return "The answer's rewards must be an object with one key per conversion id in the question.";
+    return "The answer's rewards field must be an object with one key per conversion id in the question.";
   }
   const asked = idsOf(question, 'conversions', 'conversionId');
   const pool = phpInt(field(field(question, 'pool'), 'value') ?? 0);
@@ -108,14 +108,14 @@ function rewardProblem(question: Record<string, unknown>, answer: Record<string,
   for (const [key, value] of pairs) {
     if (!asked.includes(keyInt(key)) || !isIntKey(key)) return `The answer names conversion ${key}, which the question does not hold.`;
     if (value !== null && (!isInt(value) || value < 0)) {
-      return `The reward for conversion ${key} must be null or a whole number at or above 0, in the stored integer form.`;
+      return `The obligation for conversion ${key} must be null or a whole number at or above 0, in the stored integer form.`;
     }
-    if (value !== null && (value as number) > pool) return `The reward for conversion ${key} is ${value as number}, more than the pool of ${pool} Siren offered.`;
+    if (value !== null && (value as number) > pool) return `The obligation for conversion ${key} is ${value as number}, more than the pool of ${pool} Siren offered.`;
   }
   const held = new Set(pairs.map(([key]) => key));
   for (const id of asked) {
     if (!held.has(String(id))) {
-      return `The answer has no reward for conversion ${id}. Give every conversion of the question a key, null for one the app did not choose.`;
+      return `The answer has no obligation for conversion ${id}. Give every conversion of the question a key, null for one the app did not choose.`;
     }
   }
   return undefined;
@@ -235,7 +235,7 @@ function transactionFilterProblem(question: Record<string, unknown>, answer: Rec
   const seen = new Set<number>();
   for (const [, id] of entries(include)) {
     if (!isInt(id)) return "Each id in the answer's include must be a whole number, a line id from the question.";
-    if (!asked.includes(id)) return `The answer includes line ${id}, which is not a line of the sale Siren asked about.`;
+    if (!asked.includes(id)) return `The answer includes line ${id}, which is not a line of the transaction Siren asked about.`;
     if (seen.has(id)) return `The answer includes line ${id} more than once.`;
     seen.add(id);
   }

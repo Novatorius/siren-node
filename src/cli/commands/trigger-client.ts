@@ -55,7 +55,7 @@ export interface ActivityObligation {
   holdReason: string | null;
 }
 
-/** An app request a reward waits on. */
+/** An app request an obligation waits on. */
 export interface ActivityWait {
   requestKey: string;
   app: string | null;
@@ -132,7 +132,7 @@ export class TestActivityClient {
     return this.http.requestData<ActivityResult>({ method: 'POST', path: '/test-activity', body, retriable: false });
   }
 
-  sale(transactionId: number): Promise<ActivityResult> {
+  transaction(transactionId: number): Promise<ActivityResult> {
     return this.http.requestData<ActivityResult>({ method: 'GET', path: `/test-activity/sales/${transactionId}`, retriable: true });
   }
 
@@ -309,7 +309,7 @@ export async function amountText(client: Pick<TestActivityClient, 'currencies'>,
 export function activityBody(event: string | undefined, flags: ActivityFlags, amount?: string): ActivityBody {
   const fields = flags.add !== undefined && typeof flags.add === 'object' && !Array.isArray(flags.add) ? { ...(flags.add as Record<string, unknown>) } : addedFields(flags.add);
   const body: ActivityBody = {};
-  if (event !== undefined) body.event = event;
+  if (event !== undefined) body.event = event === 'transaction' ? 'sale' : event;
   const set = <K extends keyof ActivityBody>(key: K, value: ActivityBody[K] | undefined) => {
     if (value !== undefined) body[key] = value;
   };
@@ -338,15 +338,15 @@ export function waitSeconds(value: unknown, fallback: number): number {
  */
 export async function assertSandbox(run: CommandContext, words: string, tool: DevTool = 'trigger'): Promise<void> {
   if ((await run.targetEdition()) !== 'production') return;
-  // Review round 2, C2-2: the sandbox is named only when it serves the command. A sale that keeps nothing runs on a live Siren today.
+    // Review round 2, C2-2: the sandbox is named only when it serves the command. A transaction that keeps nothing runs on a live Siren today.
   throw await liveRefusal(run, tool, {
     headline: `siren ${words} runs on a sandbox only.`,
-    why: `${hostName(run.target.baseUrl)} is a live Siren, and test activity there would be real sales.`,
+    why: `${hostName(run.target.baseUrl)} is a live Siren, and test activity there would be real transactions.`,
     fix: 'siren login --sandbox',
     fixWords: 'and try it there',
-    // Review round 5, C5-4: simulate needs the developer tools too, so the refusal never points at it. A sale that asks the
+    // Review round 5, C5-4: simulate needs the developer tools too, so the refusal never points at it. A transaction that asks the
     // organization's apps runs here through POST /event/sale, which siren post --help shows.
-    ...(tool === 'listen' ? {} : { otherwise: `${unbroken('siren post --help')} shows how to send a real sale here, which asks your apps.` }),
+    ...(tool === 'listen' ? {} : { otherwise: `${unbroken('siren post --help')} shows how to send a real transaction here, which asks your apps.` }),
   });
 }
 
@@ -377,7 +377,7 @@ export function money(amount: Amount | { value: number; units: string | null; va
     try {
       const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: units });
       const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-      return `${format.format(amount.value / 10 ** digits)} ${units}`;
+      return format.format(amount.value / 10 ** digits);
     } catch {
       // Not a code Intl knows. Print it plain below.
     }
@@ -417,7 +417,7 @@ function programNames(result: ActivityResult): Map<number, string> {
 }
 
 /**
- * One line per reward: who, how much, its status, and its program when the
+ * One line per obligation: who, how much, its status, and its program when the
  * result names more than one. `label` labels only the first.
  */
 function earnRows(result: ActivityResult, label: string | null): Array<readonly [string, string]> {
@@ -445,14 +445,14 @@ function waitRows(result: ActivityResult): Array<readonly [string, string]> {
   ];
 }
 
-const EVENT_NAMES: Record<string, string> = { sale: 'Sale', refund: 'Refund', visit: 'Visit' };
+const EVENT_NAMES: Record<string, string> = { sale: 'Transaction', refund: 'Refund', visit: 'Visit' };
 
-/** "Sale", "Refund", "Visit", or "Event signup" for a custom event. */
+/** "Transaction", "Refund", "Visit", or "Event signup" for a custom event. */
 export function eventName(event: string): string {
   return EVENT_NAMES[event] ?? `Event ${event}`;
 }
 
-/** The rows of a result: the sale, who it went to, its conversions, rewards and waits. */
+/** The rows of a result: the transaction, who it went to, its conversions, obligations and waits. */
 export function activityRows(style: Style, result: ActivityResult): Array<readonly [string, string]> {
   const rows: Array<readonly [string, string]> = [];
   if (result.transactionId !== null) rows.push(['Transaction', `${result.transactionId}${result.total === null ? '' : ` · ${money(result.total)}`}`]);
@@ -472,15 +472,15 @@ export function orgLabel(run: CommandContext): string {
   return `${clean(session.orgName)} (${session.orgSlug === undefined ? session.orgId : clean(session.orgSlug)}), ${session.edition === 'production' ? 'live' : 'sandbox'}`;
 }
 
-/** What to run after a result: the ask a reward waits on, what an app needs, a refund of a sale, or a sale on a visit. */
+/** What to run after a result: the ask an obligation waits on, what an app needs, a refund of a transaction, or a transaction on a visit. */
 export function activityNext(style: Style, input: Pick<CommandInput, 'command'>, raw: ActivityResult, label: IdLabel = whole, apps: NextStep[] = []): NextStep[] {
   const result = cleaned(raw);
   const next: NextStep[] = [];
   const open = openWaits(result);
-  if (open.length > 0) next.push({ text: style.command(input.command(`apps requests ${label(open[0]!.requestKey)}`)), aside: 'the ask a reward waits on' });
+  if (open.length > 0) next.push({ text: style.command(input.command(`apps requests ${label(open[0]!.requestKey)}`)), aside: 'the ask an obligation waits on' });
   next.push(...apps);
   if (result.event === 'sale' && result.transactionId !== null) next.push({ text: style.command(input.command(`trigger refund --transaction ${result.transactionId}`)) });
-  if (result.event === 'visit' && result.opportunityId !== null) next.push({ text: style.command(input.command(`trigger sale --opportunity ${result.opportunityId}`)) });
+  if (result.event === 'visit' && result.opportunityId !== null) next.push({ text: style.command(input.command(`trigger transaction --opportunity ${result.opportunityId}`)) });
   return next;
 }
 
@@ -490,13 +490,13 @@ export function activityReport(style: Style, input: CommandInput, run: CommandCo
   const next = activityNext(style, input, result, label, apps.next);
   const open = openWaits(result);
   const tips = [
-    ...(open.length > 0 ? ['A reward that waits is settled once the app answers.'] : []),
+    ...(open.length > 0 ? ['An obligation that waits is settled once the app answers.'] : []),
     ...(result.message !== null && result.message !== '' ? [result.message] : []),
   ];
   return style.report({ headline: `${eventName(result.event)} recorded in ${orgLabel(run)}`, rows: [...activityRows(style, result), ...apps.rows], next, tips });
 }
 
-/** The report `siren simulate` prints on a Siren with only the older sale route: who would earn what, and no ids, since none of them exist. Every value from Siren is cleaned first. */
+/** The report `siren simulate` prints on a Siren with only the older transaction route: who would earn what, and no ids, since none of them exist. Every value from Siren is cleaned first. */
 export function simulationReport(style: Style, run: CommandContext, raw: ActivityResult): string {
   const result = cleaned(raw);
   const programs = [...programNames(result).values()];
@@ -508,7 +508,7 @@ export function simulationReport(style: Style, run: CommandContext, raw: Activit
     ...result.waits.map((wait) => ['Waits', `on ${waitName(wait)}`] as const),
   ]);
   return style.report({
-    headline: `${total} sale would earn ${count} ${count === 1 ? 'reward' : 'rewards'} in ${orgLabel(run)}`,
+    headline: `${total} transaction would create ${count} ${count === 1 ? 'obligation' : 'obligations'} in ${orgLabel(run)}`,
     rows,
     tips: [
       'Nothing was written.',
@@ -530,7 +530,7 @@ export async function pollFor(io: CliIo, seconds: number, step: () => Promise<bo
 }
 
 /**
- * Makes one event and, while a reward waits on an app, reads the sale
+ * Makes one event and, while an obligation waits on an app, reads the transaction
  * again every 2 seconds for up to `seconds`, with one line on standard
  * error. Answers the last result.
  */
@@ -542,7 +542,7 @@ export async function triggerAndWait(client: TestActivityClient, io: CliIo, body
   const spinner = json ? null : styleFor(io, 'stderr', {}).spinner(`Waiting on ${clean(waitName(openWaits(first)[0]!))}`, (line) => io.stderr(line));
   await pollFor(io, seconds, async () => {
     // A read answers no status or message, so the first answer keeps them.
-    result = { ...(await client.sale(transactionId)), event: first.event, status: first.status, message: first.message, collaborator: first.collaborator };
+    result = { ...(await client.transaction(transactionId)), event: first.event, status: first.status, message: first.message, collaborator: first.collaborator };
     return openWaits(result).length === 0;
   });
   const still = openWaits(result).length;

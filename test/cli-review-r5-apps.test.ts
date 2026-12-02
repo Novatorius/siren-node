@@ -23,7 +23,7 @@ const REQUEST = 'apr_78631cad4f7620aa458b18ac7cf3b8d5';
 const SHORT = '78631cad';
 const strip = (text: string) => text.replace(/\u001b\[[\d;?]*[A-Za-z]/g, '');
 const tty = (h: ReturnType<typeof harness>) => ({ ...h.io, stdoutTty: true, stderrTty: true, interactive: true, env: { ...h.io.env, TERM: 'xterm-256color' } });
-/** The review's ask about sale 7645, as GET /apps/requests/{id} answered it on PR 1188's preview. */
+/** The review's ask about transaction 7645, as GET /apps/requests/{id} answered it on PR 1188's preview. */
 const ask = (overrides: Record<string, unknown> = {}) => ({
   id: REQUEST,
   appId: 4,
@@ -192,7 +192,7 @@ describe('review round 5, C5-4: every hint runs as printed on the first try', ()
 
   it('the view of an incentive ask that needs a person prints an answer body Siren takes as printed', async () => {
     const h = await view(ask({ lastError: 'HTTP 503' }), [app()]);
-    expect(h.out()).toContain(`siren apps answer ${SHORT} --body '{"outcome":"none"}' answers it with no reward.\n`);
+    expect(h.out()).toContain(`siren apps answer ${SHORT} --body '{"outcome":"none"}' answers it with no obligation.\n`);
     expect(h.printed()).not.toContain('…');
   });
 });
@@ -205,7 +205,7 @@ describe('review round 5, C5-5: the feature kinds are one command away', () => {
     expect(rows[0]).toBe('KIND\tDASHBOARD NAME\tSIREN\tWHAT IT DOES');
     expect(rows).toHaveLength(15);
     expect(rows).toContain(
-      'incentiveType\tIncentive structure\task\tSiren asks the app which engagements a sale, lead or renewal converts on a program that picks this structure, and the reward pool they share.',
+      'incentiveType\tIncentive structure\task\tSiren asks the app which engagements a transaction, lead or renewal converts on a program that picks this structure, and the obligation pool they share.',
     );
     expect(h.http.requests).toEqual([]);
     const json = harness([]);
@@ -237,12 +237,12 @@ describe('review round 5, C5-5: the feature kinds are one command away', () => {
 });
 
 describe('review round 5, C5-6: each thing said once', () => {
-  it('apps off with no sale waiting says so, and not how long one would wait', async () => {
+  it('apps off with no transaction waiting says so, and not how long one would wait', async () => {
     const pays = app({ waitingSales: 0 });
     const h = harness([reply(200, pays), reply(200, { ...pays, status: 'inactive' })]);
     h.signedIn();
     expect(await h.run(['apps', 'off', APP_KEY]), h.err()).toBe(0);
-    expect(h.out()).toContain('No sale waits on Acme now.');
+    expect(h.out()).toContain('No transaction waits on Acme now.');
     expect(h.printed()).not.toContain('24 hours');
   });
 
@@ -265,7 +265,7 @@ describe('review round 5, the nits on feat/apps', () => {
     no.signedIn();
     expect(await no.run(['apps', 'close', REQUEST])).toBe(1);
     expect(no.out()).toContain(`Closing ${SHORT} in`);
-    expect(no.out()).toContain('Its sale earns nothing from the app.');
+    expect(no.out()).toContain('Its transaction creates no obligation from the app.');
     expect(no.paths()).toEqual([`GET /apps/requests/${REQUEST}`]);
 
     const yes = harness([reply(200, ask()), reply(200, ask({ status: 'dropped' })), reply(200, { requests: [ask()] })], { interactive: true, typed: ['y'] });
@@ -301,8 +301,8 @@ describe('review round 5 fix walk: a refusal never wraps its command or ends it 
   });
 
   it('keeps the words after a long command in the line above it', () => {
-    const refusal = new CliRefusal('launch.recipe.json has 2 problems.', { why: 'Nothing was made.', fixLead: 'Fix them in launch.recipe.json, then run', fix: 'siren recipes preview launch.recipe.json --base-url https://uat.example.com/siren/v1', fixWords: 'again' });
-    expect(strip(rich.error(refusal, false)).trimEnd().split('\n').slice(-2)).toEqual(['› Fix them in launch.recipe.json, then run this again:', '  siren recipes preview launch.recipe.json --base-url https://uat.example.com/siren/v1']);
+    const refusal = new CliRefusal('launch.recipe.json has 2 problems.', { why: 'Nothing was made.', fixLead: 'Fix them in launch.recipe.json, then run', fix: 'siren recipe check launch.recipe.json --base-url https://uat.example.com/siren/v1', fixWords: 'again' });
+    expect(strip(rich.error(refusal, false)).trimEnd().split('\n').slice(-2)).toEqual(['› Fix them in launch.recipe.json, then run this again:', '  siren recipe check launch.recipe.json --base-url https://uat.example.com/siren/v1']);
   });
 
   it('keeps a short command in its sentence', () => {

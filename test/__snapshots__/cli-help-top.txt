@@ -38,6 +38,7 @@ DEVELOPER TOOLS
   simulate            Show what a scenario would make, writing nothing
   fixtures            Run a file of trigger steps
   apps test           Send the app's address a test delivery
+  explain             Say why a transaction had its outcome
 
   listen, trigger, fixtures, logs tail and simulate need Siren's developer
   tools, which come in a later Siren release.
@@ -47,19 +48,17 @@ SANDBOX
   sandbox list        List your sandbox organizations
   sandbox reset       Clear activity, keep setup
   sandbox inbox       Read the sandbox's caught emails
-  seed                Fill a sandbox with sample sales
+  seed                Fill a sandbox with sample transactions
 
   sandbox create, sandbox reset and seed need them too.
 
-RECIPES
-  recipes preview     Show what a recipe would make
-  recipes apply       Preview, ask, then apply a recipe
-  recipes status      Show one recipe import
-  recipes imports     List recent recipe imports
-  recipes export      Print this organization's setup as a recipe
-  recipes catalog     List ready-made recipes
-  recipes show        Print one ready-made recipe
-  recipes fetch       Print the recipe a Beacon handoff carries
+RECIPE
+  recipe check         Show what a recipe would make
+  recipe apply         Preview, ask, then apply a recipe
+  recipe imports get   Show one recipe import
+  recipe imports list  List recent recipe imports
+  recipe export        Print this organization's setup as a recipe
+  recipe catalog       List or print ready-made recipes
 
 CONDITION SETS
   condition-sets list        List the condition sets
@@ -82,6 +81,7 @@ RECORDS
   get <path>          Read any route, such as get /programs
   post <path>         Write to any route, and put, patch and delete
   resources           List the resources and their operations
+  open                Print a record's page in Siren's app
 
 ACCOUNT
   logout              Log out, and forget the session here
@@ -99,11 +99,12 @@ FLAGS
   -v, --version       Show the version
 
 ENVIRONMENT
-  SIREN_BASE_URL      The Siren to use when no flag names one
-  SIREN_ORG           The organization to act in, when no flag names one
-  SIREN_TOKEN         A personal access token, for scripts and CI
-  SIREN_DEBUG=1       The same as --verbose
-  NO_COLOR, CI        Plain output, and no logo animation
+  SIREN_BASE_URL       The Siren to use when no flag names one
+  SIREN_ORG            The organization to act in, when no flag names one
+  SIREN_TOKEN          A personal access token, for scripts and CI
+  SIREN_DASHBOARD_URL  Siren's app, for links, when it isn't beside the API
+  SIREN_DEBUG=1        The same as --verbose
+  NO_COLOR, CI         Plain output, and no logo animation
 
 EXAMPLES
   $ siren login

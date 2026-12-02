@@ -125,7 +125,7 @@ export class AppRequestsResource {
   /**
    * Closes an open request by hand, earning nothing from the app, with
    * `POST /apps/requests/{id}/close`, as the dashboard's Close request does,
-   * and answers the request as it now stands. A closed ask's sale earns
+   * and answers the request as it now stands. A closed ask's transaction earns
    * nothing from the app. Siren answers 409 `app_request_not_closable` for a
    * request that is not open, holds the app's answer, or is a kind it can't
    * close, and 409 `app_request_busy` when its records are busy, to send

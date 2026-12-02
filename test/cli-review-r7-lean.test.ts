@@ -41,7 +41,7 @@ describe('review round 7, C7-2: the first refusal ends the open ask before the d
     const said = flat(h.err());
     expect(said).toContain('Program 54 · CLI review r7 still selects app:78 and app:79. It has 1 open ask: 2054ce6a.');
     expect(said).toContain('Program 54 still pays through app:79.');
-    expect(said).toContain('Close 2054ce6a first, and its sale earns nothing from the app: siren apps close 2054ce6a --yes --live');
+    expect(said).toContain('Close 2054ce6a first, and its transaction creates no obligation from the app: siren apps close 2054ce6a --yes --live');
     expect(said).toContain('Once program 54 pays another way and 2054ce6a is closed, run siren apps delete cli-review-r7 --yes --live.');
     // The close line comes after the record lines, and before the delete.
     expect(h.err().indexOf('still pays through')).toBeLessThan(h.err().indexOf('Close 2054ce6a'));

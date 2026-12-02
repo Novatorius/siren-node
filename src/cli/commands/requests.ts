@@ -313,7 +313,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     { header: 'WHEN', cap: out.rich ? 12 : 25, cell: (row) => when(row.createdAt, zone, out) },
     // One app's list leaves out APP, since every row is that app's.
     ...(appKey === undefined ? [{ header: 'APP', cap: 18, cell: (row: AppRequestRecord) => clean(appsById.get(row.appId)?.key ?? `app ${row.appId}`) }] : []),
-    // Review round 3, C3-n10: the feature's key, so two features of one kind read apart, and a sale as the Apps screen titles it.
+    // Review round 3, C3-n10: the feature's key, so two features of one kind read apart, and a transaction as the Apps screen titles it.
     { header: 'FEATURE', cap: 18, cell: (row) => clean(appsById.get(row.appId)?.features.find((item) => item.ref === row.feature)?.key ?? row.feature ?? kindName(row.kind)) },
     { header: 'ABOUT', cap: 16, cell: (row) => (row.subject ? clean(subjectWords(row.subject)) : '') },
     { header: 'SENDS', cap: 5, cell: (row) => String(row.sendCount) },
@@ -486,14 +486,14 @@ function padded(cells: readonly string[], columns: readonly Column[]): string {
 
 /**
  * What a request is about, as the Apps screen titles it: an ask about a
- * sale's reward, whose subject is `award <opportunity>:<program>:t<sale>`,
- * is `sale 7605`, and any other subject is its type and id (review round 3,
+ * transaction's obligation, whose subject is `award <opportunity>:<program>:t<transaction>`,
+ * is `transaction 7605`, and any other subject is its type and id (review round 3,
  * C3-n10).
  */
 export function subjectWords(subject: { type: string; id: string | number }): string {
-  // Every-command run, round 2, B35: PR 1250 names the subject reward, where older Sirens named it award.
-  const sale = subject.type === 'award' || subject.type === 'reward' ? /^\d+:\d+:t(\d+)$/.exec(String(subject.id)) : null;
-  return sale === null ? `${subject.type} ${String(subject.id)}` : `sale ${sale[1]}`;
+  // Every-command run, round 2, B35: PR 1250 names the subject obligation, where older Sirens named it award.
+  const transaction = subject.type === 'award' || subject.type === 'reward' || subject.type === 'obligation' ? /^\d+:\d+:t(\d+)$/.exec(String(subject.id)) : null;
+  return transaction === null ? `${subject.type} ${String(subject.id)}` : `transaction ${transaction[1]}`;
 }
 
 /** A program as an ask's views read it, for where the ask stands (review round 9, C9-1 and C9-2). */
@@ -507,7 +507,7 @@ export interface AskProgramRead {
 
 /**
  * Each program by id, read once with the fields that say where an ask
- * about its sales stands, and null for one Siren answers 404 for. A read
+ * about its transactions stands, and null for one Siren answers 404 for. A read
  * that fails for another reason leaves its id out, so no view guesses.
  */
 export async function askProgramsOf(run: Pick<CommandContext, 'siren'>, ids: Iterable<number>): Promise<Map<number, AskProgramRead | null>> {
@@ -531,16 +531,16 @@ export async function askProgramsOf(run: Pick<CommandContext, 'siren'>, ids: Ite
 /** The program an incentive ask is about, from its `award` subject, else from the data Siren sent with it. */
 export function askProgramId(request: Pick<AppRequestRecord, 'kind' | 'subject'> & { data?: unknown }): number | undefined {
   if (request.kind !== 'incentiveType') return undefined;
-  const fromSubject = awardSale(request.subject)?.program;
+  const fromSubject = awardTransaction(request.subject)?.program;
   if (fromSubject !== undefined) return fromSubject;
   const id = Number((request.data as { program?: { id?: unknown } } | undefined)?.program?.id);
   return Number.isInteger(id) && id > 0 ? id : undefined;
 }
 
-/** The sale an ask about a reward is for, from its `award` or `reward` subject, or undefined for any other request. */
-export function awardSale(subject: { type: string; id: string | number } | null | undefined): { opportunity: number; program: number; sale: number } | undefined {
-  const match = subject?.type === 'award' || subject?.type === 'reward' ? /^(\d+):(\d+):t(\d+)$/.exec(String(subject.id)) : null;
-  return match === null || match === undefined ? undefined : { opportunity: Number(match[1]), program: Number(match[2]), sale: Number(match[3]) };
+/** The transaction an ask about an obligation is for, from its `award` or `obligation` subject, or undefined for any other request. */
+export function awardTransaction(subject: { type: string; id: string | number } | null | undefined): { opportunity: number; program: number; transaction: number } | undefined {
+  const match = subject?.type === 'award' || subject?.type === 'reward' || subject?.type === 'obligation' ? /^(\d+):(\d+):t(\d+)$/.exec(String(subject.id)) : null;
+  return match === null || match === undefined ? undefined : { opportunity: Number(match[1]), program: Number(match[2]), transaction: Number(match[3]) };
 }
 
 /**
@@ -657,7 +657,7 @@ export function sirenCloses(row: Pick<AppRequestRecord, 'mode' | 'kind' | 'statu
  * pay.
  */
 function heldWords(row: Pick<AppRequestRecord, 'mode' | 'status' | 'answeredBy' | 'lastError'>): string | undefined {
-  // Every-command run, B38: an answer Siren refused, such as one for a reward pool that changed since it asked, keeps
+  // Every-command run, B38: an answer Siren refused, such as one for an obligation pool that changed since it asked, keeps
   // Siren's reason, which only an answer parked for its program lacks.
   if (typeof row.lastError === 'string' && row.lastError !== '' && !heldByPhrase(row.lastError)) return undefined;
   return holdsHeldAnswer(row) ? "It holds an answer Siren hasn't applied yet. Siren applies it within a few minutes, or a send applies it now." : undefined;
@@ -915,7 +915,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
     for (const step of nextSteps(nextFor(standing!.standing as 'trashed' | 'inactive', request.status, holdsHeldAnswer(request)), standing!.program, short, (words) => run.command(words), undefined, holdsHeldAnswer(request))) run.print(out.next(stepLine(out, step)));
     return 0;
   }
-  // Review round 12, R12-n1: Siren may pay a grouped program's sale at another program in the group, and refuses every
+  // Review round 12, R12-n1: Siren may pay a grouped program's transaction at another program in the group, and refuses every
   // answer and send while that one is off, so the state says so and no answer or send is offered.
   // Review round 16, R16-n1: an ask that already holds an answer gets the send, which applies it now, or whose refusal
   // names the program the group pays at.
@@ -941,7 +941,7 @@ async function showRequest(input: CommandInput, typed: string): Promise<number> 
   // A tell takes no answer, and Siren answers 422 to one (CLI pass 3, should-fix 8), so only an ask offers answer.
   // Review round 5, C5-4: the body is one Siren takes as it is printed. Only an incentive ask has one that needs no values of its own.
   if (request.status === 'needs_attention' && request.mode === 'ask' && request.kind === 'incentiveType' && (request.answer === null || request.answer === undefined)) {
-    run.print(out.next(`${out.command(unbroken(run.command(`apps answer ${short} --body '{"outcome":"none"}'`)))} answers it with no reward.`));
+    run.print(out.next(`${out.command(unbroken(run.command(`apps answer ${short} --body '{"outcome":"none"}'`)))} answers it with no obligation.`));
   }
   // Review round 14, R14-n1: Siren applies an answer it holds with the app off and sends the app nothing, so the send
   // needs no turn-on. From PR 1188's 7dfc4579b726 it applies the answer by itself within a few minutes of the program
@@ -1041,7 +1041,7 @@ async function heldAnswerRefusal(run: ReturnType<typeof contextOf>, request: App
     const steps = nextSteps(next, standing!.program, short, (words) => run.command(words), undefined, true).map((step) => (step.command === undefined ? step.words : `${unbroken(step.command)} ${step.words}`));
     return new CliRefusal(headline, { why: `Program ${standing!.program} ${standing!.standing === 'trashed' ? 'is in the trash' : 'is off'}. ${nextSays(next, true)}`, steps, fix: run.command(`apps requests ${short}`), fixWords: 'to see where it stands' });
   }
-  // Review round 16, R16-1: a grouped program's sale is paid at another program in its group, which the tool can't
+  // Review round 16, R16-1: a grouped program's transaction is paid at another program in its group, which the tool can't
   // read, so the words say Siren applies the answer once that program is on, and the send's refusal names it.
   if (standing?.standing === 'grouped') return new CliRefusal(headline, { why: groupedHeldAnswerWords(standing.program, standing.where, false), fix: run.command(`apps resend ${short}`), fixWords: 'to send it' });
   // A program that pays another way now, or is deleted, drops the ask, so nothing applies the answer.
@@ -1111,7 +1111,7 @@ export async function appsClose(input: CommandInput): Promise<number> {
   const start = requestIdArgument(input.args[0] ?? '');
   const session = await run.signedIn();
   const id = await requestIdFor(run, start, clean(session.orgName));
-  // Review round 5, C5-n3: a close can't be undone and an ask's sale earns nothing from the app, so it asks first, as
+  // Review round 5, C5-n3: a close can't be undone and an ask's transaction earns nothing from the app, so it asks first, as
   // apps off and apps delete do. --yes skips the question, and with no terminal and no --yes nothing is closed.
   if (input.values.yes !== true) {
     const short = shortId(id);
@@ -1120,7 +1120,7 @@ export async function appsClose(input: CommandInput): Promise<number> {
     }
     const request = await run.siren().apps.requests.retrieve(id);
     const out = styleFor(input.io, 'stdout', input.values);
-    const cost = request.mode === 'ask' ? ' Its sale earns nothing from the app.' : '';
+const cost = request.mode === 'ask' ? ' Its transaction creates no obligation from the app.' : '';
     run.print(out.warning(`Closing ${out.bold(short)} in ${orgNamed(session)} can't be undone.${cost}`));
     const typed = (await input.io.prompt(`Close ${short}? [y/N] `)).trim().toLowerCase();
     if (typed !== 'y' && typed !== 'yes') {
@@ -1141,7 +1141,7 @@ export async function appsClose(input: CommandInput): Promise<number> {
   const out = styleFor(input.io, 'stdout', input.values);
   const short = (await idLabelFor(run, id, start))(id);
   // Review round 6, C6-n8: the question already said what a close costs, so only an answer given without one says it.
-  const earns = row.mode === 'ask' && input.values.yes === true ? ' Its sale earns nothing from the app.' : '';
+const earns = row.mode === 'ask' && input.values.yes === true ? ' Its transaction creates no obligation from the app.' : '';
   run.print(out.success(`Closed ${out.bold(short)}.${earns}`));
   return 0;
 }
@@ -1183,7 +1183,7 @@ const AMOUNT_WORDS = ['value', 'amount', 'total', 'subtotal', 'pool'];
  * reads as `id 7605, status complete, total 2000`, a record inside it, such
  * as a currency, by its id, and a list inside it by how many it holds. A
  * list of records keeps a line for each, under its number. The ask about
- * one sale printed 30 lines, down to its currency's symbol and position,
+ * one transaction printed 30 lines, down to its currency's symbol and position,
  * and now prints 9 (review round 3, C3-12).
  */
 function briefData(entries: ReadonlyArray<readonly [string, unknown]>): Array<readonly [string, unknown]> {
@@ -1325,20 +1325,20 @@ async function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenErr
   const next =
     nextOf(error.data) ??
     (action === 'resend' ? (trashed ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend) : nextFor(trashed ? 'trashed' : 'inactive', status, held));
-  // From PR 1188's bc8adf3bd3, `data.program` names the program that holds the sale up. In a group it is the program
+  // From PR 1188's bc8adf3bd3, `data.program` names the program that holds the transaction up. In a group it is the program
   // the award queue pays at, which may be another than the ask's own, so the steps are for that program.
   const holder = blockingProgramOf(error.data);
   const own = request === undefined ? undefined : askProgramId(request);
   const programId = holder?.id ?? own;
   const took = action === 'resend' ? 'sent nothing' : 'took no answer';
   let headline: string;
-  if (holder === undefined) headline = `${programId === undefined ? 'The program this sale waits on' : `Program ${programId}`} is ${trashed ? 'in the trash' : 'off'}, so Siren ${took} and keeps the ask open.`;
+  if (holder === undefined) headline = `${programId === undefined ? 'The program this transaction waits on' : `Program ${programId}`} is ${trashed ? 'in the trash' : 'off'}, so Siren ${took} and keeps the ask open.`;
   else if (own === undefined || own === holder.id) headline = `P${holder.label.slice(1)} is ${holder.status === 'trashed' ? 'in the trash' : 'off'}, so Siren ${took} and keeps the ask open.`;
   else {
-    // The ask's own program is passed by, so the words say why the sale is paid at another one.
+    // The ask's own program is passed by, so the words say why the transaction is paid at another one.
     // Its own program's status, read whole, since a grouped program's standing reads as unknown.
     const ownRow = (await askProgramsOf(run, [own]).catch(() => new Map<number, AskProgramRead | null>())).get(own);
-    const passed = ownRow?.status === 'deleted' ? `Program ${own} is in the trash, so this sale goes on to ${holder.label} in its group` : `Program ${own}'s group pays this sale at ${holder.label}`;
+    const passed = ownRow?.status === 'deleted' ? `Program ${own} is in the trash, so this transaction goes on to ${holder.label} in its group` : `Program ${own}'s group pays this transaction at ${holder.label}`;
     headline = `${passed}, and that program is ${holder.status === 'trashed' ? 'in the trash' : 'off'}, so Siren ${took} and keeps the ask open.`;
   }
   const short = shortId(id);
@@ -1352,7 +1352,7 @@ async function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenErr
     const app = request === undefined ? undefined : (await run.siren().apps.list().catch(() => [] as App[])).find((one) => one.id === request.appId);
     steps.push(app === undefined ? 'Then turn the app on.' : `${unbroken(run.command(`apps on ${app.key}`))} then turns ${clean(app.key)} on.`);
   }
-  if (next.endsWith('_answer')) return new CliRefusal(headline, { why: nextSays(next, held), steps, fixLead: 'Then run', fix: run.command(`apps answer ${short} --body '{"outcome":"none"}'`), fixWords: 'to answer it with no reward, or put the award in --body' });
+  if (next.endsWith('_answer')) return new CliRefusal(headline, { why: nextSays(next, held), steps, fixLead: 'Then run', fix: run.command(`apps answer ${short} --body '{"outcome":"none"}'`), fixWords: 'to answer it with no obligation, or put the award in --body' });
   if (next.endsWith('_resend')) return new CliRefusal(headline, { why: nextSays(next, held), steps, fixLead: 'Then run', fix: run.command(`apps resend ${short}`), fixWords: held ? 'to apply it now' : 'to send it again' });
   return new CliRefusal(headline, { why: nextSays(next, held), steps, ...see });
 }
@@ -1362,8 +1362,8 @@ async function cantPayRefusal(run: ReturnType<typeof contextOf>, error: SirenErr
  * longer pays through the ask's feature (review round 8, C8-2), or was
  * deleted (review round 9, C9-2), or undefined for any other refusal. Siren took such an answer before and
  * used the program's own rule in its place. From PR 1188's 289fa1603d it
- * answers 409 `app_request_dropped`, drops the ask, and sets the sale
- * aside. That code also means the ask waited too long or its sale was set
+ * answers 409 `app_request_dropped`, drops the ask, and sets the transaction
+ * aside. That code also means the ask waited too long or its transaction was set
  * aside, so the tool reads the request and its program on that code, or
  * on a 409 or 422 whose code it doesn't word, and names the program only
  * when its incentive is another feature's or no app's.

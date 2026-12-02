@@ -67,7 +67,7 @@ export const LEDGER_READ_SCOPES: readonly ApiKeyScope[] = [
  * Pascal case, so `ENGAGEMENTS_READ` is `EngagementsRead`.
  *
  * - The `ledger:` scopes only read what Siren recorded. No scope approves a
- *   reward, moves an obligation along or sends a payout.
+ *   obligation, moves an obligation along or sends a payout.
  * - The `records:` scopes read and manage the records a merchant sets up.
  *   A manage scope reads everything its read scope reads.
  *

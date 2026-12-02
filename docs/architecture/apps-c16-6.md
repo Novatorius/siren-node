@@ -2,10 +2,10 @@
 
 Siren's slice C16-6 lets an app join the incentive type registry. A program
 that picks the app's incentive structure as its incentive type asks the app,
-for each sale, lead or renewal, which engagements convert and the pool the
+for each transaction, lead or renewal, which engagements convert and the pool the
 program's resolver divides among them. The award waits for the answer, 24
 hours at most. A partial refund of an award already made asks again, and the
-rewards stay until that answer. The SDK learns the kind, its readable name,
+obligations stay until that answer. The SDK learns the kind, its readable name,
 its `conversionTypes` setting and the typed shape of its ask and answer.
 
 Read: Siren's server half on branch pkt/apps-c16-6 (AppIncentiveTypeQuestion.php,

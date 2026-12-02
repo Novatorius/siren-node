@@ -29,8 +29,8 @@ export interface SirenBaseOptions {
   timeout?: number;
   /**
    * Retry count for network errors and 429/5xx responses on idempotent
-   * operations (reads, and sales and refunds that Siren can match). Site
-   * visits, custom events, sales with no `externalId` and management writes
+   * operations (reads, and transactions and refunds that Siren can match). Site
+   * visits, custom events, transactions with no `externalId` and management writes
    * are never auto-retried. A token the SDK refuses is never sent, so never
    * retried. A whole number, 0 or more, and defaults to 2, with no ceiling.
    * Any other value throws `SirenError` at construction. A caller with a
@@ -87,7 +87,7 @@ export interface EventResult {
    */
   opportunityId?: number;
   /**
-   * What Siren did with the event, from the response body. A sale reports
+   * What Siren did with the event, from the response body. A transaction reports
    * `created`, `recorded`, `duplicate`, `unattributed` or `ignored`. A site
    * visit reports `attributed`, `recorded` or `not_attributed`. Either may
    * report `queued`. Absent when the body is empty, as it is for a refund.
@@ -100,7 +100,7 @@ export interface EventResult {
    */
   queued?: boolean;
   /**
-   * The parsed response body, when Siren sent one. A sale carries
+   * The parsed response body, when Siren sent one. A transaction carries
    * `{ status, created, transactionId, conversions, message, reason? }`. A
    * site visit carries `{ status, attributed, opportunityId, message, reason? }`.
    */
@@ -153,7 +153,7 @@ export interface BrowserTokenHandlerOptions {
   events?: readonly string[];
 }
 
-/** A sale line item. `amount` is the per-unit price in major currency units. */
+/** A transaction line item. `amount` is the per-unit price in major currency units. */
 export interface LineItem {
   /** Your id for this line item. Siren stores a number as text. */
   externalId?: string | number;
@@ -166,7 +166,7 @@ export interface LineItem {
   /** Human-readable product name. Optional, as Siren needs only `amount`. */
   name?: string | number;
   /**
-   * Units sold. Reward pools compute `amount x quantity`, so this must be
+   * Units sold. Obligation pools compute `amount x quantity`, so this must be
    * honest. Defaults to 1 when omitted.
    */
   quantity?: number;
@@ -174,7 +174,7 @@ export interface LineItem {
   amount: number;
 }
 
-/** The fields a sale carries, live or test. */
+/** The fields a transaction carries, live or test. */
 export interface SaleFields {
   /** Commerce source identifier, e.g. `"stripe"`, `"woocommerce"`. */
   source: string;
@@ -183,7 +183,7 @@ export interface SaleFields {
   /** Order total in major currency units (9.99 = $9.99). */
   total: number;
   /**
-   * Currency code for the sale, such as `"EUR"`. It must be a currency your
+   * Currency code for the transaction, such as `"EUR"`. It must be a currency your
    * organization uses, or Siren answers 400. Every line is recorded in it.
    * When omitted, the lines read as the organization's default currency.
    */
@@ -192,36 +192,36 @@ export interface SaleFields {
   items?: LineItem[];
 }
 
-/** A real sale. `trackingId` names the opportunity it belongs to. */
+/** A real transaction. `trackingId` names the opportunity it belongs to. */
 export interface LiveSaleParams extends SaleFields {
   /** Opportunity id from the Siren tracking cookie / attribution. */
   trackingId: number;
-  /** Leave out, or send `false`, for a real sale. */
+  /** Leave out, or send `false`, for a real transaction. */
   test?: false;
 }
 
 /**
- * A test sale, sent to check an integration. Siren needs no other field,
+ * A test transaction, sent to check an integration. Siren needs no other field,
  * marks it as a test, counts it toward nothing, and reads a repeat as a pass.
  * It ignores `trackingId`, so a real visit is never spent by a test.
  */
 export interface TestSaleParams extends Partial<SaleFields> {
   test: true;
-  /** Ignored by Siren on a test sale. */
+  /** Ignored by Siren on a test transaction. */
   trackingId?: number;
 }
 
-/** Parameters for `events.sale`: a real sale, or a test sale with `test: true`. */
+/** Parameters for `events.sale`: a real transaction, or a test transaction with `test: true`. */
 export type SaleParams = LiveSaleParams | TestSaleParams;
 
 /**
- * One refunded order line. Name the line by `lineId`, as the sale's item
+ * One refunded order line. Name the line by `lineId`, as the transaction's item
  * sent it, or by `sku`. Siren refuses a line that names neither.
  */
 export interface RefundLine {
-  /** The sale line's `lineId`. Siren stores a number as text. */
+  /** The transaction line's `lineId`. Siren stores a number as text. */
   lineId?: string | number;
-  /** The product SKU of the line, when the sale sent no `lineId`. */
+  /** The product SKU of the line, when the transaction sent no `lineId`. */
   sku?: string | number;
   /** Units returned, 0 to 1,000,000. */
   quantity?: number;
@@ -231,7 +231,7 @@ export interface RefundLine {
 
 /**
  * Parameters for `events.refund`. `source` and `externalId` must match the
- * original sale. `refundId` names this refund.
+ * original transaction. `refundId` names this refund.
  *
  * Siren refunds the whole order when `whole` is `true`, or when neither
  * `amount` nor `lines` is sent. Anything else refunds part of it, and a part
@@ -239,7 +239,7 @@ export interface RefundLine {
  */
 export interface RefundParams {
   source: string;
-  /** The order the refund belongs to, as the sale sent it. */
+  /** The order the refund belongs to, as the transaction sent it. */
   externalId: string | number;
   /**
    * The store's own id for this refund, such as WooCommerce refund 2201.
@@ -251,7 +251,7 @@ export interface RefundParams {
   amount?: number;
   /**
    * Currency code of the amounts. When omitted, Siren reads them in the
-   * sale's own currency, or else the organization's default.
+   * transaction's own currency, or else the organization's default.
    */
   currency?: string;
   /** The refunded order lines. At most 500. */
@@ -264,7 +264,7 @@ export interface RefundParams {
 
 /**
  * A collaborator's tracking code as Siren reads it in `collaboratorId`, such
- * as `tracking:summer-sale`. Siren resolves the code to its collaborator.
+ * as `tracking:summer-transaction`. Siren resolves the code to its collaborator.
  */
 export type TrackingCodeReference = `tracking:${string}`;
 

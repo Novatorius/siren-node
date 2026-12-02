@@ -1,0 +1,436 @@
+{
+  "_about": "Review round 6 (Source 17094), read on PR 1188's preview on 2026-11-29. chain7661, request d30112d0 (answered by hand by admin@siren-uat.local) and request 488bcfb6 (its one send failed: the app's host didn't resolve) are Siren's answers as the review saved them, without the keys the CLI adds to --json. chain7658Deciding is sale 7658's chain before the app answered, made from its later chain with no conversion or reward and the code app_deciding. app31 and program48 are the review's app and program as GET /apps and GET /programs/48 answer them.",
+  "chain7661": {
+    "record": {
+      "type": "transaction",
+      "id": 7661
+    },
+    "scopeTransactionId": 7661,
+    "replacedObligation": null,
+    "capped": false,
+    "caps": {
+      "engagements": 25,
+      "transactions": 25,
+      "conversions": 200,
+      "opportunities": 5
+    },
+    "chains": [
+      {
+        "opportunity": {
+          "id": 39801,
+          "status": "active",
+          "dateCreated": "2026-11-29T06:56:22+00:00",
+          "lastTriggered": "2026-11-29T06:56:22+00:00"
+        },
+        "outcome": "won",
+        "ending": null,
+        "winningEngagementIds": [
+          41650
+        ],
+        "reversedEngagementIds": [],
+        "engagementTotal": 1,
+        "capped": false,
+        "rewardsShown": true,
+        "salesLeftOut": 0,
+        "paths": [
+          {
+            "engagement": {
+              "id": 41650,
+              "status": "complete",
+              "dateCreated": "2026-11-29T06:56:23+00:00",
+              "dateModified": "2026-11-29T06:56:23+00:00",
+              "collaborator": {
+                "id": 496,
+                "name": "cli-review-r6@example.com"
+              },
+              "program": {
+                "id": 48,
+                "name": "CLI review r6"
+              },
+              "couponCode": null,
+              "couponCodeSale": null,
+              "via": null
+            },
+            "state": "won",
+            "ending": null,
+            "conversions": [
+              {
+                "id": 5689,
+                "type": "sale",
+                "status": "pending",
+                "dateCreated": "2026-11-29T06:57:42+00:00",
+                "transactionId": 7661,
+                "obligationId": 5927,
+                "won": true,
+                "reversed": false,
+                "ending": null,
+                "orderEnd": null,
+                "wonNothing": false,
+                "decidedBy": null,
+                "manualReason": null,
+                "reason": null
+              }
+            ],
+            "obligations": [
+              {
+                "id": 5927,
+                "status": "draft",
+                "conversionId": 5689,
+                "dateCreated": "2026-11-29T06:57:42+00:00",
+                "value": 250,
+                "valueFormatted": "$2.50 USD",
+                "currency": "USD",
+                "payoutId": null
+              }
+            ],
+            "reason": null,
+            "notCredited": null
+          }
+        ],
+        "transactions": [
+          {
+            "id": 7661,
+            "status": "complete",
+            "isTest": false,
+            "dateCreated": "2026-11-29T06:56:42+00:00",
+            "opportunityId": 39801,
+            "renewalOf": null,
+            "name": "Order",
+            "moreLines": 0,
+            "amount": 500,
+            "amountFormatted": "$5.00 USD",
+            "currency": "USD",
+            "refunded": null,
+            "orderEnd": null,
+            "refunds": [],
+            "notCredited": null
+          }
+        ],
+        "payouts": [],
+        "otherReasons": []
+      }
+    ],
+    "emptySale": null
+  },
+  "chain7658Deciding": {
+    "record": {
+      "type": "transaction",
+      "id": 7658
+    },
+    "scopeTransactionId": 7658,
+    "replacedObligation": null,
+    "capped": false,
+    "caps": {
+      "engagements": 25,
+      "transactions": 25,
+      "conversions": 200,
+      "opportunities": 5
+    },
+    "chains": [
+      {
+        "opportunity": {
+          "id": 39798,
+          "status": "active",
+          "dateCreated": "2026-11-29T06:53:40+00:00",
+          "lastTriggered": "2026-11-29T06:53:40+00:00"
+        },
+        "outcome": null,
+        "ending": null,
+        "winningEngagementIds": [],
+        "reversedEngagementIds": [],
+        "engagementTotal": 1,
+        "capped": false,
+        "rewardsShown": true,
+        "salesLeftOut": 0,
+        "paths": [
+          {
+            "engagement": {
+              "id": 41647,
+              "status": "complete",
+              "dateCreated": "2026-11-29T06:53:40+00:00",
+              "dateModified": "2026-11-29T06:53:40+00:00",
+              "collaborator": {
+                "id": 496,
+                "name": "cli-review-r6@example.com"
+              },
+              "program": {
+                "id": 48,
+                "name": "CLI review r6"
+              },
+              "couponCode": null,
+              "couponCodeSale": null,
+              "via": null
+            },
+            "state": "lost",
+            "ending": null,
+            "conversions": [],
+            "obligations": [],
+            "reason": null,
+            "notCredited": "app_deciding"
+          }
+        ],
+        "transactions": [
+          {
+            "id": 7658,
+            "status": "complete",
+            "isTest": false,
+            "dateCreated": "2026-11-29T06:54:00+00:00",
+            "opportunityId": 39798,
+            "renewalOf": null,
+            "name": "Order",
+            "moreLines": 0,
+            "amount": 500,
+            "amountFormatted": "$5.00 USD",
+            "currency": "USD",
+            "refunded": null,
+            "orderEnd": null,
+            "refunds": [],
+            "notCredited": null
+          }
+        ],
+        "payouts": [],
+        "otherReasons": []
+      }
+    ],
+    "emptySale": null
+  },
+  "request7661": {
+    "id": "apr_d30112d00fba68d94e19331c042548b8",
+    "appId": 31,
+    "feature": "app:74",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39801:48:t7661"
+    },
+    "status": "applied",
+    "sendCount": 0,
+    "answerBy": null,
+    "applyLease": null,
+    "answeredBy": "user:1",
+    "answeredAt": "2026-11-29T06:57:40+00:00",
+    "lastError": null,
+    "dropsAt": null,
+    "createdAt": "2026-11-29T06:56:42+00:00",
+    "data": {
+      "reason": "sale",
+      "program": {
+        "id": 48,
+        "name": "CLI review r6",
+        "units": "USD"
+      },
+      "conversionType": "sale",
+      "opportunity": {
+        "id": 39801
+      },
+      "transaction": {
+        "id": 7661,
+        "status": "complete",
+        "units": "USD",
+        "currency": {
+          "id": "USD",
+          "symbol": "$",
+          "position": "before",
+          "name": "US Dollar",
+          "scale": 2,
+          "decimalPlaces": 2,
+          "type": "monetary"
+        },
+        "total": 500,
+        "lines": [
+          {
+            "id": 10325,
+            "type": "product",
+            "name": "Order",
+            "quantity": 1,
+            "value": 500
+          }
+        ]
+      },
+      "binding": null,
+      "engagements": [
+        {
+          "engagementId": 41650,
+          "collaboratorId": 496,
+          "score": 100,
+          "createdDate": "2026-11-29T06:56:23+00:00"
+        }
+      ]
+    },
+    "answer": {
+      "outcome": "award",
+      "units": "USD",
+      "pool": 250,
+      "engagementIds": [
+        41650
+      ]
+    },
+    "answeredByUser": {
+      "id": 1,
+      "email": "admin@siren-uat.local"
+    },
+    "attempts": []
+  },
+  "request7658": {
+    "id": "apr_488bcfb68006a89f756252e1b0a39c4c",
+    "appId": 31,
+    "feature": "app:74",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39798:48:t7658"
+    },
+    "status": "sent",
+    "sendCount": 1,
+    "answerBy": "2026-11-29T07:54:10+00:00",
+    "applyLease": null,
+    "answeredBy": null,
+    "answeredAt": null,
+    "lastError": "The host name in the URL could not be found.",
+    "dropsAt": null,
+    "createdAt": "2026-11-29T06:54:00+00:00",
+    "data": {
+      "reason": "sale",
+      "program": {
+        "id": 48,
+        "name": "CLI review r6",
+        "units": "USD"
+      },
+      "conversionType": "sale",
+      "opportunity": {
+        "id": 39798
+      },
+      "transaction": {
+        "id": 7658,
+        "status": "complete",
+        "units": "USD",
+        "currency": {
+          "id": "USD",
+          "symbol": "$",
+          "position": "before",
+          "name": "US Dollar",
+          "scale": 2,
+          "decimalPlaces": 2,
+          "type": "monetary"
+        },
+        "total": 500,
+        "lines": [
+          {
+            "id": 10322,
+            "type": "product",
+            "name": "Order",
+            "quantity": 1,
+            "value": 500
+          }
+        ]
+      },
+      "binding": null,
+      "engagements": [
+        {
+          "engagementId": 41647,
+          "collaboratorId": 496,
+          "score": 100,
+          "createdDate": "2026-11-29T06:53:40+00:00"
+        }
+      ]
+    },
+    "answer": null,
+    "answeredByUser": null,
+    "attempts": [
+      {
+        "send": 1,
+        "status": "failed",
+        "tries": 1,
+        "httpStatus": null,
+        "error": "The host name in the URL could not be found.",
+        "queuedAt": "2026-11-29T06:54:10+00:00",
+        "lastTriedAt": "2026-11-29T06:54:11+00:00",
+        "nextTryAt": "2026-11-29T06:55:11+00:00",
+        "deliveredAt": null
+      }
+    ]
+  },
+  "list7661": {
+    "id": "apr_d30112d00fba68d94e19331c042548b8",
+    "appId": 31,
+    "feature": "app:74",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39801:48:t7661"
+    },
+    "status": "applied",
+    "sendCount": 0,
+    "answerBy": null,
+    "applyLease": null,
+    "answeredBy": "user:1",
+    "answeredAt": "2026-11-29T06:57:40+00:00",
+    "lastError": null,
+    "dropsAt": null,
+    "createdAt": "2026-11-29T06:56:42+00:00"
+  },
+  "list7658": {
+    "id": "apr_488bcfb68006a89f756252e1b0a39c4c",
+    "appId": 31,
+    "feature": "app:74",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39798:48:t7658"
+    },
+    "status": "sent",
+    "sendCount": 1,
+    "answerBy": "2026-11-29T07:54:10+00:00",
+    "applyLease": null,
+    "answeredBy": null,
+    "answeredAt": null,
+    "lastError": "The host name in the URL could not be found.",
+    "dropsAt": null,
+    "createdAt": "2026-11-29T06:54:00+00:00"
+  },
+  "app31": {
+    "id": 31,
+    "key": "cli-review-r6",
+    "name": "CLI review r6",
+    "status": "active",
+    "waitingSales": 1,
+    "needsAttention": 0,
+    "features": [
+      {
+        "id": 73,
+        "ref": "app:73",
+        "key": "notify",
+        "kind": "postConversionAction",
+        "name": "CLI review r6 notify",
+        "status": "active"
+      },
+      {
+        "id": 74,
+        "ref": "app:74",
+        "key": "pays",
+        "kind": "incentiveType",
+        "name": "CLI review r6 pays",
+        "status": "active"
+      }
+    ]
+  },
+  "program48": {
+    "id": 48,
+    "name": "CLI review r6",
+    "status": "active",
+    "units": "USD",
+    "incentiveType": {
+      "id": "app:74",
+      "name": "Your apps"
+    },
+    "incentiveTypeArgs": {
+      "activeConversionTypes": [
+        "sale"
+      ]
+    }
+  }
+}

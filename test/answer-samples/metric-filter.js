@@ -6,7 +6,7 @@ const siren = new Siren()
 const answers = siren.apps.requestHandler()
 
 answers.on('metricFilter', 'refund-check', ({ data }) => {
-  // Suppress a sale the CRM knows was refunded. Allow everything else.
+  // Suppress a transaction the CRM knows was refunded. Allow everything else.
   if (data.sale && isRefunded(data.sale.transactionId)) {
     return { outcome: 'suppress', reason: 'The order was refunded within 30 days.' }
   }

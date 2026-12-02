@@ -7,11 +7,11 @@ import { clean, styleFor } from '../style';
 import { SirenError } from '../../errors';
 import { CliRefusal, CliUsageError } from '../targets';
 
-/** A beginner's recipe on every plan in Beacon's catalog: one affiliate program. */
+/** A beginner's recipe on every plan in Beacon's catalog: one collaborator program. */
 export const STARTER_RECIPE = 'basic-affiliate-program';
 
 /*
- * `siren seed`: fills a sandbox organization with sample sales spread back
+ * `siren seed`: fills a sandbox organization with sample transactions spread back
  * over past months, through `POST /sandbox/seed`, and waits on its job.
  * Contract: contract/devtools-sandbox.md in the run folder.
  */
@@ -49,8 +49,9 @@ interface SeedJob {
 }
 
 /** A count option, checked against its limits before anything is sent. */
-function countOf(input: CommandInput, field: keyof typeof SEED_LIMITS): number {
-  const [least, most, fallback] = SEED_LIMITS[field];
+function countOf(input: CommandInput, field: keyof typeof SEED_LIMITS | 'transactions'): number {
+  const key = field === 'transactions' ? 'sales' : field;
+  const [least, most, fallback] = SEED_LIMITS[key];
   const raw = input.values[field];
   if (raw === undefined) return fallback;
   const value = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : NaN;
@@ -58,17 +59,17 @@ function countOf(input: CommandInput, field: keyof typeof SEED_LIMITS): number {
   return value;
 }
 
-/** `siren seed [--sales N --collaborators N --months N --seed N]`. */
+/** `siren seed [--transactions N --collaborators N --months N --seed N]`. */
 export async function seed(input: CommandInput): Promise<number> {
   const json = input.values.json === true;
   const body: Record<string, number> = {
-    sales: countOf(input, 'sales'),
+    sales: countOf(input, 'transactions'),
     collaborators: countOf(input, 'collaborators'),
     months: countOf(input, 'months'),
   };
   if (input.values.seed !== undefined) {
     const raw = String(input.values.seed).trim();
-    if (!/^\d{1,15}$/.test(raw)) throw new CliUsageError('--seed takes a whole number, such as 7, so the same seed makes the same sales.');
+    if (!/^\d{1,15}$/.test(raw)) throw new CliUsageError('--seed takes a whole number, such as 7, so the same seed makes the same transactions.');
     body.seed = Number(raw);
   }
   const run = contextOf(input);
@@ -76,29 +77,30 @@ export async function seed(input: CommandInput): Promise<number> {
   const slug = clean(org.orgSlug);
   const http = org.http;
 
-  let queued: { jobId: string; status: string; sales: number; collaborators: number; months: number };
+  let queued: { jobId: string; status: string; sales?: number; transactions?: number; collaborators: number; months: number };
   try {
     queued = await orNotYet(run, 'seed', () => writeRecord<typeof queued>(http, 'POST', '/sandbox/seed', body));
   } catch (error) {
     // An empty sandbox has no program. A starter recipe makes one, so the refusal names it (review round 1, C18).
     if (error instanceof SirenError && error.code === 'sandbox_seed_no_programs') {
-      throw new CliRefusal(`${clean(org.orgName)} has no active program, so no sale could earn anything.`, {
-        why: 'Seeding makes people and sales in the programs a sandbox has. Nothing was made.',
+      throw new CliRefusal(`${clean(org.orgName)} has no active program, so no transaction could earn anything.`, {
+        why: 'Seeding makes people and transactions in the programs a sandbox has. Nothing was made.',
         fixLead: 'Make a starter program with',
-        fix: `${run.command(`recipes show ${STARTER_RECIPE}`)} | ${run.command(`recipes apply - --yes${org.flag}`)}`,
-        fixWords: `and run this again. ${run.command('recipes catalog')} lists other setups`,
+        fix: `${run.command(`recipe catalog ${STARTER_RECIPE}`)} | ${run.command(`recipe apply - --yes${org.flag}`)}`,
+        fixWords: `and run this again. ${run.command('recipe catalog')} lists other setups`,
       });
     }
     throw error;
   }
+  const transactions = queued.transactions ?? queued.sales ?? body.sales ?? 50;
   const style = styleFor(input.io, 'stdout', { json });
   if (input.values['no-wait'] === true) {
     if (json) input.io.stdout(`${JSON.stringify(queued, null, 2)}\n`);
     else
       input.io.stdout(
         style.report({
-          // Every-command run, round 2, B34: one sale in the singular.
-          headline: `Queued ${counted(queued.sales, 'sample sale', 'sample sales')} for ${style.bold(slug)}`,
+          // Every-command run, round 2, B34: one transaction in the singular.
+          headline: `Queued ${counted(transactions, 'sample transaction', 'sample transactions')} for ${style.bold(slug)}`,
           rows: [['Job', clean(queued.jobId)], ['Months', String(queued.months)]],
           tips: [`Siren answers GET /jobs/${clean(queued.jobId)} with its progress.`],
         }),
@@ -106,7 +108,7 @@ export async function seed(input: CommandInput): Promise<number> {
     return 0;
   }
 
-  const progress = json ? null : style.spinner(`Seeding ${slug}: 0 of ${queued.sales} sales`, (chunk) => input.io.stdout(chunk), (chunk) => input.io.stderr(chunk));
+  const progress = json ? null : style.spinner(`Seeding ${slug}: 0 of ${transactions} transactions`, (chunk) => input.io.stdout(chunk), (chunk) => input.io.stderr(chunk));
   const read = () => readObject<SeedJob>(http, `/jobs/${encodeURIComponent(queued.jobId)}`);
   const ended = (status: string) => status === 'complete' || status === 'failed';
   // Read once at once: a Siren that runs tasks in the request answers a seed that has already ended.
@@ -116,7 +118,7 @@ export async function seed(input: CommandInput): Promise<number> {
     progress?.update(
       counts.phase === 'collaborators'
         ? `Seeding ${slug}: finding collaborators`
-        : `Seeding ${slug}: ${(counts.salesSent ?? 0) + (counts.salesRefused ?? 0)} of ${queued.sales} sales`,
+        : `Seeding ${slug}: ${(counts.salesSent ?? 0) + (counts.salesRefused ?? 0)} of ${transactions} transactions`,
     );
     await input.io.sleep(POLL_MS);
     job = await read();
@@ -130,7 +132,7 @@ export async function seed(input: CommandInput): Promise<number> {
   if (job.status !== 'complete') {
     progress?.stop(false, `Seeding ${slug} ${job.status === 'failed' ? 'failed' : 'did not finish in ten minutes'}.`);
     throw new CliRefusal(`The seed job for ${slug} ${job.status === 'failed' ? 'failed' : `is still ${clean(job.status)}`}.`, {
-      why: clean(job.errorMessage ?? `${counts.salesSent ?? 0} sales were sent before it stopped.`),
+      why: clean(job.errorMessage ?? `${counts.salesSent ?? 0} transactions were sent before it stopped.`),
       note: `Job ${clean(job.jobId)}.`,
       fix: input.command(`seed --org ${slug}`),
       fixWords: 'again once the reason is fixed',
@@ -138,18 +140,18 @@ export async function seed(input: CommandInput): Promise<number> {
   }
 
   const months = counts.months ?? queued.months;
-  progress?.stop(true, `Seeded ${style.bold(slug)} with ${months} ${months === 1 ? 'month' : 'months'} of sales`);
+  progress?.stop(true, `Seeded ${style.bold(slug)} with ${months} ${months === 1 ? 'month' : 'months'} of transactions`);
   const made = counts.collaboratorsMade ?? 0;
   const used = counts.collaboratorsUsed ?? 0;
   const rows: Array<readonly [string, string]> = [
-      ['Sales', `${counts.salesSent ?? 0} sent, ${counts.salesRefused ?? 0} refused`],
+      ['Transactions', `${counts.salesSent ?? 0} sent, ${counts.salesRefused ?? 0} refused`],
       ['Conversions', String(counts.conversions ?? 0)],
       ['Collaborators', `${used} (${made} made, ${used - made} already here)`],
       ...(counts.firstAt && counts.lastAt ? [['From', `${clean(counts.firstAt).slice(0, 10)} to ${clean(counts.lastAt).slice(0, 10)}`] as const] : []),
       ...(counts.lastRefusal ? [['Last refusal', clean(counts.lastRefusal)] as const] : []),
   ];
   const next = [{ text: style.command(input.command(`sandbox inbox${org.flag}`)) }, { text: style.command(input.command(`sandbox reset${org.flag}`)), aside: 'clears it again' }];
-  const tips = ['Seeded sales are test sales. Siren never pays them or reports them.'];
+  const tips = ['Seeded transactions are test transactions. Siren never pays them or reports them.'];
   const report = style.report({ headline: '', rows, next, tips });
   // The spinner printed the headline, so the report starts at its block. Through a pipe the Next steps and tip go to standard error (review round 2, C2-17).
   if (style.rich) input.io.stdout(report.split('\n').slice(1).join('\n'));

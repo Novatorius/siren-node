@@ -238,9 +238,11 @@ export class RecipesResource {
   }
 
   /** The org's setup as a recipe, with `GET /recipes/export`. `include` names the sections, and every section comes when it is empty. */
-  async export(params: { include?: readonly string[] } = {}): Promise<RecipeExport> {
+  async export(params: { include?: readonly string[]; ids?: Readonly<Record<string, string>> } = {}): Promise<RecipeExport> {
     const include = params.include ?? [];
-    const body = await readObject<{ recipe?: unknown; skipped?: unknown }>(this.http, '/recipes/export', include.length === 0 ? {} : { include: include.join(',') });
+    const query: Record<string, string> = include.length === 0 ? {} : { include: include.join(',') };
+    for (const [section, id] of Object.entries(params.ids ?? {})) query[`ids[${section}]`] = id;
+    const body = await readObject<{ recipe?: unknown; skipped?: unknown }>(this.http, '/recipes/export', query);
     if (!isJsonObject(body.recipe)) throw new UnexpectedResponseError('Siren answered GET /recipes/export with no recipe.');
     return { recipe: body.recipe, skipped: isJsonObject(body.skipped) ? body.skipped : {} };
   }

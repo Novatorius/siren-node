@@ -23,7 +23,7 @@ const live = (replies: Parameters<typeof harness>[0]) => {
 };
 const tty = (h: ReturnType<typeof harness>) => ({ ...h.io, stdoutTty: true, stderrTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } });
 
-/** The review's app, cli-review-r6: app:74 pays sales and is program 48's incentive structure. */
+/** The review's app, cli-review-r6: app:74 pays transactions and is program 48's incentive structure. */
 const reviewApp = () => {
   const [notify] = appRecord().features as Array<Record<string, unknown>>;
   return appRecord({ status: 'active', features: [{ ...notify, id: 74, ref: 'app:74', key: 'pays', name: 'CLI review r6 pays', kind: 'incentiveType', conversionTypes: ['sale'] }] });

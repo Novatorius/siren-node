@@ -208,7 +208,7 @@ export async function retrieveRecord<T>(
 }
 
 /**
- * Conversions (`/conversions`): an engagement that turned into a reward.
+ * Conversions (`/conversions`): an engagement that turned into an obligation.
  *
  * `list()` reads one page, and `retrieve(id)` reads one conversion. Both take
  * an API key that holds `ledger:conversions:read`, a dashboard session's
@@ -451,7 +451,7 @@ export class ConversionsResource<T = Record<string, unknown>> extends RecordsRes
 
   /**
    * The conversion types Siren knows, `{ options: [{ id, name,
-   * supportedIncentives }] }`, from `GET /conversions/types`, such as `sale`
+   * supportedIncentives }] }`, from `GET /conversions/types`, such as `transaction`
    * and `lead`. Throws `UnexpectedResponseError` when a 2xx body is not a
    * JSON object.
    */
@@ -461,7 +461,7 @@ export class ConversionsResource<T = Record<string, unknown>> extends RecordsRes
 }
 
 /**
- * Transactions (`/transactions`): a sale or other value event a store
+ * Transactions (`/transactions`): a transaction or other value event a store
  * recorded.
  *
  * `list()` reads one page, and `retrieve(id)` reads one transaction. Both take
@@ -540,7 +540,7 @@ export class TransactionsResource<T = Record<string, unknown>> extends RecordsRe
    * mapping, so the transaction can be found again. A second transaction
    * for the same binding answers 409, raised as `ConflictError`.
    *
-   * Commerce sales go through `events.sale()` instead, which runs
+   * Commerce transactions go through `events.sale()` instead, which runs
    * attribution. This call records a transaction directly.
    *
    * Send a binding whenever the outside record has an id. Then a resend
@@ -662,7 +662,7 @@ export class TransactionsResource<T = Record<string, unknown>> extends RecordsRe
    * non-empty array of at most 500 positive whole numbers, `collaboratorId`
    * is not a positive whole number, or `type` is given and is not a
    * non-empty string. Siren reads a `type` of `null` as `sale`, but the SDK
-   * refuses it, so a caller leaves `type` out for a sale. Siren answers 404, raised as `NotFoundError`, when it
+   * refuses it, so a caller leaves `type` out for a transaction. Siren answers 404, raised as `NotFoundError`, when it
    * has no such collaborator.
    */
   async creditCollaborator(transactionIds: readonly number[], collaboratorId: number, type?: string): Promise<BulkResult> {

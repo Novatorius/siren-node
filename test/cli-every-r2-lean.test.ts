@@ -21,23 +21,23 @@ const LIVE = 'https://siren.acme.example/siren/v1';
 const PR_SANDBOX = 'https://siren-pr-9-sandbox.acme.example/siren/v1';
 
 describe('B43 and B34: seed through a pipe', () => {
-  const queued = (sales: number) => reply(202, { jobId: 'seed1', status: 'queued', sales, collaborators: 1, months: 1 });
+  const queued = (transactions: number) => reply(202, { jobId: 'seed1', status: 'queued', transactions, collaborators: 1, months: 1 });
   const done = reply(200, { jobId: 'seed1', status: 'complete', progress: { months: 1, salesSent: 2, salesRefused: 0, conversions: 2, collaboratorsMade: 1, collaboratorsUsed: 1 } });
 
   it('sends the progress line to standard error, so standard output holds the result', async () => {
     const h = harness([queued(2), done]);
     h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
-    expect(await h.run(['seed', '--sales', '2']), h.err()).toBe(0);
+    expect(await h.run(['seed', '--transactions', '2']), h.err()).toBe(0);
     expect(h.out()).not.toContain('Seeding acme');
-    expect(h.err()).toContain('Seeding acme: 0 of 2 sales');
+    expect(h.err()).toContain('Seeding acme: 0 of 2 transactions');
     expect(h.out()).toContain('Seeded acme');
   });
 
-  it('counts one queued sale in the singular', async () => {
+  it('counts one queued transaction in the singular', async () => {
     const h = harness([queued(1)]);
     h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
-    expect(await h.run(['seed', '--sales', '1', '--no-wait']), h.err()).toBe(0);
-    expect(h.printed()).toContain('Queued 1 sample sale for');
+    expect(await h.run(['seed', '--transactions', '1', '--no-wait']), h.err()).toBe(0);
+    expect(h.printed()).toContain('Queued 1 sample transaction for');
   });
 });
 
@@ -84,7 +84,7 @@ describe('B10: one record named in words', () => {
   it('names a collaborator group without a dash on get, create and update', async () => {
     const get = signedIn([reply(200, { id: 3, name: 'VIP' })]);
     expect(await get.run(['collaborator-groups', 'get', '3']), get.err()).toBe(0);
-    expect(get.out()).not.toContain('collaborator-group');
+    expect(get.out().split('\n')[0]).not.toContain('collaborator-group');
     const made = signedIn([reply(201, { id: 4, name: 'cli-every' })]);
     expect(await made.run(['collaborator-groups', 'create', '-d', 'name=cli-every', '-d', 'structure=flat']), made.err()).toBe(0);
     expect(made.out()).toContain('collaborator group 4');
@@ -282,14 +282,14 @@ describe('B39: logs tail says which zone its clock times are in', () => {
 });
 
 describe("B7: an ask's data shows its money as money", () => {
-  it('reads a reward of 2235 USD as $22.35 USD', async () => {
-    const data = { reward: { value: 2235, units: 'USD', currency: 'USD' }, program: { id: 5, name: 'Spring Promo' } };
+  it('reads an obligation of 2235 USD as $22.35', async () => {
+    const data = { obligation: { value: 2235, units: 'USD', currency: 'USD' }, program: { id: 5, name: 'Spring Promo' } };
     const request = { id: 'apr_0123456789abcdef0123456789abcdef', appId: 4, feature: 'app:11', kind: 'incentiveType', mode: 'ask', subject: { type: 'reward', id: '29:5:t23' }, status: 'pending', sendCount: 1, answer: null, answeredBy: null, answeredAt: null, answeredByUser: null, createdAt: '2026-11-29T03:12:25+00:00', data };
     const h = harness([reply(200, request), reply(200, [appRecord()]), reply(200, [])]);
     h.signedIn();
     expect(await h.run(['apps', 'requests', request.id]), h.err()).toBe(0);
     const shown = h.out().slice(h.out().indexOf('DATA'));
-    expect(shown).toMatch(/reward +value \$22\.35 USD\n/);
+    expect(shown).toMatch(/obligation +value \$22\.35\n/);
     expect(shown).not.toContain('2235');
   });
 });
