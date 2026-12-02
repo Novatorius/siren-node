@@ -38,6 +38,7 @@ function exported() {
       version: 1,
       name: 'Exported configuration',
       tracking: { cookieDays: 30 },
+      currencies: { PTS: { code: 'PTS', name: 'Points', symbol: 'pts', symbolPosition: 'after', exchangeRate: 100 } },
       programs: [
         { name: 'Partners', postConversionActions: [{ type: 'app:11' }, { type: 'emailCollaborator' }] },
         { name: 'Affiliates', sorter: 'app:12' },
@@ -134,6 +135,8 @@ describe('sandbox: siren sandbox create', () => {
     // The export leaves out the client's people.
     const include = new URL(h.http.requests[0]!.url).searchParams.get('include')!.split(',');
     expect(include).toContain('programs');
+    // Points and store credit, which a program that pays in them names by code.
+    expect(include).toContain('currencies');
     expect(include).not.toContain('collaborators');
     expect(include).not.toContain('mappings');
 
@@ -174,13 +177,15 @@ describe('sandbox: siren sandbox create', () => {
     const out = h.out();
     expect(out).toContain('Copied Acme into a sandbox organization');
     expect(out).toContain('acme-sandbox on sandbox.sirenaffiliates.com');
+    // The points a program pays in come across with it, and the report says so.
+    expect(out).toMatch(/Currencies +1 copied/);
     expect(out).toMatch(/Apps +acme-payouts \(no address, run siren listen or set one\)/);
     expect(out).toContain('collaborators');
     expect(out).toContain('1 programs, the export leaves them out');
     // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
     const notes = h.err();
     expect(notes).toContain('siren listen --org acme-sandbox --app acme-payouts');
-    expect(notes).toContain('siren seed --org acme-sandbox --sales 50');
+    expect(notes).toContain('siren seed --org acme-sandbox --transactions 50');
     expect(notes).toContain('siren sandbox inbox --org acme-sandbox');
     expect(notes).toContain('Set SIREN_ORG=acme-sandbox to leave out --org.');
     expect(out).not.toContain('siren seed');
@@ -234,6 +239,32 @@ describe('sandbox: siren sandbox create', () => {
     expect(answer.notCopied.map((item) => item.what)).toContain('app choice at programs.1.sorter');
   });
 
+  // Review round 5 (Source 17088), C5-1's ruling: an app choice is told by Siren's code or by the app ref the recipe holds at
+  // the problem's path, never by Siren's sentence, so a reworded refusal is still left out, and a field with no app ref is not.
+  it("tells an app choice by the recipe's value at its path, so a reworded refusal is still left out", async () => {
+    const refused = reply(422, {
+      error: {
+        message: 'Recipe validation failed.',
+        context: { type: 'RECIPE_VALIDATION_FAILED', errors: [{ path: 'programs.1.sorter', message: 'Pick this sorter again once the recipe is in.' }] },
+      },
+    });
+    const replies = copyReplies(refused);
+    replies.splice(7, 0, reply(202, { success: true, jobId: 'job1', status: 'queued' }));
+    const h = harness(replies, { edition: sandboxFirst });
+    signedInBoth(h);
+    expect(await h.run(['sandbox', 'create', '--from', 'acme', '--json']), h.err()).toBe(0);
+    const answer = JSON.parse(h.out()) as { notCopied: Array<{ what: string }> };
+    expect(answer.notCopied.map((item) => item.what)).toContain('app choice at programs.1.sorter');
+  });
+
+  it("keeps a refused field that holds no app ref the person's to fix, even when Siren's words name an app's feature", async () => {
+    const preview = recipeRefused([{ ...BAD_SORTER, message: "This sorter is no app's feature, and Siren has no such sorter." }]);
+    const h = harness(copyReplies(undefined, preview), { edition: sandboxFirst });
+    signedInBoth(h);
+    expect(await h.run(['sandbox', 'create', '--from', 'acme'])).toBe(1);
+    expect(h.err()).toContain('programGroups.group_1.sorter');
+  });
+
   it("checks the setup on the sandbox first, and when Siren would refuse a field makes nothing and names the field", async () => {
     const preview = recipeRefused([...APP_CHOICES, BAD_SORTER]);
     const h = harness(copyReplies(undefined, preview), { edition: sandboxFirst });
@@ -262,8 +293,9 @@ describe('sandbox: siren sandbox create', () => {
       '  programGroups.group_1.sorter',
       "    Invalid sorter 'alphabetical'. Valid values: newestBindingWins,",
       '    oldestBindingWins.',
-      '› Fix it in Acme on siren.acme.example, then run',
-      '  siren sandbox create --from acme.',
+      // Review round 5 fix walk: the command that doesn't fit beside its words gets a line of its own, with no full stop.
+      '› Fix it in Acme on siren.acme.example, then run this:',
+      '  siren sandbox create --from acme',
     ]);
   });
 
@@ -401,13 +433,13 @@ describe('sandbox: every command runs only on a sandbox', () => {
 // Review round 1, C18.
 describe('sandbox: siren seed with no program', () => {
   it('names a starter recipe to apply, piped from recipes show', async () => {
-    const h = harness([reply(409, { error: { message: 'This organization has no active program, so no sale could earn anything. Copy a setup in with siren sandbox create, or make a program first.', context: { type: 'sandbox_seed_no_programs' } } })]);
+    const h = harness([reply(409, { error: { message: 'This organization has no active program, so no transaction could earn anything. Copy a setup in with siren sandbox create, or make a program first.', context: { type: 'sandbox_seed_no_programs' } } })]);
     h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
     expect(await h.run(['seed'])).toBe(1);
     const flat = h.err().replace(/\s+/g, ' ');
-    expect(flat).toContain('has no active program, so no sale could earn anything.');
-    expect(flat).toContain('Make a starter program with siren recipes show basic-affiliate-program | siren recipes apply - --yes and run this again.');
-    expect(flat).toContain('siren recipes catalog lists other setups');
+    expect(flat).toContain('has no active program, so no transaction could earn anything.');
+    expect(flat).toContain('Make a starter program with siren recipe catalog basic-affiliate-program | siren recipe apply - --yes and run this again.');
+    expect(flat).toContain('siren recipe catalog lists other setups');
   });
 });
 
@@ -495,7 +527,7 @@ describe('sandbox: siren sandbox reset', () => {
     expect(h.out()).toContain('Kept');
     // Review round 2, C2-17 (Source 16956): through a pipe the Next step goes to standard error, so standard output holds the result alone.
     expect(h.out()).not.toContain('siren seed');
-    expect(h.err()).toContain('siren seed --org acme --sales 50');
+    expect(h.err()).toContain('siren seed --org acme --transactions 50');
   });
 
   it('sends nothing when the slug typed is wrong, or with no terminal and no --confirm', async () => {
@@ -526,25 +558,25 @@ describe('sandbox: siren sandbox reset', () => {
 });
 
 describe('sandbox: siren seed', () => {
-  const queued = reply(202, { jobId: 'seed1', status: 'queued', sales: 12, collaborators: 3, months: 2 });
-  const running = reply(200, { jobId: 'seed1', status: 'running', progress: { phase: 'sales', salesSent: 4, salesRefused: 0 } });
+  const queued = reply(202, { jobId: 'seed1', status: 'queued', transactions: 12, collaborators: 3, months: 2 });
+  const running = reply(200, { jobId: 'seed1', status: 'running', progress: { phase: 'transactions', salesSent: 4, salesRefused: 0 } });
   const done = reply(200, {
     jobId: 'seed1',
     status: 'complete',
-    progress: { phase: 'sales', months: 2, collaboratorsMade: 2, collaboratorsUsed: 3, salesSent: 12, salesRefused: 0, conversions: 14, firstAt: '2026-09-30T10:00:00+00:00', lastAt: '2026-11-23T18:00:00+00:00' },
+    progress: { phase: 'transactions', months: 2, collaboratorsMade: 2, collaboratorsUsed: 3, salesSent: 12, salesRefused: 0, conversions: 14, firstAt: '2026-09-30T10:00:00+00:00', lastAt: '2026-11-23T18:00:00+00:00' },
   });
 
   it('queues the seed with the counts asked for in the person\'s only organization, waits on its job, and reports it', async () => {
     const h = harness([queued, running, done]);
     // A session login made names its organization's slug.
     h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
-    expect(await h.run(['seed', '--sales', '12', '--collaborators', '3', '--months', '2', '--seed', '7']), h.err()).toBe(0);
+    expect(await h.run(['seed', '--transactions', '12', '--collaborators', '3', '--months', '2', '--seed', '7']), h.err()).toBe(0);
     // The session's own organization is the only one, so nothing is asked before the seed.
     expect(h.paths()).toEqual(['POST /sandbox/seed', 'GET /jobs/seed1', 'GET /jobs/seed1']);
     expect(bodyOf(h.http.requests[0])).toEqual({ sales: 12, collaborators: 3, months: 2, seed: 7 });
     const out = h.out();
-    expect(out).toContain('Seeded acme with 2 months of sales');
-    expect(out).toMatch(/Sales +12 sent, 0 refused/);
+    expect(out).toContain('Seeded acme with 2 months of transactions');
+    expect(out).toMatch(/Transactions +12 sent, 0 refused/);
     expect(out).toMatch(/Collaborators +3 \(2 made, 1 already here\)/);
     expect(out).toContain('2026-09-30 to 2026-11-23');
   });
@@ -559,7 +591,7 @@ describe('sandbox: siren seed', () => {
   });
 
   it('refuses counts out of range before anything is sent', async () => {
-    for (const argv of [['--sales', '0'], ['--sales', '201'], ['--collaborators', '26'], ['--months', '7'], ['--months', 'two'], ['--seed', '-1']]) {
+    for (const argv of [['--transactions', '0'], ['--transactions', '201'], ['--collaborators', '26'], ['--months', '7'], ['--months', 'two'], ['--seed', '-1']]) {
       const h = harness([queued]);
       h.signedIn();
       expect(await h.run(['seed', ...argv]), argv.join(' ')).toBe(2);
@@ -585,7 +617,8 @@ describe('sandbox: siren sandbox inbox', () => {
     expect(h.paths()).toEqual(['GET /sandbox/inbox']);
     expect(new URL(h.http.requests[0]!.url).searchParams.get('number')).toBe('5');
     expect(h.err()).toContain("1 email in acme's sandbox inbox");
-    expect(h.out()).toMatch(/#31\t2026-11-24 17:40\tana@example\.com\tYour commission was approved/);
+    // Every-command run, round 2, B39: through a pipe a time is ISO 8601 with its offset, as a list's are.
+    expect(h.out()).toMatch(/#31\t2026-11-24T17:40:00(Z|\+00:00)\tana@example\.com\tYour commission was approved/);
     expect(h.err()).toContain('siren sandbox inbox --org acme 31');
 
     const one = harness([reply(200, { ...email, text: 'Your commission of $12.00 was approved.', html: '<p>…</p>', headers: {} })], { env: { SIREN_ORG: '3' } });
@@ -697,7 +730,7 @@ describe('sandbox: what Siren sends, printed', () => {
   });
 
   it("cleans the seed's counts and its job's error", async () => {
-    const queued = reply(202, { jobId: sly('seed1'), status: 'queued', sales: 12, collaborators: 3, months: 2 });
+    const queued = reply(202, { jobId: sly('seed1'), status: 'queued', transactions: 12, collaborators: 3, months: 2 });
     const done = reply(200, { jobId: 'seed1', status: 'complete', progress: { months: 2, salesSent: 12, salesRefused: 1, conversions: 14, lastRefusal: sly('No program took it.') } });
     const h = harness([queued, done]);
     h.signedIn();

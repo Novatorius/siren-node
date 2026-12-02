@@ -11,7 +11,7 @@ import type { CliIo } from './io';
 import { SessionAuthClient, editionOf } from './session-auth';
 import type { Edition, EditionSource, Membership, PersonalToken, SessionTokens } from './session-auth';
 import { SANDBOX_BASE_URL } from '../http';
-import { CliRefusal, LIVE_BASE_URL, assertEditionAllowed, assertSessionMatches, commandLine, hostName } from './targets';
+import { CliRefusal, LIVE_BASE_URL, assertEditionAllowed, assertSessionMatches, assertTokenTarget, commandLine, hostName } from './targets';
 import type { Target } from './targets';
 import { clean, printReport, styleFor } from './style';
 import type { Report, Style } from './style';
@@ -35,7 +35,7 @@ export function tokenFrom(env: Readonly<Record<string, string | undefined>>): st
   if (value === undefined || value === '') return undefined;
   if (!PERSONAL_TOKEN.test(value.trim())) {
     throw new CliRefusal("SIREN_TOKEN isn't a Siren personal access token.", {
-      why: 'A personal access token starts siren_pat_. Nothing was sent.',
+      why: 'A personal access token is siren_pat_ and 48 characters from 0 to 9 and a to f. Nothing was sent.',
       fixText: 'Make one under API keys in the Siren dashboard, or unset SIREN_TOKEN.',
     });
   }
@@ -64,6 +64,23 @@ export function tokenRefusal(error: unknown, login: string): CliRefusal | undefi
     });
   }
   return undefined;
+}
+
+/**
+ * {@link tokenRefusal} for the token's own check, `GET /personal-tokens/current`:
+ * a Siren without personal access tokens has no such route and answers 404,
+ * which read as "Not found" on every command (review round 7, C7-n5).
+ */
+export function tokenCheckRefusal(error: unknown, login: string): CliRefusal | undefined {
+  if (error instanceof SirenError && error.statusCode === 404) {
+    return new CliRefusal("This Siren can't check a personal access token.", {
+      why: 'It answered 404 to GET /personal-tokens/current, so it takes no SIREN_TOKEN yet.',
+      fixLead: 'Unset SIREN_TOKEN, run',
+      fix: login,
+      fixWords: 'to log in, then run the command again',
+    });
+  }
+  return tokenRefusal(error, login);
 }
 
 /**
@@ -133,6 +150,8 @@ export class CommandContext {
   private personal: { token: string; about: PersonalToken } | null = null;
   /** The organization --org names, which wins over every other way to pick one. */
   orgFlag: string | undefined;
+  /** The app an app command acts on once it is settled, typed or read from siren.app.json, so an error can name it. */
+  appKey: string | undefined;
   /** The app file whose "org" picks the organization after --org and SIREN_ORG: siren.app.json here, or the file apply reads. */
   appFilePath: string;
 
@@ -226,6 +245,14 @@ export class CommandContext {
    * Siren that names none counts as a sandbox ({@link editionOf}).
    */
   targetEdition(): Promise<Edition> {
+    // Review round 3, C3-n18 (Navigator problem 11684): a token paired with another Siren is refused before even the edition read.
+    if (this.editionRead === null && this.sessionOnly === undefined) {
+      try {
+        if (tokenFrom(this.io.env) !== undefined) assertTokenTarget(this.target, this.io.env);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    }
     this.editionRead ??= this.readEdition();
     return this.editionRead;
   }
@@ -253,7 +280,7 @@ export class CommandContext {
    * match the edition (`assertEditionAllowed`). With no session nothing is
    * sent at all.
    */
-  async signedIn(options: { org?: boolean } = {}): Promise<StoredSession> {
+  async signedIn(options: { org?: boolean; sandboxOnly?: boolean } = {}): Promise<StoredSession> {
     const pick = options.org !== false;
     const token = tokenFrom(this.io.env);
     if (token !== undefined && this.sessionOnly === undefined) {
@@ -269,7 +296,7 @@ export class CommandContext {
         fixWords: 'to log in',
       });
     }
-    if (session === null) throw await notSignedIn(this.store, this.target, this.command('login'));
+    if (session === null) throw await notSignedIn(this.store, this.target, this.command('login'), options.sandboxOnly === true);
     // Review round 2, C2-33: a write with a session made for a live Siren and no --live refuses before anything
     // is sent, even the edition check. Were the Siren a sandbox now, the session would not match it either.
     if (!this.readsOnly && session.edition === 'production' && !this.target.live) assertEditionAllowed(this.target, 'production', this.retry);
@@ -321,6 +348,18 @@ export class CommandContext {
   /** What names the organization for this run: --org, SIREN_ORG, then "org" in the app file. */
   private wanted(): Promise<OrgWanted | undefined> {
     return orgWanted(this.orgFlag, this.io.env, { path: this.appFilePath, shown: basename(this.appFilePath) });
+  }
+
+  /**
+   * What --org, SIREN_ORG, the app file or a single membership pick among
+   * `memberships`, sending nothing: the membership, `several` when nothing
+   * names one of several, or the name none of them has and where it came from.
+   */
+  async orgPicked(memberships: readonly StoredMembership[]): Promise<StoredMembership | 'several' | { missing: OrgWanted }> {
+    const wanted = await this.wanted();
+    const chosen = orgFrom(memberships, wanted);
+    if (chosen === 'missing') return { missing: wanted! };
+    return chosen === 'several' ? 'several' : chosen.org;
   }
 
   /** The organization of `memberships` that --org, SIREN_ORG, the app file or a single membership picks, or undefined when none does. */
@@ -397,13 +436,15 @@ export class CommandContext {
    * credentials.json.
    */
   private async withToken(token: string): Promise<StoredSession> {
+    // Navigator problem 11684: the token goes only to the Siren it was paired with, checked before any request.
+    assertTokenTarget(this.target, this.io.env);
     const edition = await this.targetEdition();
     if (!(this.readsOnly && edition === 'production')) assertEditionAllowed(this.target, edition, this.retry);
     let about: PersonalToken;
     try {
       about = await this.auth.personalToken(token);
     } catch (error) {
-      throw tokenRefusal(error, this.command('login')) ?? error;
+      throw tokenCheckRefusal(error, this.command('login')) ?? error;
     }
     this.personal = { token, about };
     const session: StoredSession = {
@@ -436,7 +477,20 @@ export class CommandContext {
    */
   command(words: string): string {
     const live = this.target.live || this.session?.edition === 'production';
-    return commandLine({ ...this.target, live }, words);
+    return commandLine({ ...this.target, live }, this.withOrg(words));
+  }
+
+  /**
+   * The words with the --org the person typed, so a hint acts on the same
+   * organization. Without it, `siren trigger transaction --org copy` pointed its
+   * refund at the session's own organization. A hint that names an org
+   * already, the sign-in commands and `orgs`, which lists them all, keep
+   * their words, so a hint never repeats an --org the person is not in.
+   */
+  private withOrg(words: string): string {
+    const org = this.orgFlag?.trim();
+    if (org === undefined || org === '' || /(^|\s)--org(\s|=|$)/.test(words) || /^(login|logout|orgs)\b/.test(words)) return words;
+    return `${words} --org ${/^[\w.@-]+$/.test(org) ? org : `'${org.replace(/'/g, `'\\''`)}'`}`;
   }
 
   /**
@@ -577,7 +631,7 @@ export class CommandContext {
  * Siren a session is kept for, when there is one, so a person who signed in
  * elsewhere learns where.
  */
-export async function notSignedIn(store: CredentialStore, target: Target, typed: string): Promise<CliRefusal> {
+export async function notSignedIn(store: CredentialStore, target: Target, typed: string, sandboxOnly = false): Promise<CliRefusal> {
   const detail = [`Siren: ${shortAddress(target.baseUrl)}`];
   // Review round 2, C2-9: the login line names this Siren's address whenever it isn't the sandbox the bare command
   // reaches, so following it never sends one Siren's password to another.
@@ -586,12 +640,28 @@ export async function notSignedIn(store: CredentialStore, target: Target, typed:
     return new CliRefusal('Not logged in.', { why: `You logged out of ${hostName(target.baseUrl)}, the Siren you last used.`, fix: login, fixWords: 'to log in there again', detail });
   }
   const sessions = Object.entries(await store.all().catch(() => ({}) as Record<string, StoredSession>));
-  const [base, other] = sessions.find(([key]) => key !== target.baseUrl) ?? [];
+  // Every-command run, round 2, B32: a command that runs only on a sandbox never offers a live session, whose
+  // refusal sent the person back to --sandbox.
+  const [base, other] = sessions.find(([key, session]) => key !== target.baseUrl && (!sandboxOnly || session.edition === 'sandbox')) ?? [];
   const none = `The tool keeps no session for ${hostName(target.baseUrl)}.`;
   if (base === undefined || other === undefined) return new CliRefusal('Not logged in.', { why: none, fix: login, fixWords: 'to log in', detail });
   const live = other.edition === 'production' ? ' --live' : '';
+  const org = other.orgSlug ?? other.orgName;
+  // Review round 3, C3-11: SIREN_BASE_URL chose this Siren, and anything in the environment may have set it, so the
+  // hint offers the session first and names the login there last, as a choice and never as the next step.
+  if (target.fromEnv === true) {
+    // Review round 4, C4-n9: the host as the variable spells it, since the URL parser drops a trailing dot, and
+    // 127.0.0.1. and 127.0.0.1 then read as one host in a sentence that says they differ.
+    const named = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(target.baseUrl)?.[1] ?? hostName(target.baseUrl);
+    return new CliRefusal('Not logged in.', {
+      why: `SIREN_BASE_URL names ${named}, where you have no session. Unset it to use ${org} on ${hostName(base)}.`,
+      fixLead: `To log in to ${named} instead, run`,
+      fix: login,
+      detail,
+    });
+  }
   return new CliRefusal('Not logged in.', {
-    why: `${none} You're logged in to ${other.orgSlug ?? other.orgName} on ${hostName(base)}, which --base-url ${shortAddress(base)}${live} uses.`,
+    why: `${none} You're logged in to ${org} on ${hostName(base)}. Add --base-url ${shortAddress(base)}${live} to use it.`,
     fix: login,
     fixWords: 'to log in here',
     detail,

@@ -39,7 +39,7 @@ export type RefundKind = (typeof RefundKind)[keyof typeof RefundKind];
 
 /**
  * The `status` Siren reports in the body of an ingested event
- * (`EventResult.status`). A sale answers `created`, `recorded`, `duplicate`,
+ * (`EventResult.status`). A transaction answers `created`, `recorded`, `duplicate`,
  * `unattributed` or `ignored`. A site visit answers `attributed`, `recorded`
  * or `not_attributed`, and a site check visit answers `checked`. Any event
  * can answer `queued` while the organization's engine is paused.
@@ -60,7 +60,7 @@ export const EventStatus = {
 export type EventStatus = (typeof EventStatus)[keyof typeof EventStatus];
 
 /**
- * The `reason` Siren adds to an event's body when a sale is recorded and
+ * The `reason` Siren adds to an event's body when a transaction is recorded and
  * earns nothing, or a site visit is not attributed.
  */
 export const EventReason = {
@@ -103,7 +103,7 @@ export type TransactionStatus = (typeof TransactionStatus)[keyof typeof Transact
 
 /**
  * Statuses an obligation can hold (`siren.obligations` and `obligation.*`
- * webhooks). A `draft` obligation is the reward a pending conversion will
+ * webhooks). A `draft` obligation is the obligation a pending conversion will
  * produce, and an obligation that is paid out is `complete`.
  */
 export const ObligationStatus = {
@@ -131,7 +131,7 @@ export const PayoutStatus = {
 export type PayoutStatus = (typeof PayoutStatus)[keyof typeof PayoutStatus];
 
 /**
- * Statuses an opportunity can hold (`opportunity.*` webhooks). A sale's
+ * Statuses an opportunity can hold (`opportunity.*` webhooks). A transaction's
  * `trackingId` names an opportunity.
  */
 export const OpportunityStatus = {
@@ -365,7 +365,7 @@ export type AppStatus = (typeof AppStatus)[keyof typeof AppStatus];
  * The statuses of a request Siren sent an app (lib/Apps/Core/Models/AppRequest.php).
  * A tell ends at `delivered`. An ask ends at `applied`, once its answer has
  * done its work, and is `applying` while one run of Siren's job applies it. `needs_attention` waits for a person or a late answer. An
- * ask that holds a reward ends at `dropped` when the app didn't answer within
+ * ask that holds an obligation ends at `dropped` when the app didn't answer within
  * 24 hours, and Siren went on without it.
  */
 export const AppRequestStatus = {

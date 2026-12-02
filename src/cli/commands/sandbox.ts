@@ -7,7 +7,9 @@ import type { Membership } from '../session-auth';
 import { borrowOrg, orgScope } from '../org';
 import { SandboxRecords, counted, hostOf, onSandbox, orNotYet, transportOf } from '../sandboxes';
 import type { SandboxCopy } from '../sandboxes';
+import { minute, stamp, zoneName } from '../record-view';
 import { clean, printReport, styleFor } from '../style';
+import { isoTime } from '../times';
 import type { Report } from '../style';
 import { CliRefusal, CliUsageError, LIVE_BASE_URL, resolveTarget } from '../targets';
 
@@ -19,12 +21,16 @@ import { CliRefusal, CliUsageError, LIVE_BASE_URL, resolveTarget } from '../targ
 /**
  * The recipe stanzas a copy asks the live Siren for: every one but
  * `collaborators` and `mappings`, which hold the client's real people
- * (AP-A4133).
+ * (AP-A4133). `currencies` carries the org's points and store credit, which
+ * programs and distributors name by code, so a copy of a setup that pays in
+ * points validates on the sandbox. A Siren from before it exported
+ * currencies leaves the stanza out.
  */
-export const COPIED_STANZAS = ['tracking', 'commerce', 'customEvents', 'programs', 'programGroups', 'distributors', 'collaboratorGroups', 'notifications'] as const;
+export const COPIED_STANZAS = ['tracking', 'commerce', 'currencies', 'customEvents', 'programs', 'programGroups', 'distributors', 'collaboratorGroups', 'notifications'] as const;
 
 /** The stanzas that are lists of records, with their nouns. */
 const RECORD_STANZAS: ReadonlyArray<readonly [string, string, string, string]> = [
+  ['currencies', 'Currencies', 'currency', 'currencies'],
   ['programs', 'Programs', 'program', 'programs'],
   ['programGroups', 'Groups', 'program group', 'program groups'],
   ['collaboratorGroups', 'Groups', 'collaborator group', 'collaborator groups'],
@@ -181,15 +187,34 @@ function recipeProblems(error: unknown): RecipeProblem[] {
   return Array.isArray(error.data.errors) ? (error.data.errors as RecipeProblem[]).filter(isJsonObject) : [];
 }
 
-/** True for a problem that names an app's feature, which no recipe may carry. The copy turns or drops those itself. */
-function isAppChoice(problem: RecipeProblem): boolean {
-  return problem.code === 'APP_FEATURE' || /app's feature/.test(problem.message ?? '');
+/** The value at a dotted recipe path, such as `distributors.d1.metricFilters.0`, or undefined. */
+function valueAt(recipe: unknown, path: string): unknown {
+  let holder: unknown = recipe;
+  for (const part of path.split('.')) holder = Array.isArray(holder) ? holder[Number(part)] : isJsonObject(holder) ? holder[part] : undefined;
+  return holder;
+}
+
+/** True for a value that names an app's feature, as `app:12` or `{"type": "app:12"}`. */
+function namesAppFeature(value: unknown): boolean {
+  if (typeof value === 'string') return /^app:\d+$/.test(value);
+  if (isJsonObject(value)) return Object.values(value).some((inner) => typeof inner === 'string' && /^app:\d+$/.test(inner));
+  return false;
+}
+
+/**
+ * True for a problem that names an app's feature, which no recipe may carry.
+ * The copy turns or drops those itself. Siren's code says so where it gives
+ * one, and otherwise the recipe sent holds an app's ref at the problem's
+ * path, so the check never reads Siren's sentence (review round 5, C5-1).
+ */
+function isAppChoice(problem: RecipeProblem, recipe: unknown): boolean {
+  return problem.code === 'APP_FEATURE' || (typeof problem.path === 'string' && namesAppFeature(valueAt(recipe, problem.path)));
 }
 
 /** The paths of a 422 recipe refusal that name an app's feature, which a recipe cannot carry. */
-function appFeaturePaths(error: unknown): string[] {
+function appFeaturePaths(error: unknown, recipe: unknown): string[] {
   const problems = recipeProblems(error);
-  const app = problems.filter((problem) => typeof problem.path === 'string' && isAppChoice(problem));
+  const app = problems.filter((problem) => typeof problem.path === 'string' && isAppChoice(problem, recipe));
   return app.length > 0 && app.length === problems.length ? app.map((problem) => problem.path!) : [];
 }
 
@@ -254,7 +279,7 @@ export async function create(input: CommandInput): Promise<number> {
   try {
     await writeRecord(transportOf(run), 'POST', '/recipes/preview', { ...recipe, configurationOnly: true, name: copyName });
   } catch (error) {
-    const fields = recipeProblems(error).filter((problem) => !isAppChoice(problem));
+    const fields = recipeProblems(error).filter((problem) => !isAppChoice(problem, recipe));
     if (fields.length > 0) throw new CliRefusal(`Siren would refuse ${clean(liveSession.orgName)}'s setup, so nothing was made.`, {
         why: `Siren checked it on the sandbox first and refused ${counted(fields.length, 'field', 'fields')}.`,
         problems: refusedFields(fields),
@@ -263,7 +288,7 @@ export async function create(input: CommandInput): Promise<number> {
   }
 
   const style = styleFor(input.io, 'stdout', { json });
-  const progress = json ? null : style.spinner(`Making a sandbox organization for ${clean(liveSession.orgName)}`, (chunk) => input.io.stdout(chunk));
+  const progress = json ? null : style.spinner(`Making a sandbox organization for ${clean(liveSession.orgName)}`, (chunk) => input.io.stdout(chunk), (chunk) => input.io.stderr(chunk));
 
   const name = text(input.values.name) ?? `${liveSession.orgName} (sandbox)`;
   let org: Membership;
@@ -335,7 +360,7 @@ export async function create(input: CommandInput): Promise<number> {
       started = await applyRecipe(sent);
     } catch (error) {
       // A recipe cannot name an app's feature in some places, such as a sorter. Those are left out and listed.
-      const paths = appFeaturePaths(error);
+      const paths = appFeaturePaths(error, sent);
       if (paths.length === 0) throw error;
       sent = withoutPaths(sent, paths);
       for (const path of paths) notCopied.push({ what: `app choice at ${path}`, why: 'a recipe cannot carry it. Pick it again here.' });
@@ -345,7 +370,7 @@ export async function create(input: CommandInput): Promise<number> {
     progress?.stop(false, `Made ${slug}, but its setup was not applied.`);
     if (!(error instanceof SirenError)) throw error;
     // The check above passed, so the sandbox refused something only the new organization shows. It stays, and the person is told so.
-    const fields = recipeProblems(error).filter((problem) => !isAppChoice(problem));
+    const fields = recipeProblems(error).filter((problem) => !isAppChoice(problem, sent));
     throw new CliRefusal(`Made ${slug}, but Siren refused its setup.`, {
       why: fields.length > 0 ? `Siren refused ${counted(fields.length, 'field', 'fields')} once the organization was made.` : clean(error.message.replace(/^Siren: /, '')),
       problems: refusedFields(fields),
@@ -433,7 +458,7 @@ export async function create(input: CommandInput): Promise<number> {
     headline: '',
     rows,
     next: [
-      { text: style.command(input.command(`seed --org ${slug} --sales 50`)), aside: 'sample sales' },
+      { text: style.command(input.command(`seed --org ${slug} --transactions 50`)), aside: 'sample transactions' },
       ...(copiedApps.length === 0
         ? []
         : [{ text: style.command(input.command(`listen --org ${slug}${copiedApps.length === 1 ? ` --app ${clean(copiedApps[0]!.key)}` : ''}`)), aside: 'asks, here' }]),
@@ -461,7 +486,7 @@ export async function create(input: CommandInput): Promise<number> {
 export async function list(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const json = input.values.json === true;
-  await onSandbox(run, 'sandbox list', true, 'sandboxList');
+  await onSandbox(run, 'sandbox list', true, 'sandboxList', false);
   const memberships = await run.withAccessToken((token) => run.auth.memberships(token));
   const copies = await new SandboxRecords(input.io.configDir).all();
   const fromOf = (orgId: number) => copies.find((copy) => copy.baseUrl === run.target.baseUrl && copy.orgId === orgId)?.from ?? null;
@@ -554,7 +579,7 @@ export async function reset(input: CommandInput): Promise<number> {
         ...(rest > 0 ? [['Also', `${counted(rest, 'row', 'rows')} ${style.dim('of balances, opportunities, holds, mappings')}`] as const] : []),
         ['Kept', 'programs, apps, collaborators, groups, settings'],
       ],
-      next: [{ text: style.command(input.command(`seed${org.flag} --sales 50`)), aside: 'sample sales' }],
+      next: [{ text: style.command(input.command(`seed${org.flag} --transactions 50`)), aside: 'sample transactions' }],
     });
   return 0;
 }
@@ -621,7 +646,7 @@ export async function inbox(input: CommandInput): Promise<number> {
         rows: [
           ['To', recipientsOf(email.recipients)],
           ['From', clean(email.fromName ?? '')],
-          ['Sent', shortTime(email.createdAt)],
+          ['Sent', style.rich ? `${minute(email.createdAt, input.io.env.TZ)} ${zoneName(input.io.env.TZ, new Date(input.io.now()))}` : (isoTime(email.createdAt) ?? shortTime(email.createdAt))],
           ...(email.template ? [['Template', clean(email.template)] as const] : []),
         ],
       }) + `\n${bodyText(email.text ?? '') || style.dim('(no text part)')}\n`,
@@ -635,12 +660,16 @@ export async function inbox(input: CommandInput): Promise<number> {
     printJson(input, { emails, total: page.total ?? emails.length });
     return 0;
   }
+  // Every-command run, round 2, B39: a time is read in the person's zone and says which, as a list's are. Through a
+  // pipe it is ISO 8601 with its offset.
+  const zone = input.io.env.TZ;
+  const sent = (at: string) => (style.rich ? stamp(at, zone, input.io.now()) : (isoTime(at) ?? shortTime(at)));
   const lines = style.table(
-    ['#', 'SENT', 'TO', 'SUBJECT'],
-    emails.map((email) => [`#${clean(String(email.id))}`, shortTime(email.createdAt), recipientsOf(email.recipients), clean(email.subject)]),
+    ['#', style.rich ? `SENT (${zoneName(zone, new Date(input.io.now()))})` : 'SENT', 'TO', 'SUBJECT'],
+    emails.map((email) => [`#${clean(String(email.id))}`, sent(email.createdAt), recipientsOf(email.recipients), clean(email.subject)]),
     76,
   );
-  const tip = emails.length === 0 ? 'The sandbox keeps each email it sends here. Seeded test sales send none.' : `${input.command(`sandbox inbox${org.flag} ${clean(String(emails[0]!.id))}`)} shows one.`;
+  const tip = emails.length === 0 ? 'The sandbox keeps each email it sends here. Seeded test transactions send none.' : `${input.command(`sandbox inbox${org.flag} ${clean(String(emails[0]!.id))}`)} shows one.`;
   const headline = style.success(`${counted(page.total ?? emails.length, 'email', 'emails')} in ${style.bold(clean(slug))}'s sandbox inbox`);
   if (!style.rich) {
     if (emails.length > 0) input.io.stdout(`${lines.join('\n')}\n`);

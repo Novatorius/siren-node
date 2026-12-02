@@ -309,7 +309,7 @@ export interface CollaboratorGroupMemberListParams extends RecordListParams {
 // ---------------------------------------------------------------------------
 // Programs
 
-/** A program: the incentive rules that turn engagements into rewards. */
+/** A program: the incentive rules that turn engagements into obligations. */
 export interface Program {
   id: number;
   name?: string;
@@ -1195,6 +1195,12 @@ export interface App {
   eventsAccess: AppPlanAccess;
   /** How many of the app's requests need a person now, as Siren's AppAttention counts them. */
   needsAttention: number;
+  /**
+   * How many transactions wait on the app's answer now, from
+   * `AppAwardAttention::countWaitingForApp()`, the count the dashboard's
+   * Turn off dialog shows. A Siren older than the field leaves it out.
+   */
+  waitingSales?: number;
   dateCreated?: string | null;
   dateModified?: string | null;
   [field: string]: unknown;
@@ -1334,6 +1340,29 @@ export interface AppRequestDetail extends AppRequestRecord {
   answer: Record<string, unknown> | null;
   /** The person behind a `user:{id}` answer, or null when the app answered, before an answer, or when that user is gone. */
   answeredByUser: { id: number; email: string } | null;
+  /**
+   * Each send's delivery, newest first (GetAppRequest at Siren PR 1188).
+   * Empty before the first send. An older Siren leaves it out.
+   */
+  attempts?: AppRequestAttempt[];
+}
+
+/** One send of a request as `GET /apps/requests/{requestKey}` lists it in `attempts`. */
+export interface AppRequestAttempt {
+  /** The send's number, from 1. */
+  send: number;
+  /** `pending` until a try ends, then `delivered` or `failed`. */
+  status: 'pending' | 'delivered' | 'failed' | (string & {});
+  /** How many times Siren tried this send. */
+  tries: number;
+  httpStatus: number | null;
+  /** The last try's error, such as "The host name in the URL could not be found.", or null. */
+  error: string | null;
+  queuedAt: string | null;
+  lastTriedAt: string | null;
+  /** When Siren tries this send again, or null when it won't. */
+  nextTryAt: string | null;
+  deliveredAt: string | null;
 }
 
 /** Filters and paging for `apps.requests.list()`. */
@@ -1486,7 +1515,7 @@ export interface PostConversionActionTell {
     obligationId: number | null;
   };
   /**
-   * The reward, or null when the conversion has none. `value` is the stored
+   * The obligation, or null when the conversion has none. `value` is the stored
    * integer, not the amount a person reads: 10000 in yen is 100 yen. Read it
    * with `apps.shownAmount(reward.value, reward.currency)`. `units` is the
    * currency code.
@@ -1516,8 +1545,8 @@ export interface PostAllocationActionTell {
 }
 
 /**
- * One conversion in an `incentiveResolver` ask: a collaborator the sale,
- * renewal or lead converted. `collaboratorStatus` is as it was at the sale,
+ * One conversion in an `incentiveResolver` ask: a collaborator the transaction,
+ * renewal or lead converted. `collaboratorStatus` is as it was at the transaction,
  * even when Siren asks again later. `engagementCreatedDate` is an ISO 8601
  * time.
  */
@@ -1532,11 +1561,11 @@ export interface IncentiveResolverConversion {
 
 /**
  * The data of an `incentiveResolver` ask (Siren's `AppRewardQuestion::build()`):
- * Siren asks the app how to split a program's reward pool among the
- * conversions one sale, renewal or lead made. `reason` is `sale` while the
- * rewards are not made yet, and `refund` when a partial refund asks again
- * about rewards already made. `transaction` is null for a lead. The
- * program's `status` is as it was at the sale. `conversionType` is one of
+ * Siren asks the app how to split a program's obligation pool among the
+ * conversions one transaction, renewal or lead made. `reason` is `sale` while the
+ * obligations are not made yet, and `refund` when a partial refund asks again
+ * about obligations already made. `transaction` is null for a lead. The
+ * program's `status` is as it was at the transaction. `conversionType` is one of
  * the conversion types Siren registers (RegisterCoreConversionTypes.php).
  * Answer with an {@link IncentiveResolverAnswer}.
  */
@@ -1546,7 +1575,7 @@ export interface IncentiveResolverQuestion {
   program: { id: number; name: string; status: string };
   conversionType: AppConversionType;
   transaction: { id: number; units: string; currency: AppCurrency } | null;
-  /** The reward pool, a stored integer. Read it with `apps.shownAmount(pool.value, pool.currency)`. */
+  /** The obligation pool, a stored integer. Read it with `apps.shownAmount(pool.value, pool.currency)`. */
   pool: { value: number; units: string; currency: AppCurrency };
   conversions: IncentiveResolverConversion[];
 }
@@ -1557,7 +1586,7 @@ export interface IncentiveResolverQuestion {
  * `units` is the pool's. `rewards` holds every `conversionId` of the
  * question as text and no other, each a whole number of 0 or more in the
  * pool's stored units, or null for a collaborator who earns nothing. The
- * rewards may add up to more than the pool.
+ * obligations may add up to more than the pool.
  */
 export interface IncentiveResolverAnswer extends AppAnswer {
   outcome: 'rewards';
@@ -1567,7 +1596,7 @@ export interface IncentiveResolverAnswer extends AppAnswer {
 
 /**
  * One engagement in an `incentiveType` ask: an active engagement the program
- * holds on the opportunity at the sale, or one of a renewal's or refunded
+ * holds on the opportunity at the transaction, or one of a renewal's or refunded
  * award's engagements. `createdDate` is an ISO 8601 time.
  */
 export interface AppIncentiveTypeEngagement {
@@ -1588,7 +1617,7 @@ export interface AppIncentiveTypeLine {
 
 /**
  * The data of an `incentiveType` ask (Siren's `AppIncentiveTypeQuestion::build()`):
- * Siren asks the app which engagements one sale, lead or renewal converts on
+ * Siren asks the app which engagements one transaction, lead or renewal converts on
  * a program and the pool the program's resolver divides among them.
  * `reason` is `sale` until the award is made, and `refund` when a partial
  * refund asks again about an award already made, which then lists the
@@ -1629,7 +1658,7 @@ export type IncentiveTypeAnswer =
 
 /**
  * One engagement in a `programGroupSorter` ask: an active engagement a
- * program holds on the opportunity at the sale. `createdDate` is an ISO 8601
+ * program holds on the opportunity at the transaction. `createdDate` is an ISO 8601
  * time.
  */
 export interface ProgramGroupSorterEngagement {
@@ -1649,7 +1678,7 @@ export interface ProgramGroupSorterProgram {
 /**
  * The data of a `programGroupSorter` ask (Siren's
  * `AppGroupOrderQuestion::build()`): Siren asks the app the order to try a
- * program group's programs in for one sale or lead. `programs`
+ * program group's programs in for one transaction or lead. `programs`
  * lists each program of the group that takes the conversion once, in the
  * order the group holds them. `transaction` is null for a lead, and its
  * `total` is a stored integer. Answer with an {@link ProgramGroupSorterAnswer}.
@@ -1770,7 +1799,7 @@ export type AppSplitWeights = Readonly<Record<string, number>> | ReadonlyArray<r
 
 /**
  * What caused a metric, in a metric ask. `id` is the metric event's key.
- * For a sale, `type` is `transaction` and `causeId` is the transaction id
+ * For a transaction, `type` is `transaction` and `causeId` is the transaction id
  * as text. Both are null when the cause has no record.
  */
 export interface AppMetricCause {
@@ -1780,8 +1809,8 @@ export interface AppMetricCause {
 }
 
 /**
- * The sale behind a metric, in a metric ask, or null when no sale caused
- * it. `excludedLineIds` lists the sale's lines the metric leaves out.
+ * The transaction behind a metric, in a metric ask, or null when no transaction caused
+ * it. `excludedLineIds` lists the transaction's lines the metric leaves out.
  */
 export interface AppMetricSale {
   transactionId: number;
@@ -2062,7 +2091,7 @@ export interface EngagementFilterQuestion {
 export type EngagementFilterAnswer = (AppAnswer & { outcome: 'allow' }) | (AppAnswer & { outcome: 'suppress'; reason: string });
 
 /**
- * One of a sale's own lines in a `transactionFilter` ask. `value` is the
+ * One of a transaction's own lines in a `transactionFilter` ask. `value` is the
  * line's unit value, a stored whole number in the transaction's units, and
  * `quantity` a whole number. `productId` is null when the line names no
  * product.
@@ -2078,12 +2107,12 @@ export interface AppTransactionLine {
 
 /**
  * The data of a `transactionFilter` ask: Siren asks the app which of a
- * sale's own lines count, once per sale for each program or distributor that
+ * transaction's own lines count, once per transaction for each program or distributor that
  * picks the filter. `for` names that program or distributor. The subject id
  * is `{opportunityId}:{programId}:t{transactionId}` for a program's lines
  * and `{distributorId}:t{transactionId}` for a distributor's.
  * `distribution` is null for a program, and for a distributor the period
- * the sale's value lands in. `refundDistribution` is null, or the later
+ * the transaction's value lands in. `refundDistribution` is null, or the later
  * period a refund came in while the ask was open. Refunds reuse the stored
  * answer, so refund lines are never sent. Answer with an
  * {@link TransactionFilterAnswer}.
@@ -2091,7 +2120,7 @@ export interface AppTransactionLine {
 export interface TransactionFilterQuestion {
   for: { type: 'program' | 'distributor'; id: number; name: string };
   /**
-   * `currency` is null for a sale with no lines, since Siren reads it from
+   * `currency` is null for a transaction with no lines, since Siren reads it from
    * the first line (`AppTransactionFilterQuestion::build()`).
    */
   transaction: { id: number; units: string; currency: AppCurrency | null };

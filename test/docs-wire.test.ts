@@ -72,7 +72,7 @@ describe('P10: CHANGELOG and README', () => {
     return retries.test(sentence) && !/\b(never|not|no longer)\b/i.test(sentence);
   }
 
-  it('say events.ingest and a sale with no externalId are sent once, and never that custom events retry', () => {
+  it('say events.ingest and a transaction with no externalId are sent once, and never that custom events retry', () => {
     for (const [name, text] of [
       ['README.md', read('README.md')],
       ['CHANGELOG 0.4.0', unreleased()],
@@ -86,8 +86,8 @@ describe('P10: CHANGELOG and README', () => {
         `${name} says events.ingest is sent once`,
       ).toBe(true);
       expect(
-        all.some((s) => /\bsale\b[^.]*\b(with no|without an?)\s+`externalId`[^.]*\bsent once\b/i.test(s)),
-        `${name} says a sale with no externalId is sent once`,
+        all.some((s) => /\btransaction\b[^.]*\b(with no|without an?)\s+`externalId`[^.]*\bsent once\b/i.test(s)),
+        `${name} says a transaction with no externalId is sent once`,
       ).toBe(true);
     }
   });

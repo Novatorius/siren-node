@@ -6,6 +6,7 @@ import { createHttpTransport } from '../client';
 import { SirenError } from '../errors';
 import { SANDBOX_BASE_URL } from '../http';
 import type { HttpTransport } from '../http';
+import { shortAddress } from './context';
 import type { CommandContext } from './context';
 import type { StoredSession } from './credentials';
 import { CliRefusal, commandLine } from './targets';
@@ -99,9 +100,11 @@ export class SandboxRecords {
  * edition read is sent. `words` is the command, such as `sandbox reset`,
  * for the fix line. `reads` is true for a command that only reads, such as
  * `sandbox list`, whose refusal never says it changes data (review round 1,
- * C19). The refusal names the host, as every other refusal does.
+ * C19). The refusal names the host, as every other refusal does. `org` is
+ * false for a command that acts on no one organization, such as `sandbox
+ * list`, which lists them all (every-command run, B31).
  */
-export async function onSandbox(run: CommandContext, words: string, reads = false, tool: DevTool = 'sandbox'): Promise<StoredSession> {
+export async function onSandbox(run: CommandContext, words: string, reads = false, tool: DevTool = 'sandbox', org = true): Promise<StoredSession> {
   if (run.target.live) {
     throw new CliRefusal(`siren ${words} runs only on a sandbox Siren, and --live names a live one.`, {
       why: 'Nothing was sent.',
@@ -110,6 +113,16 @@ export async function onSandbox(run: CommandContext, words: string, reads = fals
     });
   }
   if ((await run.targetEdition()) !== 'sandbox') {
+    // Every-command run, round 2, B32: a sandbox Siren the person has a session on is the fix, since --sandbox
+    // reaches only the public one, where they may have none.
+    const kept = Object.entries(await run.store.all().catch(() => ({}) as Record<string, StoredSession>)).find(([base, session]) => base !== run.target.baseUrl && session.edition === 'sandbox');
+    if (kept !== undefined) {
+      throw new CliRefusal(`siren ${words} runs only on a sandbox Siren, and ${hostOf(run.target.baseUrl)} is live.`, {
+        why: reads ? 'Sandbox organizations live on a sandbox Siren, so there is nothing of them here. Nothing was sent.' : 'It changes test data, so it never touches a live organization. Nothing was sent.',
+        fix: `siren ${words} --base-url ${shortAddress(kept[0])}`,
+        fixWords: `to use the sandbox you're logged in to`,
+      });
+    }
     // Review round 2, C2-2: the fix names the sandbox only when it serves the command.
     throw await liveRefusal(run, tool, {
       headline: `siren ${words} runs only on a sandbox Siren, and ${hostOf(run.target.baseUrl)} is live.`,
@@ -118,7 +131,7 @@ export async function onSandbox(run: CommandContext, words: string, reads = fals
       fixWords: 'or pass --base-url with a sandbox Siren',
     });
   }
-  return run.signedIn();
+  return run.signedIn({ org, sandboxOnly: true });
 }
 
 /**
@@ -176,7 +189,8 @@ export const DEV_TOOLS_WORDS = {
   /** What makes them available, as a sentence. */
   ships: 'They come in a later Siren release.',
   /** The note under DEVELOPER TOOLS in siren --help. */
-  helpTools: "listen, trigger, fixtures and logs tail need Siren's developer tools, which come in a later Siren release.",
+  // Review round 4, C4-n12: simulate needs them too, as its refusal says.
+  helpTools: "listen, trigger, fixtures, logs tail and simulate need Siren's developer tools, which come in a later Siren release.",
   /** The note under SANDBOX in siren --help. */
   helpSandbox: 'sandbox create, sandbox reset and seed need them too.',
 } as const;
@@ -214,7 +228,7 @@ export function notYetRefusal(run: Pick<CommandContext, 'target'>, tool: DevTool
   if (instead === undefined) {
     const fixText =
       tool === 'trigger'
-        ? `Until then, a sale on your store makes a conversion, which ${commandLine(run.target, 'conversions list', false)} shows.`
+        ? `Until then, a transaction on your store makes a conversion, which ${commandLine(run.target, 'conversions list', false)} shows.`
         : `Until then, the record commands work here, such as ${commandLine(run.target, 'programs list', false)}.`;
     return new CliRefusal(headline, { why: DEV_TOOLS_WORDS.ships, fixText });
   }

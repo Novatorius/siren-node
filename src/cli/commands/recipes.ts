@@ -6,7 +6,7 @@ import { RecipesResource, recipeProblems } from '../../resources/recipes';
 import type { Recipe, RecipeCatalogEntry, RecipeCatalogFilters, RecipeImport, RecipePreview, RecipeProblem } from '../../resources/recipes';
 import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
-import { enumProblem } from '../recipe-schema';
+import { enumProblem, recipeSections, schemaProblem } from '../recipe-schema';
 import { stamp, zoneName } from '../record-view';
 import { REPORT_WIDTH, clean, hanging, styleFor } from '../style';
 import type { NextStep, Style } from '../style';
@@ -15,10 +15,10 @@ import { isoTime, withIsoTimes } from '../times';
 import { orgNamed } from './apply';
 
 /*
- * `siren recipes`: preview and apply a recipe, follow its import, export
+ * `siren recipe`: check and apply a recipe, follow its import, export
  * the organization's setup as one, and read Beacon's ready-made recipes.
  * The design is review/cli-dx/lean-output.md in the run folder, "siren
- * recipes". Siren serves these routes to a signed-in session only.
+ * recipe". Siren serves these routes to a signed-in session only.
  */
 
 /**
@@ -26,6 +26,11 @@ import { orgNamed } from './apply';
  * type calls text can come back as a number or a list from another Siren,
  * and a recipe command must never fail on how it prints an answer.
  */
+/** `text` ending in a stop, so the tool's next words start a sentence of their own (every-command run, B25). */
+function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 function say(value: unknown): string {
   return clean(typeof value === 'string' ? value : value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value));
 }
@@ -64,10 +69,11 @@ interface ReadRecipe {
  */
 async function readRecipe(input: CommandInput, given: string): Promise<ReadRecipe> {
   const fromStdin = given === '-';
-  const shown = fromStdin ? 'The recipe' : basename(given);
+  const inline = !fromStdin && given.trimStart().startsWith('{');
+  const shown = fromStdin ? 'The recipe' : inline ? 'The inline recipe' : basename(given);
   let text: string;
   try {
-    text = fromStdin ? await input.io.readStdin() : await readFile(resolve(input.io.cwd, given), 'utf8');
+    text = fromStdin ? await input.io.readStdin() : inline ? given : await readFile(resolve(input.io.cwd, given), 'utf8');
   } catch {
     throw new CliRefusal(`There is no file ${given}.`, { why: 'The tool reads the recipe from the file named, or from standard input with -.', fixText: 'Name a recipe file, or pipe one in with -.' });
   }
@@ -81,10 +87,10 @@ async function readRecipe(input: CommandInput, given: string): Promise<ReadRecip
     });
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new CliRefusal(`${shown} isn't a recipe.`, { why: 'A recipe is one JSON object, with sections such as programs and collaborators.', fix: input.command('recipes export'), fixWords: "prints this organization's setup as one" });
+    throw new CliRefusal(`${shown} isn't a recipe.`, { why: 'A recipe is one JSON object, with sections such as programs and collaborators.', fix: input.command('recipe export'), fixWords: "prints this organization's setup as one" });
   }
   const { $schema: _schema, ...recipe } = parsed as Record<string, unknown>;
-  return { recipe, shown, ...(fromStdin ? {} : { fileName: basename(given) }) };
+  return { recipe, shown, ...(fromStdin || inline ? {} : { fileName: basename(given) }) };
 }
 
 /** The key that names this recipe's import: the SHA-256 of its JSON with every object's keys in order. */
@@ -103,12 +109,20 @@ export function importKeyOf(recipe: Recipe, settings: { variableAnswers?: Record
 
 /** Siren's refusal of a recipe as three parts, each problem at its path, or the error as it came when it is another. */
 function refusalOf(error: unknown, read: ReadRecipe, again: string): unknown {
-  const problems = recipeProblems(error);
-  if (problems.length === 0) return error;
+  const found = recipeProblems(error);
+  if (found.length === 0) return error;
+  // A wrong value names the values the field takes, from the bundled schema (review round 2, C2-16). A missing field, a wrong
+  // type and an unknown key are put in everyday words, and a problem that only repeats another is dropped (review round 3, C3-6).
+  const worded = found.map((problem) => {
+    const path = typeof problem.path === 'string' ? problem.path : '';
+    const own = schemaProblem(read.recipe, path, typeof problem.message === 'string' ? problem.message : '');
+    return own === null ? undefined : { at: path === '' ? 'recipe' : say(path), message: (path === '' ? undefined : enumProblem(read.recipe, path)) ?? own ?? problemMessage(problem) };
+  });
+  const kept = worded.filter((problem): problem is { at: string; message: string } => problem !== undefined);
+  const problems = kept.length > 0 ? kept : found.map((problem) => ({ at: say(problem.path || 'recipe'), message: problemMessage(problem) }));
   return new CliRefusal(`${read.shown} has ${problems.length === 1 ? 'a problem' : `${problems.length} problems`}.`, {
     why: 'Siren checks a recipe before it makes anything, so nothing was made.',
-    // A wrong value names the values the field takes, from the bundled schema (review round 2, C2-16).
-    problems: problems.map((problem) => ({ at: say(problem.path ?? 'recipe'), message: (typeof problem.path === 'string' ? enumProblem(read.recipe, problem.path) : undefined) ?? problemMessage(problem) })),
+    problems,
     fixLead: read.fileName === undefined ? 'Fix the recipe, then run' : `Fix ${problems.length === 1 ? 'it' : 'them'} in ${read.shown}, then run`,
     fix: again,
     fixWords: 'again',
@@ -195,16 +209,18 @@ async function copiesOf(run: CommandContext, recipe: Recipe): Promise<Copies[]> 
       }
       if (rows.length < 200) break;
     }
-    const matched = wanted.filter((name) => here.has(name));
-    const count = matched.length;
+    // Review round 3, C3-5: every record that shares a name counts, so three programs named alike read as three.
+    const matched = [...new Set(wanted.filter((name) => here.has(name)))];
+    const ids = matched.flatMap((name) => here.get(name) ?? []);
+    const count = Math.max(ids.length, matched.length);
     if (count === 0) continue;
     found.push({
       count,
       one: kind.one,
       many: kind.many,
-      ids: matched.flatMap((name) => here.get(name) ?? []),
+      ids,
       list: kind.list,
-      line: count === 1 ? `1 ${kind.one} here already has this name. Applying makes a copy.` : `${count} ${kind.many} here already have these names. Applying makes copies.`,
+      line: count === 1 ? `1 ${kind.one} here already has this name.` : `${count} ${kind.many} here already have ${matched.length === 1 ? 'this name' : 'these names'}.`,
     });
   }
   return found;
@@ -220,10 +236,11 @@ function copySteps(run: CommandContext, out: Style, given: string, copies: reado
   return [
     ...copies.map((copy) =>
       copy.count === 1 && copy.ids.length > 0
-        ? { text: out.command(run.command(`${copy.list} update ${copy.ids[0]} -d <field>=<value>`)), aside: `change the ${copy.one} here` }
+        ? { text: out.command(run.command(`${copy.list} get ${copy.ids[0]}`)), aside: `see the ${copy.one} here` }
         : { text: out.command(run.command(`${copy.list} list`)), aside: `see the ${copy.many} here` },
     ),
-    { text: out.command(run.command(`recipes apply ${given} --again --copy${yes}`)), aside: 'make the copies anyway' },
+    // Review round 5, C5-n8: --again is there for a recipe Siren applied before, which a name here hints at, so the step says what it is for.
+    { text: out.command(run.command(`recipe apply ${given} --again --copy${yes}`)), aside: 'make copies, applying it again if Siren applied it before' },
   ];
 }
 
@@ -243,7 +260,7 @@ function printReport(run: CommandContext, input: CommandInput, out: Style, repor
   input.io.stderr(err.report({ headline: '', mark: false, next }).replace(/^\n/, ''));
 }
 
-/** `siren recipes preview <file|->`: what applying it would make. Writes nothing. */
+/** `siren recipe check <json|file|->`: what applying it would make. Writes nothing. */
 export async function recipesPreview(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const given = input.args[0]!;
@@ -253,7 +270,7 @@ export async function recipesPreview(input: CommandInput): Promise<number> {
   try {
     preview = await run.siren().recipes.preview(read.recipe, optionsOf(input.values));
   } catch (error) {
-    throw refusalOf(error, read, run.command(`recipes preview ${given}`));
+    throw refusalOf(error, read, run.command(`recipe check ${given}`));
   }
   if (input.values.json === true) {
     run.print(JSON.stringify(preview, null, 2));
@@ -262,15 +279,17 @@ export async function recipesPreview(input: CommandInput): Promise<number> {
   if (input.values.quiet === true) return 0;
   const out = styleFor(input.io, 'stdout', input.values);
   const copies = await copiesOf(run, read.recipe);
-  const apply = { text: out.command(run.command(`recipes apply ${given}`)), aside: 'apply it, after asking' };
+  // Review round 4, C4-6: with no terminal to ask in, the step carries --yes, so it runs as printed.
+  const yes = input.io.interactive ? '' : ' --yes';
+  const apply = { text: out.command(run.command(`recipe apply ${given}${yes}`)), aside: yes === '' ? 'apply it, after asking' : 'apply it' };
   // The warning comes first, where it can't be missed under the sections and Next.
-  for (const copy of copies) run.print(out.warning(copy.line));
+  for (const copy of copies) run.print(out.warning(`${copy.line} Applying makes ${copy.count === 1 ? 'a copy' : 'copies'}, so apply needs --copy.`));
   printReport(run, input, out, {
     headline: `${out.bold(read.shown)} would make ${preview.sections.some((section) => section.count > 0) ? 'these' : 'nothing'} in ${orgNamed(run.current())}.`,
     mark: false,
     rows: [...sectionRows(preview), ...preview.variables.map((variable) => [`Needs`, `${say(variable.name)} (a ${say(variable.type)}, --var ${say(variable.key)}=<id>)`] as [string, string])],
     // A recipe that copies records leads with changing the one here, then making copies on purpose.
-    next: copies.length > 0 ? copySteps(run, out, given, copies) : [apply],
+    next: copies.length > 0 ? copySteps(run, out, given, copies, yes) : [apply],
   });
   return 0;
 }
@@ -288,11 +307,12 @@ function variableAnswersOf(value: string | boolean | undefined): Record<string, 
 }
 
 /**
- * `siren recipes apply <file|->`: previews the recipe, asks for each record
+ * `siren recipe apply <json|file|->`: previews the recipe, asks for each record
  * it uses that --var did not name, asks before applying, applies it under an
  * import key made from its content, and follows the import to its end.
  */
 export async function recipesApply(input: CommandInput): Promise<number> {
+  if (input.values['dry-run'] === true) return recipesPreview(input);
   const run = contextOf(input);
   const { io, values } = input;
   const given = input.args[0]!;
@@ -301,7 +321,7 @@ export async function recipesApply(input: CommandInput): Promise<number> {
   const session = await run.signedIn();
   const recipes = run.siren().recipes;
   const options = optionsOf(values);
-  const again = run.command(`recipes apply ${given}`);
+  const again = run.command(`recipe apply ${given}`);
   let preview: RecipePreview;
   try {
     preview = await recipes.preview(read.recipe, options);
@@ -315,7 +335,7 @@ export async function recipesApply(input: CommandInput): Promise<number> {
   if (unanswered.length > 0 && !io.interactive) {
     throw new CliRefusal(`${read.shown} uses ${unanswered.length === 1 ? 'a record' : `${unanswered.length} records`} it doesn't make.`, {
       why: `Name ${unanswered.length === 1 ? 'it' : 'each'} by id: ${unanswered.map((variable) => `${say(variable.key)} (a ${say(variable.type)})`).join(', ')}.`,
-      fix: run.command(`recipes apply ${given} --var ${unanswered.map((variable) => `${say(variable.key)}=<id>`).join(',')}`),
+      fix: run.command(`recipe apply ${given} --var ${unanswered.map((variable) => `${say(variable.key)}=<id>`).join(',')}`),
     });
   }
   for (const variable of unanswered) {
@@ -334,25 +354,28 @@ export async function recipesApply(input: CommandInput): Promise<number> {
     run.print(JSON.stringify({ preview, applied: false }, null, 2));
     return 1;
   }
-  const copies = values.again === true || !json ? await copiesOf(run, read.recipe) : [];
-  // Siren makes a recipe's programs, groups and distributors anew on each apply, so --again can't update them in place. It stops before it copies one (review round 1, C9).
-  if (values.again === true && values.copy !== true && copies.length > 0) {
+  const copies = await copiesOf(run, read.recipe);
+  // Siren makes a recipe's programs, groups and distributors anew on each apply, so it can't update them in place. Any apply that would copy
+  // one stops, with --again or without, so following a step that copied once never disarms the check (review round 1, C9, and round 3, C3-5).
+  if (values.copy !== true && copies.length > 0) {
     const first = copies[0]!;
-    const named = copies.map((copy) => `${copy.count} ${copy.count === 1 ? copy.one : `${copy.one}s`}${copy.ids.length > 0 ? ` (${copy.ids.join(', ')})` : ''}`).join(' and ');
-    throw new CliRefusal(`Applying ${read.shown} again would copy ${named} this organization has.`, {
+    const named = copies.map((copy) => `${copy.count} ${copy.count === 1 ? copy.one : copy.many}${copy.ids.length > 0 ? ` (${copy.ids.join(', ')})` : ''}`).join(' and ');
+    throw new CliRefusal(`Applying ${read.shown}${values.again === true ? ' again' : ''} would copy ${named} this organization has.`, {
       why: "Siren makes a recipe's programs, groups and distributors anew on every apply, so it can't update them in place. Nothing was sent.",
-      fixLead: first.ids.length > 0 ? `Change the one here with ${run.command(`${first.list} update ${first.ids[0]} -d <field>=<value>`)}, or run` : 'Rename it in the recipe, or run',
-      fix: run.command(`recipes apply ${given} --again --copy${values.yes === true ? ' --yes' : ''}`),
+      fixLead: 'Rename it in the recipe, or run',
+      fix: run.command(`recipe apply ${given}${values.again === true ? ' --again' : ''} --copy${values.yes === true || !io.interactive ? ' --yes' : ''}`),
       fixWords: 'to make the copies anyway',
     });
   }
   if (!json) {
-    for (const copy of copies) run.print(out.warning(copy.line));
+    // Review round 4, C4-7: --copy was asked for, so the line says what it does, not that it's needed.
+    for (const copy of copies) run.print(out.warning(`${copy.line} --copy makes ${copy.count === 1 ? 'a copy' : 'copies'}.`));
     run.print(out.report({ headline: `${out.bold(read.shown)} would make ${preview.sections.some((section) => section.count > 0) ? 'these' : 'nothing'}.`, mark: false, rows: sectionRows(preview) }).replace(/\n$/, ''));
   }
   if (values.yes !== true) {
     if (!io.interactive) {
-      const yes = run.command(`recipes apply ${given} --yes`);
+      // Review round 4, C4-6: the line keeps --again and --copy, which the person typed.
+      const yes = run.command(`recipe apply ${given}${values.again === true ? ' --again' : ''}${values.copy === true ? ' --copy' : ''} --yes`);
       io.stderr(
         err.rich
           ? `${err.warning("Nothing sent: there's no terminal to ask in.")}\n${err.next(`${err.command(yes)} applies it without asking.`)}\n`
@@ -382,9 +405,9 @@ export async function recipesApply(input: CommandInput): Promise<number> {
       const found = copies.length > 0 ? copies : await copiesOf(run, read.recipe).catch(() => [] as Copies[]);
       const first = found.find((copy) => copy.ids.length > 0);
       throw new CliRefusal(`${read.shown} is applied in ${org} already.`, {
-        why: `Siren applies the same recipe once under its import key, so it made nothing new. ${run.command(`recipes status ${earlier.jobId}`)} shows that import.`,
-        fixLead: first === undefined ? 'Run' : `Change what it made with ${run.command(`${first.list} update ${first.ids[0]} -d <field>=<value>`)}, or run`,
-        fix: run.command(`recipes apply ${given} --again${found.length > 0 ? ' --copy' : ''}${values.yes === true ? ' --yes' : ''}`),
+        why: `Siren applies the same recipe once under its import key, so it made nothing new. ${run.command(`recipe imports get ${earlier.jobId}`)} shows that import.`,
+        fixLead: first === undefined ? 'Run' : `${run.command(`${first.list} get ${first.ids[0]}`)} shows what it made. To make it again, run`,
+        fix: run.command(`recipe apply ${given} --again${found.length > 0 ? ' --copy' : ''}${values.yes === true ? ' --yes' : ''}`),
         fixWords: found.length > 0 ? 'to make its records again as copies' : 'to apply it again, which makes its records anew',
       });
     }
@@ -395,7 +418,7 @@ export async function recipesApply(input: CommandInput): Promise<number> {
     if (json) run.print(JSON.stringify(job, null, 2));
     else {
       run.print(out.success(`Started importing ${out.bold(read.shown)} as ${job.jobId}.`));
-      run.print(out.next(`${out.command(run.command(`recipes status ${job.jobId}`))} shows how far it got.`));
+      run.print(out.next(`${out.command(run.command(`recipe imports get ${job.jobId}`))} shows how far it got.`));
     }
     return 0;
   }
@@ -423,7 +446,7 @@ async function follow(run: CommandContext, input: CommandInput, started: RecipeI
       await io.sleep(IMPORT_POLL_MS);
       if (io.signal?.aborted) {
         spinner?.cancel();
-        io.stderr(`${err.rich ? err.next(`${err.command(run.command(`recipes status ${job.jobId}`))} shows how far it got. The import goes on.`) : `siren: Stopped watching. The import goes on. Run ${run.command(`recipes status ${job.jobId}`)} to see how far it got.`}\n`);
+        io.stderr(`${err.rich ? err.next(`${err.command(run.command(`recipe imports get ${job.jobId}`))} shows how far it got. The import goes on.`) : `siren: Stopped watching. The import goes on. Run ${run.command(`recipe imports get ${job.jobId}`)} to see how far it got.`}\n`);
         return 130;
       }
       job = await run.siren().recipes.import(job.jobId);
@@ -459,7 +482,7 @@ function printImport(run: CommandContext, input: CommandInput, job: RecipeImport
   const text = out.report({ headline, mark: ended && job.failedItems === 0, rows, tips: failures.length > 0 ? failures.slice(0, 10) : undefined }).replace(/\n$/, '');
   run.print(text);
   if (job.errorMessage) run.print(out.warning(say(job.errorMessage)));
-  if (failures.length > 10) run.print(out.dim(`${failures.length - 10} more failed. ${run.command(`recipes status ${job.jobId} --json`)} lists them all.`));
+  if (failures.length > 10) run.print(out.dim(`${failures.length - 10} more failed. ${run.command(`recipe imports get ${job.jobId} --json`)} lists them all.`));
 }
 
 /** The words a made record's row uses, by the recipe section Siren names it under. */
@@ -495,12 +518,12 @@ export function madeRows(job: Pick<RecipeImport, 'created'>): Array<[string, str
   return lines.map((line, at) => [at === 0 ? 'Made' : '', line]);
 }
 
-/** `siren recipes status <jobId>`: one import, its progress per section and how the people went. */
+/** `siren recipe imports get <jobId>`: one import, its progress per section and how the people went. */
 export async function recipesStatus(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   await run.signedIn();
   const jobId = input.args[0]!;
-  if (!/^[a-zA-Z0-9]+$/.test(jobId)) throw new CliUsageError(`${JSON.stringify(jobId)} isn't an import id. Import ids are letters and digits, as siren recipes imports lists them.`);
+  if (!/^[a-zA-Z0-9]+$/.test(jobId)) throw new CliUsageError(`${JSON.stringify(jobId)} isn't an import id. Import ids are letters and digits, as siren recipe imports list lists them.`);
   const job = await run.siren().recipes.import(jobId);
   if (input.values.json === true) {
     run.print(JSON.stringify(job, null, 2));
@@ -522,7 +545,7 @@ function countOf(flag: string, value: string | boolean | undefined, most: number
   return Number(value);
 }
 
-/** `siren recipes imports`: the organization's recent imports, newest first. */
+/** `siren recipe imports list`: the organization's recent imports, newest first. */
 export async function recipesImports(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const limit = countOf('--limit', input.values.limit, 100);
@@ -536,7 +559,7 @@ export async function recipesImports(input: CommandInput): Promise<number> {
   const out = styleFor(input.io, 'stdout', input.values);
   if (items.length === 0) {
     run.print(`No recipe imports in ${orgNamed(run.current())} yet.`);
-    run.print(out.next(`${out.command(run.command('recipes apply <file>'))} applies one.`));
+    run.print(out.next(`${out.command(run.command('recipe apply <file>'))} applies one.`));
     return 0;
   }
   const width = out.rich ? Math.min(input.io.screen?.size?.columns ?? REPORT_WIDTH, REPORT_WIDTH) : Number.POSITIVE_INFINITY;
@@ -547,7 +570,7 @@ export async function recipesImports(input: CommandInput): Promise<number> {
   const rows = items.map((item) => [item.jobId, started(item.dateCreated), say(item.status), `${item.processedItems}/${item.totalItems}`, say(item.source?.fileName ?? item.source?.kind ?? '')]);
   for (const line of out.table(['ID', out.rich ? `STARTED (${zoneName(zone)})` : 'STARTED', 'STATUS', 'DONE', 'FROM'], rows, width)) run.print(line);
   // Through a pipe, standard output holds the table alone (review of PR 94).
-  hint(input, out, out.next(`${out.command(run.command(`recipes status ${items[0]!.jobId}`))} shows one.`));
+  hint(input, out, out.next(`${out.command(run.command(`recipe imports get ${items[0]!.jobId}`))} shows one.`));
   return 0;
 }
 
@@ -557,9 +580,16 @@ function hint(input: CommandInput, out: { rich: boolean }, text: string): void {
   else input.io.stderr(`${text}\n`);
 }
 
-/** `siren recipes export [--include a,b]`: the organization's setup as a recipe, on standard output. */
+/** `siren recipe export [--include a,b]`: the organization's setup as a recipe, on standard output. */
 export async function recipesExport(input: CommandInput): Promise<number> {
   const run = contextOf(input);
+  // Every-command run, B26: Siren leaves a section it lacks out without a word, so a name that is none is refused first.
+  const named = typeof input.values.include === 'string' ? input.values.include.split(',').map((part) => part.trim()).filter((part) => part !== '') : [];
+  const sections = recipeSections();
+  const unknown = named.filter((part) => !sections.includes(part));
+  if (unknown.length > 0) {
+    throw new CliUsageError(`${unknown.map(say).join(', ')} ${unknown.length === 1 ? "isn't a section" : "aren't sections"} of a recipe, so nothing was sent. --include takes ${sections.join(', ')}.`);
+  }
   await run.signedIn();
   const recipes = run.siren().recipes;
   if (input.values.sizes === true) {
@@ -574,7 +604,15 @@ export async function recipesExport(input: CommandInput): Promise<number> {
   const spinner = input.values.quiet === true ? undefined : err.spinner(`Reading the setup of ${orgNamed(run.current())}${include.length > 0 ? ` (${include.join(', ')})` : ''}`, (text) => input.io.stderr(text));
   let exported: Awaited<ReturnType<typeof recipes.export>>;
   try {
-    exported = await recipes.export({ include });
+    const ids: Record<string, string> = {};
+    const selectors: Readonly<Record<string, string>> = { program: 'programs', 'program-group': 'programGroups', collaborator: 'collaborators', 'collaborator-group': 'collaboratorGroups', distributor: 'distributors' };
+    for (const [flag, section] of Object.entries(selectors)) {
+      const value = input.values[flag];
+      if (value === undefined) continue;
+      if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) throw new CliUsageError(`--${flag} takes one record id.`);
+      ids[section] = value;
+    }
+    exported = await recipes.export({ include, ids });
   } finally {
     spinner?.cancel();
   }
@@ -636,7 +674,7 @@ function catalogFilters(values: CommandInput['values']): RecipeCatalogFilters {
 /**
  * Siren's catalog, or a refusal that says what a 502 means there: Siren
  * reads the catalog from Beacon, and Beacon didn't answer. Nothing else in
- * `siren recipes` needs Beacon, so the refusal says so.
+ * `siren recipe` needs Beacon, so the refusal says so.
  */
 async function catalogOf(run: CommandContext, filters: RecipeCatalogFilters = {}) {
   try {
@@ -644,17 +682,19 @@ async function catalogOf(run: CommandContext, filters: RecipeCatalogFilters = {}
   } catch (error) {
     if (error instanceof SirenError && error.statusCode === 502) {
       throw new CliRefusal("Siren couldn't reach Beacon, which serves the ready-made recipes.", {
-        why: `${hostName(run.target.baseUrl)} said: ${say(error.message.replace(/^Siren: /, ''))} Only the catalog needs Beacon. Preview, apply, status and export work as before.`,
+        // Review round 3, C3-12: the two sentences that carry it. --verbose shows what Siren said.
+        why: 'Only the catalog needs Beacon.',
         fixText: 'Try the catalog again in a few minutes.',
-        detail: [`HTTP status: 502`],
+        detail: [`HTTP status: 502`, `${hostName(run.target.baseUrl)} said: ${say(error.message.replace(/^Siren: /, ''))}`],
       });
     }
     throw error;
   }
 }
 
-/** `siren recipes catalog`: Beacon's ready-made recipes, with whether each fits this organization. */
-export async function recipesCatalog(input: CommandInput): Promise<number> {
+/** `siren recipe catalog`: Beacon's ready-made recipes, with whether each fits this organization. */
+export async function recipeCatalog(input: CommandInput): Promise<number> {
+  if (input.args[0] !== undefined) return recipesShow(input);
   const run = contextOf(input);
   const filters = catalogFilters(input.values);
   await run.signedIn();
@@ -691,7 +731,7 @@ export async function recipesCatalog(input: CommandInput): Promise<number> {
     for (const line of out.table(['RECIPE', 'NAME', 'WHAT IT DOES', ...(someDontFit ? ['FITS'] : [])], rows, width)) run.print(line);
   }
   const first = catalog.recipes.find((entry) => entry.slug !== undefined || entry.id !== undefined);
-  if (first !== undefined) hint(input, out, out.next(`${out.command(run.command(`recipes show ${say(String(first.slug ?? first.id))} > recipe.json`))} saves one to edit and apply.`));
+  if (first !== undefined) hint(input, out, out.next(`${out.command(run.command(`recipe catalog ${say(String(first.slug ?? first.id))} > recipe.json`))} saves one to edit and apply.`));
   return 0;
 }
 
@@ -714,7 +754,7 @@ export function namesEntry(entry: RecipeCatalogEntry, given: string): boolean {
   return (entry.id !== undefined && String(entry.id).toLowerCase() === wanted) || (typeof entry.slug === 'string' && entry.slug.toLowerCase() === wanted);
 }
 
-/** `siren recipes show <catalogId>`: one ready-made recipe, on standard output. */
+/** `siren recipe catalog <catalogId>`: one ready-made recipe, on standard output. */
 export async function recipesShow(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const id = input.args[0]!;
@@ -723,10 +763,10 @@ export async function recipesShow(input: CommandInput): Promise<number> {
   // Beacon's ids are numbers and the argument is text, so they compare as text, and a slug names one too (review round 1, C5).
   const entry = catalog.recipes.find((candidate) => namesEntry(candidate, id));
   if (entry === undefined) {
-    throw new CliRefusal(`The catalog has no recipe ${say(id)}.`, { why: "Beacon's catalog, as Siren serves it, names no recipe with that id or slug.", fix: run.command('recipes catalog'), fixWords: 'to list them' });
+    throw new CliRefusal(`The catalog has no recipe ${say(id)}.`, { why: "Beacon's catalog, as Siren serves it, names no recipe with that id or slug.", fix: run.command('recipe catalog'), fixWords: 'to list them' });
   }
   if (entry.recipe === undefined) {
-    throw new CliRefusal(`The catalog lists ${say(titleOf(entry) || id)}, but carries no recipe for it.`, { why: 'Beacon sent its description without the recipe itself.', fix: run.command('recipes catalog'), fixWords: 'to pick another' });
+    throw new CliRefusal(`The catalog lists ${say(titleOf(entry) || id)}, but carries no recipe for it.`, { why: 'Beacon sent its description without the recipe itself.', fix: run.command('recipe catalog'), fixWords: 'to pick another' });
   }
   run.print(JSON.stringify(entry.recipe, null, 2));
   return 0;
@@ -749,7 +789,7 @@ export async function recipesFetch(input: CommandInput): Promise<number> {
     run.print(JSON.stringify(await run.siren().recipes.fetch(token), null, 2));
   } catch (error) {
     if (error instanceof SirenError && error.statusCode === 422) {
-      throw new CliRefusal("Siren couldn't read that handoff.", { why: `${say(error.message.replace(/^Siren: /, ''))}`, fixText: 'Ask Beacon for a new handoff link, since each one expires.' });
+      throw new CliRefusal("Siren couldn't read that handoff.", { why: sentence(say(error.message.replace(/^Siren: /, ''))), fixText: 'Ask Beacon for a new handoff link, since each one expires.' });
     }
     throw error;
   }

@@ -487,6 +487,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The prepare script sends tsup's output to standard error, so `npm pack --json` prints JSON alone
   under every npm version. On a dry run with dist already built, it keeps that dist rather than
   rebuild it, since a dry run writes nothing.
+- `SIREN_TOKEN` goes only to the Siren it was paired with: the one `SIREN_BASE_URL` names when that
+  is set, else Siren Cloud's live and sandbox hosts or the address typed in `--base-url`. Any other
+  run is refused before a request, so `--sandbox` never carries a token made for another Siren.
+- App keys may not be `new`, `award-waits` or `attention`, which Siren now reserves, and the tool
+  refuses two features of one app with the same name, case and surrounding spaces aside, as Siren does.
+- A plan line for a dropped feature that records still select names and links each record and says
+  what it loses, before the question and with `--yes`. `siren apps init` names its starter feature
+  "Approved conversions".
+- `siren apps apply` and `diff` say they keep a feature made in the dashboard that the file leaves
+  out, adopt one the file names, and bring back an archived one. A bad url value from `.env` points
+  at its line there. `siren apps pull` keeps the `${...}` url of the file it replaces.
 - No command waits on the Siren logo any more. The first-run hook is drawn beside the command, which
   starts at once and stills the logo with its first line, where it used to play for about three
   seconds first. `siren login --password` asks for the email and password beside the floating logo,
@@ -762,9 +773,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   receives. A retry after a lost reply would record the visit twice.
 - `events.ingest` is sent once for every slug, built-in slugs such as `sale` included, because
   Siren has no key to match a resent custom event. Custom events are no longer retried.
-- A sale with no `externalId`, or a `null` one, is sent once, whatever `test` holds. Siren gives a
+- A transaction with no `externalId`, or a `null` one, is sent once, whatever `test` holds. Siren gives a
   test sale with no id a random one, so a resent copy would record a second test, and it refuses a
-  real sale with no id. A sale that carries an `externalId`, an empty one included, and a refund
+  real transaction with no id. A transaction that carries an `externalId`, an empty one included, and a refund
   are still retried.
 
 ## [0.3.0] - 2026-10-19
@@ -844,7 +855,7 @@ Siren already enforces.
 - `ApiKey.createdAt` and `WebhookSubscription.createdAt` are deprecated. Siren sends `dateCreated`.
 - `CreateApiKeyParams.label` is optional, as it is in Siren, and is left out of the request when
   not given.
-- `LineItem.name` is optional, because Siren needs only `amount`. `externalId` on a sale, a refund
+- `LineItem.name` is optional, because Siren needs only `amount`. `externalId` on a transaction, a refund
   and a line item, and a line item's `name`, take a number too, which Siren stores as text.
 
 ### Fixed

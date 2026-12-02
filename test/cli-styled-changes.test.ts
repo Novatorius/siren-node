@@ -33,20 +33,23 @@ function withEnvFile(replies: ReturnType<typeof reply>[], options: Parameters<ty
 
 describe('siren apps on and off', () => {
   it('says the new state with what it means, and for off, the command that turns it back on', async () => {
-    const h = harness([reply(200, appRecord({ status: 'inactive' })), reply(200, appRecord())]);
+    const h = harness([reply(200, appRecord()), reply(200, appRecord({ status: 'inactive' })), reply(200, appRecord())]);
     h.signedIn();
     expect(await h.run(['apps', 'off', APP_KEY]), h.err()).toBe(0);
-    expect(h.out()).toBe('acme-payouts is off. Siren sends it nothing.\nsiren apps on acme-payouts turns it back on.\n');
+    // Review round 4, C4-7: through a pipe what waits on the app is part of the answer, on standard output with it,
+    // and the tip goes to standard error.
+    expect(h.out()).toBe('acme-payouts is off. Siren sends it nothing.\nEach call Siren skips waits as Needs attention, to send again once Acme is on.\n');
+    expect(h.err()).toBe('siren apps on acme-payouts turns it back on.\n');
     const before = h.out().length;
     expect(await h.run(['apps', 'on', APP_KEY]), h.err()).toBe(0);
-    expect(h.out().slice(before)).toBe('acme-payouts is on. Siren sends it requests again.\n');
+    expect(h.out().slice(before)).toBe('acme-payouts is on. Siren sends it new requests.\n');
   });
 
   it('in a terminal: a green ✓, the app in bold, and the command in bold', async () => {
-    const h = harness([reply(200, appRecord({ status: 'inactive' }))]);
+    const h = harness([reply(200, appRecord()), reply(200, appRecord({ status: 'inactive' }))]);
     h.signedIn();
     expect(await runCli(['apps', 'off', APP_KEY], tty(h))).toBe(0);
-    expect(strip(h.out())).toBe('✓ acme-payouts is off. Siren sends it nothing.\n› siren apps on acme-payouts turns it back on.\n');
+    expect(strip(h.out())).toBe('✓ acme-payouts is off. Siren sends it nothing.\n  Each call Siren skips waits as Needs attention, to send again once Acme is on.\n› siren apps on acme-payouts turns it back on.\n');
     expect(h.out()).toContain(`${ESC}1macme-payouts${ESC}0m is off`);
     expect(h.out()).toContain(`${ESC}1msiren apps on acme-payouts${ESC}0m`);
   });

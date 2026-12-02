@@ -25,13 +25,14 @@ const signedIn = (replies: Parameters<typeof harness>[0], options: Parameters<ty
 };
 
 describe('a generated list through a pipe', () => {
-  it('prints the table alone on standard output, with dates as ISO 8601, and the count and Next on standard error', async () => {
+  it('prints the table alone on standard output, with dates as ISO 8601, and the count on standard error', async () => {
     const h = signedIn([reply(200, envelope(programs))]);
     expect(await h.run(['programs', 'list']), h.err()).toBe(0);
     // "Today 09:58" and "Mar 2, 2025" can't be sorted or compared by a script, so a pipe gives ISO 8601 with its offset (review round 2, C2-11, Source 16956).
     expect(h.out()).toBe(['ID\tNAME\tSTATUS\tCREATED', `2\tPartner program\tdraft\t${isoTime(programs[0]!.createdDate)}`, `1\tReferral program\tactive\t${isoTime(programs[1]!.createdDate)}`, ''].join('\n'));
     expect(h.err()).toContain('2 programs');
-    expect(h.err()).toContain('siren programs get 2');
+    // Review round 4, C4-7: a list names no Next step.
+    expect(h.err()).not.toContain('Next');
   });
 
   it('asks for newest first where the route takes an order, unless the line names one', async () => {
@@ -39,7 +40,7 @@ describe('a generated list through a pipe', () => {
     expect(await h.run(['programs', 'list'])).toBe(0);
     expect(queryOf(h, 0)).toMatchObject({ orderBy: 'id', order: 'desc' });
     expect(await h.run(['programs', 'list', '-d', 'order=asc'])).toBe(0);
-    expect(withoutFields(queryOf(h, 1))).toEqual({ order: 'asc' });
+    expect(withoutFields(queryOf(h, 1))).toEqual({ order: 'asc', status: 'active,inactive,draft' });
     expect(await h.run(['conversions', 'list'])).toBe(0);
     expect(withoutFields(queryOf(h, 2))).toEqual({});
   });
@@ -71,13 +72,13 @@ describe('--ids and --fields', () => {
 });
 
 describe('a generated list in a terminal', () => {
-  it('keeps the headline, Next and tip on standard output, inside 80 columns', async () => {
+  it('keeps the headline and tip on standard output, inside 80 columns', async () => {
     const h = signedIn([reply(200, envelope(programs))]);
     expect(await runCli(['programs', 'list'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TERM: 'xterm-256color', TZ: 'UTC' } })).toBe(0);
     const plain = h.out().replace(/\u001b\[[\d;]*m/g, '');
     expect(plain).toContain('2 programs');
     expect(plain).toContain('Today 09:58');
-    expect(plain).toContain('siren programs get 2');
+    expect(plain).not.toContain('Next');
     for (const line of plain.split('\n')) expect([...line].length).toBeLessThanOrEqual(80);
   });
 });
@@ -129,15 +130,15 @@ describe('review of PR 94', () => {
 
 describe('default columns (lean output, section 5)', () => {
   const conversions = [
-    { id: 5632, engagementId: 41186, transactionId: 7502, obligationId: null, collaboratorName: 'Shay Okonkwo', amount: 500, obligationAwardType: 'USD', isTest: false, status: 'pending', type: 'sale', dateCreated: '2026-11-17T09:20:41+00:00', dateModified: '2026-11-17T09:20:41+00:00' },
+    { id: 5632, engagementId: 41186, transactionId: 7502, obligationId: null, collaboratorName: 'Shay Okonkwo', amount: 500, obligationAwardType: 'USD', isTest: false, status: 'pending', type: 'transaction', dateCreated: '2026-11-17T09:20:41+00:00', dateModified: '2026-11-17T09:20:41+00:00' },
   ];
   const registry = [{ code: 'USD', symbol: '$', symbolPosition: 'before', scale: 2, decimalPlaces: 2, type: 'monetary', isDefault: true }];
 
   it('shows the id, status, money, the related name and the date, and leaves relation ids out, in a pipe as in a terminal', async () => {
     const h = signedIn([reply(200, envelope(conversions)), reply(200, registry)]);
     expect(await h.run(['conversions', 'list']), h.err()).toBe(0);
-    // A conversion's amount is its reward, so the header says REWARD (review round 2, C2-29), and a pipe gives the time as ISO 8601 (C2-11, Source 16956).
-    expect(h.out()).toBe(['ID\tSTATUS\tREWARD\tCOLLABORATOR\tCREATED', '5632\tpending\t$5.00 USD\tShay Okonkwo\t2026-11-17T09:20:41+00:00', ''].join('\n'));
+    // A conversion's amount is its obligation, and a pipe gives the time as ISO 8601 (C2-11, Source 16956).
+    expect(h.out()).toBe(['ID\tSTATUS\tOBLIGATION\tCOLLABORATOR\tCREATED', '5632\tpending\t$5.00\tShay Okonkwo\t2026-11-17T09:20:41+00:00', ''].join('\n'));
   });
 
   it('shows the email when a record has no name', async () => {
@@ -179,6 +180,6 @@ describe('query filters as flags (lean output, section 5)', () => {
   it('asks for no order of its own when --order-by or --order names one', async () => {
     const h = signedIn([reply(200, envelope([]))]);
     expect(await h.run(['programs', 'list', '--order', 'asc'])).toBe(0);
-    expect(withoutFields(queryOf(h))).toEqual({ order: 'asc' });
+    expect(withoutFields(queryOf(h))).toEqual({ order: 'asc', status: 'active,inactive,draft' });
   });
 });

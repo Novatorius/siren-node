@@ -5,7 +5,7 @@ import { Siren } from '@novatorius/siren'
 const siren = new Siren()
 const answers = siren.apps.requestHandler()
 
-answers.on('incentiveResolver', 'split-the-reward', ({ data }) => ({
+answers.on('incentiveResolver', 'split-the-obligation', ({ data }) => ({
   outcome: 'rewards',
   units: data.pool.units,
   rewards: siren.apps.splitPool(data.pool, data.conversions.map((conversion) => [conversion.conversionId, conversion.score])),

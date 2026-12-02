@@ -29,6 +29,8 @@ export interface Target {
   addressFlag: string;
   /** True when the address is the Siren the person last logged out of, which no flag or variable named (CLI review round 2, C2-9). */
   signedOut?: boolean;
+  /** True when `SIREN_BASE_URL` chose the address, which a hint must say before it offers to log in there (CLI review round 3, C3-11). */
+  fromEnv?: boolean;
 }
 
 /**
@@ -83,7 +85,39 @@ export function resolveTarget(flags: TargetFlags, env: Readonly<Record<string, s
   const baseUrl = checkedAddress(chosen, source);
   const addressFlag = flags.baseUrl !== undefined ? ` --base-url ${baseUrl}` : flags.sandbox ? ' --sandbox' : '';
   const signedOut = remembered?.signedOut === true && chosen === remembered.baseUrl && source.startsWith('The Siren you last');
-  return { baseUrl, live: flags.live === true, addressFlag, ...(signedOut ? { signedOut: true } : {}) };
+  return { baseUrl, live: flags.live === true, addressFlag, ...(signedOut ? { signedOut: true } : {}), ...(source === 'SIREN_BASE_URL' ? { fromEnv: true } : {}) };
+}
+
+/** The origins of Siren Cloud's own deployments, live and sandbox. */
+const SIREN_ORIGINS: readonly string[] = [LIVE_BASE_URL, SANDBOX_BASE_URL].map((address) => new URL(address).origin);
+
+/**
+ * Refuses, before anything is sent, a run whose personal access token would
+ * go to a Siren nobody paired it with (Navigator problem 11684). A token
+ * goes to the Siren `SIREN_BASE_URL` names when that is set, since a script
+ * sets the two together. With `SIREN_BASE_URL` unset it goes only to Siren
+ * Cloud's own hosts, live and sandbox, or to the address the person typed in
+ * `--base-url`. So `--sandbox` or another `--base-url` never carries a token
+ * made for the Siren in `SIREN_BASE_URL`, which is how a coding agent that
+ * followed a hint sent a preview's token to the public sandbox.
+ */
+export function assertTokenTarget(target: Target, env: Readonly<Record<string, string | undefined>>): void {
+  const here = new URL(target.baseUrl).origin;
+  const fromEnv = env.SIREN_BASE_URL === '' ? undefined : env.SIREN_BASE_URL;
+  if (fromEnv !== undefined) {
+    const paired = checkedAddress(fromEnv, 'SIREN_BASE_URL');
+    if (new URL(paired).origin === here) return;
+    throw new CliRefusal(`SIREN_TOKEN is for ${hostName(paired)}, the Siren SIREN_BASE_URL names, and this command is for ${hostName(target.baseUrl)}.`, {
+      why: 'A personal access token goes only to the Siren it was paired with, so nothing was sent.',
+      // Review round 6, C6-n10: the tool can't tell here whether a session exists, so the words don't say one does.
+      fixText: `Unset SIREN_TOKEN to use a session for ${hostName(target.baseUrl)} instead, which siren login starts, or set SIREN_BASE_URL to ${target.baseUrl} if the token was made there.`,
+    });
+  }
+  if (SIREN_ORIGINS.includes(here) || target.addressFlag.startsWith(' --base-url ')) return;
+  throw new CliRefusal(`SIREN_TOKEN goes only to a Siren you name, and nothing named ${hostName(target.baseUrl)}.`, {
+    why: 'A personal access token goes to Siren Cloud, or to the address in --base-url or SIREN_BASE_URL, so nothing was sent.',
+    fixText: `Set SIREN_BASE_URL to ${target.baseUrl} if the token was made there, or unset SIREN_TOKEN to use a session instead, which siren login starts.`,
+  });
 }
 
 /**
@@ -98,6 +132,7 @@ export const LIVE_WRITES = [
   'apps apply',
   'apps answer',
   'apps resend',
+  'apps close',
   'apps rotate-key',
   'apps rotate-secret',
   'apps add-key',
@@ -117,11 +152,13 @@ export const LIVE_WRITES = [
   'sandbox reset',
   'sandbox inbox',
   'seed',
-  'recipes apply',
+  'recipe apply',
   // A set or an enroller decides who moves, and a run moves people in and out of programs, distributors and groups.
   'condition-sets create',
   'enrollers create',
   'enrollers run',
+  'enrollers activate',
+  'enrollers deactivate',
 ] as const;
 
 /** A raw route call that changes a record, such as `post /programs`, or a generated record command that does, such as `programs delete 7`. */
@@ -293,6 +330,12 @@ export type RefusalParts = {
    * its own line. Piped, both are one `place: message` line each.
    */
   problemsAs?: 'rows';
+  /**
+   * Lines a person runs in turn, each a sentence that holds its command,
+   * printed under the why, one to a line, so no command hides inside a
+   * paragraph (review round 3, C3-3). Piped, each is one line too.
+   */
+  steps?: readonly string[];
   note?: string;
   detail?: readonly string[];
 } & (
@@ -329,7 +372,7 @@ export class CliRefusal extends Error {
   readonly parts: RefusalParts;
 
   constructor(headline: string, parts: RefusalParts) {
-    super([headline, parts.why, fixSentence(parts)].join(' '));
+    super([headline, parts.why, fixSentence(parts)].filter((part) => part !== '').join(' '));
     this.name = 'CliRefusal';
     this.headline = headline;
     this.parts = parts;

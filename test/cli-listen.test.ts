@@ -225,6 +225,9 @@ describe('siren listen', () => {
     taken.signedIn();
     expect(await taken.run(['listen', '--app', KEY, '--forward-to', local.url])).toBe(1);
     expect(taken.err()).toContain('Another siren listen took over this app');
+    // Every-command run, round 2, B40: nothing in the line is the person's to fix, so it never says to fix what it names.
+    expect(taken.err()).not.toContain('Fix what it names');
+    expect(taken.err()).toContain(`siren listen --app ${KEY}`);
   });
 
   it('stops with what happened, why and what to do when listen was turned off on this Siren', async () => {
@@ -272,7 +275,7 @@ describe('siren listen', () => {
   it('in a terminal: a ✓ report to start and stop, ✓ and ✗ lines, and nothing from Siren or the handler reaches the screen raw', async () => {
     const local = await handler(() => ({ status: 500, body: JSON.stringify({ error: 'boom\u001b[2J\u001b]8;;https://evil.example\u0007click\u001b]8;;\u0007 here' }) }));
     const sly = delivery({ request: { id: `${REQUEST}\u001b[31m`, mode: 'ask', kind: 'payoutMethod', feature: 'acme\u001b[2Jledger\u0007' } });
-    const event = delivery({ eventType: 'sale\u001b[1A.created', eventId: 'evt_\u009b2J6a1f', request: null, headers: { 'Content-Type': 'application/json' }, body: '{"id":1}' });
+    const event = delivery({ eventType: 'transaction\u001b[1A.created', eventId: 'evt_\u009b2J6a1f', request: null, headers: { 'Content-Type': 'application/json' }, body: '{"id":1}' });
     const h = harness(
       [
         opened({ session: { id: SESSION, app: KEY, address: 'https://acme.example/\u001b[2Jsiren', events: null, forwardTo: null, openedAt: '', idleTimeoutSeconds: 30, nextPollMs: 1000 } }),
@@ -297,7 +300,7 @@ describe('siren listen', () => {
     expect(bare).toMatch(/✗ \d\d:\d\d:\d\d {2}ask {5}acmeledger {10}500 /);
     expect(bare).toContain('The handler answered 500: boomclick here');
     expect(bare).toMatch(/› siren apps resend apr_b79943ff/);
-    expect(bare).toMatch(/✗ \d\d:\d\d:\d\d {2}event {3}sale\.created/);
+    expect(bare).toMatch(/✗ \d\d:\d\d:\d\d {2}event {3}transaction\.created/);
     expect(bare).toMatch(/✓ \d\d:\d\d:\d\d {2}answer {2}acmeledger {10}answered {5}apr_b79943ff/);
     expect(bare).toContain('✓ Stopped listening for acme-payouts');
     expect(bare).toContain('Next');

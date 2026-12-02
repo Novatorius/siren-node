@@ -52,7 +52,7 @@ describe('the generated resource commands', () => {
     expect(names).not.toContain('auth');
   });
 
-  it('lists programs as an aligned table with a Next line', async () => {
+  it('lists programs as an aligned table, with no Next line', async () => {
     const h = signedIn([reply(200, envelope(programs))]);
     expect(await h.run(['programs', 'list'])).toBe(0);
     expect(h.paths()).toEqual(['GET /programs']);
@@ -61,7 +61,9 @@ describe('the generated resource commands', () => {
     // The default columns leave units out, so the tip says how to pick others.
     // Review round 1, C12: split by tabs, with no padding, as every piped list is.
     expect(out).toBe(['ID\tNAME\tSTATUS', '1\tReferral program\tactive', '2\tPartner program\tdraft', ''].join('\n'));
-    expect(h.err()).toBe(['2 programs', '', 'Next', '  siren programs get 1', '', '--json prints the answer as JSON. --ids prints the ids alone. --fields picks the columns.', ''].join('\n'));
+    // Review round 3, C3-12: the list's flags are in its --help, so the list ends at Next.
+    // Review round 4, C4-7: a list names no Next step.
+    expect(h.err()).toBe('2 programs\n');
     for (const line of out.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
   });
 
@@ -69,6 +71,8 @@ describe('the generated resource commands', () => {
     const h = signedIn([reply(200, programs[0])]);
     expect(await h.run(['programs', 'get', '1'])).toBe(0);
     expect(h.paths()).toEqual(['GET /programs/1']);
+    // Review round 3, C3-9: the one request asks for the actions the program picks too.
+    expect(new URL(h.http.requests[0]!.url).searchParams.get('fields')).toContain('postConversionActions');
     // The view ends with the program's page in Siren's app.
     expect(h.out()).toBe('program 1 · Referral program\n\n  status  active\n  units   usd\n\nhttps://sandbox.sirenaffiliates.com/programs/1/view?org=3\n');
   });
@@ -80,12 +84,14 @@ describe('the generated resource commands', () => {
   });
 
   it('creates with -d fields, coercing numbers and booleans', async () => {
-    const h = signedIn([reply(201, { id: 9, name: 'New', units: 'usd' })]);
+    const h = signedIn([reply(201, { id: 9, name: 'New', units: 'usd' }), reply(200, { postConversionActions: [] })]);
     // status is required, so the line names it (review round 2, C2-14, Source 16956).
     expect(await h.run(['programs', 'create', '-d', 'name=New', '-d', 'status=inactive', '-d', 'units=usd', '-d', 'limit=5', '-d', 'live=true'])).toBe(0);
-    expect(h.paths()).toEqual(['POST /programs']);
+    // Review round 3, C3-9: the answer leaves out the actions the program picks, so one read adds them.
+    expect(h.paths()).toEqual(['POST /programs', 'GET /programs/9']);
     expect(JSON.parse(h.http.requests[0]!.body!)).toEqual({ name: 'New', status: 'inactive', units: 'usd', limit: 5, live: true });
     expect(h.out()).toContain('program 9 saved in Acme (3), sandbox\n');
+    expect(h.out()).toContain('  postConversionActions  none\n');
   });
 
   it("keeps -d text as text where openapi types the field a string, and reads numbers where it types one (review of PR 94)", async () => {
@@ -112,9 +118,9 @@ describe('the generated resource commands', () => {
 
   it('updates with the method the spec names for the route', async () => {
     const programsCommand = RESOURCE_COMMANDS.find((resource) => resource.name === 'programs')!;
-    const h = signedIn([reply(200, { id: 1, name: 'Renamed' })]);
+    const h = signedIn([reply(200, { id: 1, name: 'Renamed' }), reply(200, { postConversionActions: [] })]);
     expect(await h.run(['programs', 'update', '1', '-d', 'name=Renamed'])).toBe(0);
-    expect(h.paths()).toEqual([`${programsCommand.ops.update!.method} /programs/1`]);
+    expect(h.paths()).toEqual([`${programsCommand.ops.update!.method} /programs/1`, 'GET /programs/1']);
   });
 
   it('refuses an operation the resource lacks, naming the ones it has', async () => {
@@ -174,7 +180,8 @@ describe('siren get, post, put, patch and delete', () => {
   it('says how many pages there are when it read one of several', async () => {
     const h = signedIn([reply(200, envelope(programs, 1, 3, 6, 2))]);
     expect(await h.run(['get', '/programs'])).toBe(0);
-    expect(h.err()).toContain('2 programs  page 1 of 3\n');
+    // Review round 3, C3-n24: a page says how many there are in all.
+    expect(h.err()).toContain('2 of 6 programs  page 1 of 3\n');
     expect(h.err()).toContain('--all reads every page.');
   });
 
@@ -233,10 +240,11 @@ describe('siren get, post, put, patch and delete', () => {
   });
 
   it('refuses a raw delete that names no record, before asking or sending', async () => {
-    for (const path of ['/programs', '/coupon-codes', '/programs/7/frobnicate']) {
+    // Every-command run, round 2, B23: /coupon-codes finds its record by query, so it names the key it needs.
+    for (const [path, said] of [['/programs', 'needs a path that names one record'], ['/coupon-codes', 'needs -d code=...'], ['/programs/7/frobnicate', 'needs a path that names one record']] as const) {
       const h = signedInLive([reply(200, {})], { env: { SIREN_BASE_URL: LIVE }, interactive: true, typed: ['programs'] });
       expect(await h.run(['delete', path, '--live']), path).toBe(2);
-      expect(h.err(), path).toContain('needs a path that names one record');
+      expect(h.err(), path).toContain(said);
       expect(h.prompts, path).toEqual([]);
       expect(h.paths(), path).toEqual([]);
     }
@@ -269,7 +277,7 @@ describe('siren get, post, put, patch and delete', () => {
     expect(h.out()).toContain('✓');
     expect(h.out()).toContain('\u001b[2mID  NAME');
     const plain = h.out().replace(/\u001b\[[\d;]*m/g, '');
-    expect(plain).toContain('› --json prints the answer as JSON.');
+    expect(plain).not.toContain('--json prints the answer as JSON.');
     for (const line of plain.split('\n')) expect([...line].length).toBeLessThanOrEqual(80);
   });
 
@@ -406,7 +414,7 @@ describe("what Siren answers, printed", () => {
     expect(await runCli(['programs', 'list'], terminal(list))).toBe(0);
     const shown = clear(list.out());
     expect(shown).toMatch(/1 +Referral program +active/);
-    expect(shown).toContain('siren programs get 1');
+    expect(shown).not.toContain('Next');
 
     const one = signedIn([reply(200, { id: sly('7'), [sly('name')]: sly('Referral program'), rules: { note: sly('x') } })]);
     expect(await runCli(['programs', 'get', '7'], terminal(one))).toBe(0);

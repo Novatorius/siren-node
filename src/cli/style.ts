@@ -1,5 +1,6 @@
 import { SIREN_GREEN } from './hook';
 import type { CliIo } from './io';
+import { fixSentence } from './targets';
 import type { CliRefusal } from './targets';
 
 /*
@@ -298,10 +299,15 @@ export class Style {
     const parts = refusal.parts;
     const extra = [...(parts.note === undefined ? [] : [parts.note]), ...(verbose ? (parts.detail ?? []) : [])];
     const problems = parts.problems ?? [];
+    const steps = parts.steps ?? [];
     if (!this.rich) {
-      return `siren: ${refusal.message}\n${[...problems.map((problem) => `${problem.at}: ${problem.message}`), ...extra].map((line) => `${line}\n`).join('')}`;
+      // Review round 3, C3-3: with steps, the fix comes after them, in the order a person runs them.
+      const fixLast = steps.length > 0 && refusal.headline !== undefined ? fixSentence(parts) : '';
+      const message = fixLast !== '' && refusal.message.endsWith(` ${fixLast}`) ? refusal.message.slice(0, -fixLast.length - 1) : refusal.message;
+      const after = message === refusal.message ? [] : [fixLast];
+      return `siren: ${message}\n${[...problems.map((problem) => `${problem.at}: ${problem.message}`), ...steps.map((step) => step.replace(/\u00a0/g, ' ')), ...after, ...extra].map((line) => `${line}\n`).join('')}`;
     }
-    const lines = [this.failure(refusal.headline), this.wrap('  ', parts.why)];
+    const lines = [this.failure(refusal.headline), ...(parts.why === '' ? [] : [this.wrap('  ', parts.why)])];
     if (parts.problemsAs === 'rows') {
       const width = Math.max(0, ...problems.map((problem) => problem.at.length)) + 2;
       for (const problem of problems) {
@@ -311,12 +317,20 @@ export class Style {
     } else {
       for (const problem of problems) lines.push(`  ${this.dim(problem.at)}`, this.wrap('    ', problem.message, '    '));
     }
-    const fix =
-      parts.fix === undefined
-        ? parts.fixText
-        : `${parts.fixLead ?? 'Run'} ${this.command(keptWhole(parts.fix, this.width))}${parts.fixWords === undefined ? '' : ` ${parts.fixWords}`}.`;
-    lines.push(this.wrap(`${this.green('›')} `, fix));
-    for (const line of extra) lines.push(this.dim(this.wrap('', line)));
+    // A step's command may be kept whole with unbroken(), and prints with plain spaces, so it pastes as typed.
+    for (const step of steps) lines.push(this.wrap('  ', step, '    ').replace(/\u00a0/g, ' '));
+    const lead = parts.fixLead ?? 'Run';
+    const words = parts.fixWords === undefined ? '' : ` ${parts.fixWords}`;
+    if (parts.fix !== undefined && visibleLength(`› ${lead} ${parts.fix}${words}.`) > this.width) {
+      // Review round 5 fix walk: a command that doesn't fit after its words gets a line of its own, whole and with no
+      // full stop after it, so a copy of that line runs as printed.
+      lines.push(this.wrap(`${this.green('›')} `, `${lead} this${words}:`), `  ${this.command(parts.fix)}`);
+    } else {
+      const fix = parts.fix === undefined ? parts.fixText : `${lead} ${this.command(keptWhole(parts.fix, this.width))}${words}.`;
+      lines.push(this.wrap(`${this.green('›')} `, fix));
+    }
+    // Review round 4, C4-n15: a note has no mark, so its next lines hang no indent under it.
+    for (const line of extra) lines.push(this.dim(this.wrap('', line, '')));
     return `${lines.join('\n')}\n`;
   }
 
@@ -410,9 +424,11 @@ export class Style {
    * clears it for one ✓ or ✗ line and shows the cursor again. Plain, it
    * writes the words once, and `stop` writes the last line.
    */
-  spinner(text: string, write: (text: string) => void): Spinner {
+  spinner(text: string, write: (text: string) => void, note: (text: string) => void = write): Spinner {
+    // Every-command run, round 2, B43: through a pipe the line that says work has started goes to `note`, standard
+    // error, so standard output carries the result alone.
     if (!this.rich) {
-      write(`${text}...\n`);
+      note(`${text}...\n`);
       return { update: () => undefined, stop: (_ok, line) => write(`${line}\n`), cancel: () => undefined };
     }
     let words = text;

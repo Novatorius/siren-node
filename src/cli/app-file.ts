@@ -3,6 +3,7 @@ import { FeatureKind } from '../taxonomy';
 import { kindLabel, kindName } from './app-kinds';
 import { suggestions } from './suggest';
 import { CLI_VERSION } from './version';
+import { RESERVED_APP_KEYS as SDK_RESERVED_APP_KEYS, RESERVED_APP_KEY_WORDS } from '../resources/apps';
 
 /*
  * The app file, `siren.app.json`: a Siren recipe that holds one `apps`
@@ -58,7 +59,7 @@ export interface AppFileItem {
   answerWindowMinutes?: number;
   /** A metric calculation's setting: whether its score is an amount of money in the distributor's currency. */
   scoresMoney?: boolean;
-  /** An incentive type's setting: the conversions it pays, each once, from sale, lead and renewal. */
+  /** An incentive type's setting: the conversions it pays, each once, from transaction, lead and renewal. */
   conversionTypes?: AppConversionType[];
   /** A custom event's fields: each field name to `{type, required}`. */
   fields?: Record<string, CustomEventField>;
@@ -118,6 +119,12 @@ export interface AppFileProblem {
   line: number;
   column: number;
   message: string;
+  /**
+   * The variables whose values the problem is about, for a url filled from
+   * `${NAME}`, so a command says to fix the variable where it is set and not
+   * the file (Apps screen review, round 2, item 5).
+   */
+  variables?: string[];
 }
 
 /**
@@ -155,6 +162,17 @@ export function parseAppFile(
   const problems = [...reader.problems, ...check.problems];
   if (file === null || problems.length > 0) return { file: null, problems };
   return { file, problems: [], filled: [...check.filled], ...(check.unset.size > 0 ? { unset: [...check.unset] } : {}) };
+}
+
+/** Where `path`, such as `apps.acme.features.notify.name`, sits in the app file `text`, or undefined when it can't be found. */
+export function placeIn(text: string, path: string): Place | undefined {
+  const reader = new JsonReader(text);
+  try {
+    reader.readDocument();
+  } catch {
+    return undefined;
+  }
+  return reader.places.get(path);
 }
 
 /**
@@ -211,7 +229,7 @@ export function appFileTemplate(key: string, name: string, org?: string): string
         name,
         url: '${SIREN_APP_URL}',
         features: {
-          notify: { kind: 'postConversionAction', name: 'Tell my service about each approved conversion' },
+          notify: { kind: 'postConversionAction', name: 'Approved conversions' },
         },
       },
     },
@@ -300,8 +318,8 @@ export const KINDS: readonly string[] = [...new Set<string>(Object.values(Featur
 /** The payout kind's old word, which Siren refuses since it took the documentation's. */
 const OLD_PAYOUT_KIND = 'fulfillmentMethod';
 
-/** The app keys Siren keeps for its own routes (`AppService::RESERVED_KEYS`). */
-export const RESERVED_APP_KEYS = ['requests', 'events', 'scopes', 'kinds'];
+/** The app keys Siren keeps for its own routes and screens (`AppService::RESERVED_KEYS`), one list with the SDK's. */
+export const RESERVED_APP_KEYS: readonly string[] = SDK_RESERVED_APP_KEYS;
 
 /** An app or feature key, as Siren's `AppService::KEY_PATTERN` reads it, at most 64 characters. */
 export const KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -568,6 +586,8 @@ class AppFileCheck {
   private readonly unfilled = new Set<string>();
   /** The url variables left unset where a url may be, by name. */
   readonly unset = new Set<string>();
+  /** The variables each filled url came from, by path. */
+  private readonly urlVariables = new Map<string, string[]>();
 
   constructor(
     private readonly places: ReadonlyMap<string, Place>,
@@ -626,7 +646,7 @@ class AppFileCheck {
       this.problem(
         path,
         this.where(path),
-        `${path}: an app key is lowercase letters and digits joined by single dashes, at most 64 characters, and never requests, events, scopes or kinds.`,
+        `${path}: an app key is lowercase letters and digits joined by single dashes, at most 64 characters, and never ${RESERVED_APP_KEY_WORDS}.`,
       );
     }
     if (!isObject(app)) {
@@ -649,11 +669,15 @@ class AppFileCheck {
     const urlPath = `${path}.url`;
     if (this.unset.size > 0 && this.unfilled.has(urlPath)) delete app.url;
     if (app.url !== undefined && !this.unfilled.has(urlPath) && (typeof app.url !== 'string' || !isAppUrl(app.url))) {
-      this.problem(
-        urlPath,
-        this.where(urlPath),
-        `${urlPath} must be an https address, or http to localhost, 127.0.0.1 or host.docker.internal for a local Cloud.`,
-      );
+      const variables = [...new Set(this.urlVariables.get(urlPath) ?? [])];
+      const rule = 'an https address, or http to localhost, 127.0.0.1 or host.docker.internal';
+      if (variables.length === 0) {
+        this.problem(urlPath, this.where(urlPath), `${urlPath} must be ${rule}.`);
+      } else {
+        // The value came from the environment, so the words name the variable, never its value.
+        const named = variables.length === 1 ? variables[0]! : `${variables.slice(0, -1).join(', ')} and ${variables.at(-1)!}`;
+        this.problem(urlPath, this.where(urlPath), `${urlPath} is filled from ${named}, and the address must be ${rule}.`, variables);
+      }
     }
     for (const list of ['scopes', 'events']) {
       if (app[list] !== undefined && !isTextList(app[list])) {
@@ -680,6 +704,24 @@ class AppFileCheck {
       );
     }
     for (const [featureKey, feature] of Object.entries(features)) this.checkItem(`${path}.features.${featureKey}`, featureKey, feature);
+    // Siren refuses two features of one app with the same name, case and surrounding spaces aside, since the pickers
+    // list features by name (Apps screen review, round 1, A7). Checked here so the words come before the upload.
+    const seen = new Map<string, { key: string; name: string }>();
+    for (const [featureKey, feature] of Object.entries(features)) {
+      if (!isObject(feature) || typeof feature.name !== 'string' || feature.name.trim() === '') continue;
+      const folded = feature.name.trim().toLowerCase();
+      const first = seen.get(folded);
+      if (first === undefined) {
+        seen.set(folded, { key: featureKey, name: feature.name.trim() });
+        continue;
+      }
+      const at = `${path}.features.${featureKey}.name`;
+      this.problem(
+        at,
+        this.where(at),
+        `${at}: the feature ${first.key} is already named "${first.name}", and Siren compares names without case or surrounding spaces. Give this feature a name of its own, so the pickers can tell them apart.`,
+      );
+    }
   }
 
   /** The problem contacts: a list of at most {@link MAX_CONTACTS} email addresses, counted once each. */
@@ -719,15 +761,13 @@ class AppFileCheck {
     } else if (typeof entry.kind !== 'string') {
       this.problem(`${path}.kind`, this.where(`${path}.kind`), `${path}.kind is required, as text, such as postConversionAction.`);
     } else if (!KINDS.includes(entry.kind)) {
-      // CLI pass 2, finding 7: the nearest kind, not all of them in one line.
-      const [guess] = suggestions(entry.kind, KINDS, /$^/);
-      this.problem(
-        `${path}.kind`,
-        this.where(`${path}.kind`),
-        guess === undefined
-          ? `${path}.kind ${entry.kind} is not a kind. The schema lists every kind, and an editor completes them.`
-          : `${path}.kind ${entry.kind} is not a kind. Did you mean ${guess}, ${/^[aeiou]/i.test(kindName(guess)) ? 'an' : 'a'} ${kindName(guess)}?`,
-      );
+      // CLI pass 2, finding 7: the nearest kind, not all of them in one line. Review round 5, C5-5: a word that starts
+      // several kinds, such as incentive, names each of them, so the first in the catalog isn't offered as the one meant,
+      // and siren apps kinds lists every kind with what it does.
+      const guesses = suggestions(entry.kind, KINDS, /$^/);
+      const named = guesses.map((guess) => `${guess} (${kindName(guess)})`);
+      const offered = named.length === 0 ? '' : named.length === 1 ? ` Did you mean ${named[0]}?` : ` Did you mean ${named.slice(0, -1).join(', ')} or ${named.at(-1)}?`;
+      this.problem(`${path}.kind`, this.where(`${path}.kind`), `${path}.kind ${entry.kind} is not a kind.${offered} siren apps kinds lists every kind and what it does.`);
     }
     if (typeof entry.name !== 'string' || entry.name === '') {
       this.problem(`${path}.name`, this.where(`${path}.name`), `${path}.name is required, as text.`);
@@ -869,6 +909,7 @@ class AppFileCheck {
         return '';
       }
       this.filled.add(name);
+      this.urlVariables.set(path, [...(this.urlVariables.get(path) ?? []), name]);
       return set;
     });
     if (!complete) this.unfilled.add(path);
@@ -887,7 +928,7 @@ class AppFileCheck {
     }
   }
 
-  private problem(path: string, where: Place, message: string): void {
-    this.problems.push({ path, line: where.line, column: where.column, message });
+  private problem(path: string, where: Place, message: string, variables?: string[]): void {
+    this.problems.push({ path, line: where.line, column: where.column, message, ...(variables === undefined ? {} : { variables }) });
   }
 }

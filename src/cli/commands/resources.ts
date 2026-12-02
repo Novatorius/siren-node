@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import type { ParseArgsConfig } from 'node:util';
 import { CallbackAccessTokenSource } from '../../auth/callback-access-token-source';
 import { createHttpTransport } from '../../client';
-import { BadRequestError, SirenError } from '../../errors';
+import { AppErrorCode, BadRequestError, SirenError, appErrorCode } from '../../errors';
 import { parseJsonBody } from '../../http';
 import type { HttpMethod } from '../../http';
 import { contextOf } from '../context';
@@ -12,16 +12,22 @@ import { DELETE_ROUTES, RESOURCE_COMMANDS } from '../resources.generated';
 import type { DeleteRoute, ResourceCommand, ResourceOp, ResourceRoute } from '../resources.generated';
 import { fieldProblems, fieldsLine } from '../validation';
 import { CliRefusal, CliUsageError } from '../targets';
-import { clean, styleFor } from '../style';
+import { clean, styleFor, unbroken } from '../style';
 import { cell, table } from './resource-output';
 import { recordView } from '../record-view';
 import { recordLink, resourceTypeOf } from '../links';
 import { nearest } from '../suggest';
 import { FIELD_GUIDES, MONEY_WORDS, OPEN_BODY_FIELDS, READ_STATUSES, WRITE_NOTES, WRITE_VALUES } from '../record-values';
 import type { FieldGuide } from '../record-values';
-import { FORMATTED_SUFFIX, currenciesFor, holdsMoney, isAmountField, withMoney, withMoneyText } from '../money';
+import { currenciesFor, currencyDecimalPlaces, holdsMoney, isAmountField, resolveCurrencyDefinition, toShownAmount, withMoney, withMoneyObjects } from '../money';
+import type { CurrencyDefinitions } from '../money';
 import { holdsPayouts, pairedForJson, payoutsAsMoney } from '../record-money';
 import { withIsoTimes } from '../times';
+import { appIncentiveRef, conversionTypesOf, holdsHeldAnswer, nextFor, nextSays, nextSteps, programSteps } from '../feature-picks';
+import { waitingOf, waitingRefusal } from '../app-waits';
+import { inUseRefusal } from './apply';
+import { awardTransaction, shortId } from './requests';
+import { unknownCodeFields } from '../refusal-fields';
 
 /*
  * `siren <resource> <op>`, generated from Siren's openapi.json into
@@ -52,6 +58,7 @@ export const OPTIONS: Options = {
   yes: { type: 'boolean' },
   ids: { type: 'boolean' },
   fields: { type: 'string' },
+  money: { type: 'string' },
 };
 
 const FLAG = {
@@ -66,6 +73,7 @@ const FLAG = {
   confirm: ['--confirm <id>', 'The id again, in place of --yes, so a script names the record twice'],
   ids: ['--ids', 'Print one id a line and nothing else'],
   fields: ['--fields <a,b,c>', 'Show only these fields, in the table and in --json'],
+  money: ['--money <formatted|raw>', 'How to print money. Default: formatted'],
 } as const satisfies Record<string, readonly [string, string]>;
 
 /** A command line's shape, as `runCli` reads it. The same fields as its own command table. */
@@ -96,6 +104,7 @@ function optionsFor(method: HttpMethod, list: boolean): { options: Options; flag
   const keys: Array<keyof typeof FLAG> = ['d'];
   if (method !== 'GET' && method !== 'DELETE') keys.push('data');
   if (list) keys.push('limit', 'offset', 'all', 'ids', 'fields');
+  keys.push('money');
   keys.push('json', 'dry-run');
   if (method === 'DELETE') keys.push('yes', 'confirm');
   return {
@@ -152,6 +161,16 @@ function orList(values: readonly string[]): string {
   return values.length < 2 ? values.join('') : `${values.slice(0, -1).join(', ')} or ${values.at(-1)}`;
 }
 
+/** "a, b and c", for fields that are each needed (every-command run, B15). */
+function andList(values: readonly string[]): string {
+  return values.length < 2 ? values.join('') : `${values.slice(0, -1).join(', ')} and ${values.at(-1)}`;
+}
+
+/** A resource's name as words in a sentence, "collaborator groups" for collaborator-groups (every-command run, B10). */
+function inWords(name: string): string {
+  return name.replace(/-/g, ' ');
+}
+
 /**
  * The lists Siren pages by `page` and `perPage` in place of `offset` and
  * `number`, with the filters openapi.json leaves out, from the route's
@@ -199,9 +218,15 @@ function filterQuery(input: CommandInput, route: ResourceRoute, resource?: Resou
   return query;
 }
 
-/** True when a list route takes both orderBy and order, so the tool can ask for newest first. */
+/**
+ * True when a list route takes both orderBy and order, and orders by id, so
+ * the tool can ask for newest first. Siren refuses orderBy=id with a 400 on a
+ * route whose orderBy names other values, such as collaborator-aliases
+ * (every-command run, B9).
+ */
 function ordersNewestFirst(route: ResourceRoute): boolean {
-  return route.query?.includes('orderBy') === true && route.query.includes('order');
+  const by = route.filters?.find((filter) => filter.name === 'orderBy')?.values;
+  return route.query?.includes('orderBy') === true && route.query.includes('order') && (by === undefined || by.includes('id'));
 }
 
 /**
@@ -215,19 +240,29 @@ const LIST_FIELDS: Readonly<Record<string, readonly string[]>> = {
   transactions: ['id', 'status', 'totalValue', 'currency', 'dateCreated'],
   // collaboratorId, which Siren leaves out by default, so a row and --json name the person by id (review round 2, C2-3).
   conversions: ['id', 'engagementId', 'transactionId', 'obligationId', 'collaboratorId', 'collaboratorName', 'amount', 'obligationAwardType', 'isTest', 'status', 'type', 'programId', 'programName', 'dateCreated', 'dateModified'],
-  obligations: ['id', 'collaboratorId', 'collaboratorName', 'status', 'awardType', 'value', 'payoutId', 'dateCreated', 'dateModified'],
+  // programId and programName, which round 2's fixes named and the list left out (review round 3, C3-n24).
+  obligations: ['id', 'collaboratorId', 'collaboratorName', 'programId', 'programName', 'status', 'awardType', 'value', 'payoutId', 'dateCreated', 'dateModified'],
   collaborators: ['id', 'status', 'fullName', 'nickname', 'email', 'createdDate', 'modifiedDate'],
   programs: ['id', 'name', 'description', 'status', 'units', 'incentiveType', 'incentiveResolverType', 'createdDate', 'modifiedDate'],
 };
 
+/** What `programs get` asks for: Siren's default fields for one program, with its incentive's settings and the actions it picks. */
+const PROGRAM_FIELDS = ['id', 'name', 'description', 'status', 'units', 'incentiveType', 'incentiveTypeArgs', 'incentiveResolverType', 'postConversionActions', 'createdDate', 'modifiedDate'];
+
+/** What `transactions get` asks for: what the list shows, with where the transaction came from and whether it is a test. */
+const TRANSACTION_FIELDS = ['id', 'status', 'totalValue', 'currency', 'source', 'isTest', 'dateCreated'];
+
+/** The statuses `programs list` reads when --status names none: all but deleted. */
+const LISTED_PROGRAMS = 'active,inactive,draft';
+
 /**
  * Header words one list uses in place of the field's, where the field says
- * the wrong thing: a conversion's amount is the reward it earned, not the
- * sale (review round 2, C2-29).
+ * the wrong thing: a conversion's amount is the obligation it earned, not the
+ * transaction (review round 2, C2-29).
  */
 const LIST_WORDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  conversions: { amount: 'reward' },
-  obligations: { value: 'reward' },
+  conversions: { amount: 'obligation' },
+  obligations: { value: 'obligation' },
 };
 
 /**
@@ -240,6 +275,8 @@ function listDefaults(input: CommandInput, resource: ResourceCommand, route: Res
   const named = [...pairs(input).map(([key]) => key), ...Object.keys(query)];
   const added: Record<string, string> = {};
   if (ordersNewestFirst(route) && !named.includes('orderBy') && !named.includes('order')) Object.assign(added, { orderBy: 'id', order: 'desc' });
+  // Review round 4, C4-7: a deleted program still lists, so they filled the list. GetPrograms takes a comma list of statuses.
+  if (resource.name === 'programs' && route === resource.ops.list && !named.includes('status')) added.status = LISTED_PROGRAMS;
   if (named.includes('fields')) return added;
   const wanted = LIST_FIELDS[resource.name];
   if (wanted !== undefined) added.fields = [...new Set([...wanted, ...(fields ?? [])])].join(',');
@@ -269,6 +306,8 @@ function fieldsOf(value: string | boolean | undefined): string[] | undefined {
 
 /** Singular, for a one-record headline: program-groups is program-group. */
 function singular(name: string): string {
+  // Every-command run, B8: "aliases" is one alias, not one aliase.
+  if (/(alias|status)es$/.test(name)) return name.slice(0, -2);
   return name.endsWith('ies') ? `${name.slice(0, -3)}y` : name.endsWith('s') && !name.endsWith('ss') ? name.slice(0, -1) : name;
 }
 
@@ -295,12 +334,20 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
       name: verb,
       spec: {
         usage: `${verb} <path> ${method === 'GET' ? '[-d key=value] [--limit <n>] [--all]' : method === 'DELETE' ? '[--confirm <id>]' : '[-d key=value] [--data <json or @file>]'} [--json] [--dry-run]`,
-        summary: `Send ${method} to any of Siren's routes, such as /programs.`,
+        // Review round 5, C5-5: a transaction that asks the organization's apps goes through POST /event/sale, which no record command sends.
+        summary: `Send ${method} to any of Siren's routes, such as /programs.${method === 'POST' ? ' POST /event/sale records a transaction that asks your apps. Its trackingId is the opportunity id of an earlier visit, such as a test transaction\'s, and its total is in whole units.' : ''}`,
         short: `Send ${method} to any route`,
         group: 'Records',
         options,
         flags,
-        examples: [method === 'GET' ? 'siren get /programs --limit 5' : method === 'DELETE' ? 'siren delete /programs/12' : `siren ${verb} /programs${method === 'POST' ? '' : '/12'} -d name="Referral program"`],
+        examples: [
+          // Every-command run, B24: PATCH goes to a route that serves it, since /programs/12 takes PUT.
+          method === 'GET' ? 'siren get /programs --limit 5' : method === 'DELETE' ? 'siren delete /programs/12' : method === 'PATCH' ? 'siren patch /coupons/12 -d holderId=14' : `siren ${verb} /programs${method === 'POST' ? '' : '/12'} -d name="Referral program"`,
+          // The fix walk sent this body on PR 1188's preview, and Siren asked the program's app.
+          // Every-command run, B23: a route that finds its record by query takes the keys with -d.
+          ...(method === 'DELETE' ? ['siren delete /collaborator-programs -d collaboratorId=4 -d programId=21'] : []),
+          ...(method === 'POST' ? ['siren post /event/sale -d source=my-shop -d externalId=order-1001 -d total=20.00 -d currency=USD -d trackingId=39797 --live'] : []),
+        ],
         positionals: [1, 1],
         readsOnly: method === 'GET',
         run: (input) => sendRaw(input, method),
@@ -353,7 +400,7 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
     name: `${resource.name} ${op}`,
     spec: {
       usage: `${resource.name} ${op}${takesId ? ' <id>' : ''}${Object.keys(flags).length > 0 ? ' [options]' : ''}`,
-      summary: `${sentenceOf(resource, op, route)} Sends ${route.method} ${route.path}.${route.required?.length ? ` Siren requires ${route.required.join(', ')}.` : ''}`,
+      summary: `${sentenceOf(resource, op, route)} Sends ${route.method} ${route.path}.${route.required?.length ? ` Siren requires ${route.required.join(', ')}.` : ''}${resource.name === 'test-sales' && op === 'create' ? ` A test transaction asks no app. ${unbroken('siren post --help')} shows how to send a real transaction, which does.` : ''}`,
       short: sentenceOf(resource, op, route).replace(/\.$/, '').replace(/, newest first$/, ''),
       group: 'Records',
       options,
@@ -413,9 +460,39 @@ function typesFor(resource: ResourceCommand, route: ResourceRoute): Readonly<Rec
   return types;
 }
 
-/** A write's body fields: openapi's, or for an open body the ones {@link OPEN_BODY_FIELDS} names. */
+/**
+ * Fields a route applies that Siren's copied spec leaves out. UpdateProgram
+ * applies a new incentive type and incentive resolver, and openapi names
+ * them only on the create, so update warned that Siren may drop them and
+ * its help left them out (review round 4, C4-5).
+ */
+const SPEC_GAPS: Readonly<Record<string, readonly string[]>> = {
+  'programs PUT': ['incentiveType', 'incentiveResolverType'],
+};
+
+/** A write's body fields: openapi's, with {@link SPEC_GAPS}, or for an open body the ones {@link OPEN_BODY_FIELDS} names. */
 function bodyFields(resource: ResourceCommand, route: ResourceRoute): readonly string[] {
-  return route.fields ?? OPEN_BODY_FIELDS[`${resource.name} ${route.method}`]?.map(([name]) => name) ?? [];
+  const gaps = (SPEC_GAPS[`${resource.name} ${route.method}`] ?? []).filter((field) => !(route.fields ?? []).includes(field));
+  return route.fields === undefined ? (OPEN_BODY_FIELDS[`${resource.name} ${route.method}`]?.map(([name]) => name) ?? []) : [...route.fields, ...gaps];
+}
+
+/**
+ * A dim note on standard error for each field of the body the route takes
+ * no field by, with the one it most likely meant, before anything is sent
+ * (review round 3, C3-n14). Siren drops a field it doesn't know, and said
+ * nothing, so `-d name=...` on a collaborator left it nameless. A route
+ * whose fields openapi leaves open is left alone.
+ */
+function warnUnknownFields(input: CommandInput, resource: ResourceCommand, route: ResourceRoute, words: string, body: unknown): void {
+  const known = bodyFields(resource, route);
+  if (known.length === 0 || typeof body !== 'object' || body === null || Array.isArray(body)) return;
+  const top = new Set(known.map((field) => field.split('.')[0]!));
+  for (const field of Object.keys(body)) {
+    if (top.has(field)) continue;
+    const meant = nearest(field, [...top]);
+    const note = `siren: ${clean(field)} isn't a field ${words} takes, so Siren may drop it.${meant === undefined ? ` siren ${words} --help lists the fields.` : ` Did you mean ${meant}?`}`;
+    input.io.stderr(`${styleFor(input.io, 'stderr', {}).dim(note)}\n`);
+  }
 }
 
 /** The body fields Siren requires on a write. */
@@ -450,7 +527,7 @@ function fieldRows(resource: ResourceCommand, route: ResourceRoute): Array<reado
 /** Text for an example, by field name, where nothing else gives one. */
 const SAMPLE_TEXT: Readonly<Record<string, string>> = {
   name: 'Referral program',
-  description: 'Pays a share of each referred sale',
+  description: 'Pays a share of each referred transaction',
   nickname: 'ana',
   email: 'ana@example.com',
   type: 'sale',
@@ -597,6 +674,7 @@ interface Plan {
   json: boolean;
   dryRun: boolean;
   all: boolean;
+  money: 'formatted' | 'raw';
   /** The id a live delete asks to be typed, or undefined for anything but a delete. */
   deleteId?: string;
   /** Names the record command, for the hints a list or an error prints. */
@@ -607,12 +685,17 @@ interface Plan {
   ids?: boolean;
   /** `--fields`: the fields the table and --json show. */
   fields?: readonly string[];
+  /** A raw write to a route no record command has, which prints a few rows in place of the record (review round 4, C4-7). */
+  unmatched?: boolean;
+  /** A program create or update, with the id an update names, so the tool can fill and check the conversion types an app's incentive pays (review round 4, C4-1). */
+  programWrite?: { id?: string };
 }
 
 /** `siren get|post|put|patch|delete <path>`. */
 async function sendRaw(input: CommandInput, method: HttpMethod): Promise<number> {
+  const money = moneyMode(input.values.money);
   const { path, query } = apiPath(input.args[0]!);
-  const deleteId = method === 'DELETE' ? recordIdOf(path) : undefined;
+  const deleteId = method === 'DELETE' ? recordIdOf(path, { ...query, ...Object.fromEntries(pairs(input)) }) : undefined;
   const matched = routeOf(method, path);
   if (matched !== undefined && method !== 'GET' && method !== 'DELETE') checkFieldValues(input, matched.resource, matched.route, `${method.toLowerCase()} ${path}`.replace(/^(\S+) .*$/, '$1'));
   const fields = method === 'GET' ? fieldsOf(input.values.fields) : undefined;
@@ -625,26 +708,55 @@ async function sendRaw(input: CommandInput, method: HttpMethod): Promise<number>
     json: input.values.json === true,
     dryRun: input.values['dry-run'] === true,
     all: input.values.all === true,
+    money,
     ...(deleteId !== undefined ? { deleteId } : {}),
+    ...(matched === undefined && method !== 'GET' ? { unmatched: true } : {}),
     words: method.toLowerCase(),
   });
 }
 
 /**
- * The id of the record a raw delete removes: the value at the last parameter
- * of the DELETE route in openapi.json that the path matches. A path that
- * matches no DELETE route, or one whose route has no parameter, names no
- * record, and is refused before anything is asked or sent.
+ * The DELETE routes Siren finds a record by its query, and the keys each
+ * requires, from openapi.json (every-command run, B23). DELETE /test-sales
+ * is left out, since it clears every test transaction, and the tool never sends it.
  */
-export function recordIdOf(path: string): string {
+const KEYED_DELETES: Readonly<Record<string, readonly string[]>> = {
+  '/collaborator-aliases': ['code', 'type'],
+  '/collaborator-programs': ['collaboratorId', 'programId'],
+  '/coupon-codes': ['code'],
+  '/mappings': ['localType'],
+};
+
+/** The DELETE route in openapi.json a path matches, the one with the most fixed segments, or undefined. */
+function deleteRouteOf(path: string): DeleteRoute | undefined {
   const given = path.split('/').filter(Boolean);
   const matches = DELETE_ROUTES.filter((route) => {
     const parts = route.path.split('/').filter(Boolean);
     return parts.length === given.length && parts.every((part, i) => /^\{[^}]+\}$/.test(part) || part === given[i]);
   });
-  // A route with more fixed segments is the closer match.
   const fixed = (route: DeleteRoute) => route.path.split('/').filter((part) => part !== '' && !part.startsWith('{')).length;
-  const route = matches.sort((a, b) => fixed(b) - fixed(a))[0];
+  return matches.sort((a, b) => fixed(b) - fixed(a))[0];
+}
+
+/**
+ * The id of the record a raw delete removes: the value at the last parameter
+ * of the DELETE route in openapi.json that the path matches. A route Siren
+ * finds the record on by its query, such as DELETE /collaborator-programs,
+ * takes its keys with -d, and the id is those keys, such as
+ * `collaboratorId=4,programId=21`. A path that matches no DELETE route, or
+ * one that names no record, is refused before anything is asked or sent.
+ */
+export function recordIdOf(path: string, query: Readonly<Record<string, string>> = {}): string {
+  const given = path.split('/').filter(Boolean);
+  const route = deleteRouteOf(path);
+  const keys = route === undefined ? undefined : KEYED_DELETES[route.path];
+  if (route !== undefined && route.param === undefined && keys !== undefined) {
+    const missing = keys.filter((key) => query[key] === undefined || query[key] === '');
+    if (missing.length > 0) {
+      throw new CliUsageError(`siren delete ${path} needs ${andList(missing.map((key) => `-d ${key}=...`))}, since Siren finds the record by ${missing.length === 1 ? 'it' : 'them'}, so nothing was sent.`);
+    }
+    return keys.map((key) => `${key}=${query[key]}`).join(',');
+  }
   const at = route?.param === undefined ? -1 : route.path.split('/').filter(Boolean).indexOf(`{${route.param}}`);
   if (route === undefined || at < 0) {
     throw new CliUsageError(
@@ -660,6 +772,7 @@ export function recordIdOf(path: string): string {
 
 /** `siren <resource> <op> [id]`. */
 async function sendResource(input: CommandInput, resource: ResourceCommand, op: ResourceOp, route: ResourceRoute): Promise<number> {
+  const money = moneyMode(input.values.money);
   const id = input.args[0];
   if (id !== undefined && /^\.{1,2}$/.test(fullyDecoded(id))) throw new CliUsageError(`${JSON.stringify(id)} is not a record id. Give the id Siren lists, such as 7.`);
   // Every record Siren names by id names it by a whole number, so a word is refused here, before
@@ -675,9 +788,14 @@ async function sendResource(input: CommandInput, resource: ResourceCommand, op: 
     Object.assign(base, filterQuery(input, route, resource));
     Object.assign(base, listDefaults(input, resource, route, base, fields));
   }
+  // Review round 3, C3-9: one read names the program's post-conversion actions too, which Siren's default fields leave out.
+  if (resource.name === 'programs' && op === 'get' && input.values.fields === undefined) base.fields = PROGRAM_FIELDS.join(',');
+  // Every-command run, B41: Siren's default fields for one transaction leave out its total, which the list asks for.
+  if (resource.name === 'transactions' && op === 'get' && input.values.fields === undefined) base.fields = TRANSACTION_FIELDS.join(',');
   if (route.method !== 'GET' && route.method !== 'DELETE') checkFieldValues(input, resource, route, `${resource.name} ${op}`);
   const sent = await outgoingOf(input, route.method, path, base, typesFor(resource, route));
   if (op === 'create') refuseMissing(resource, route, sent.body ?? {});
+  if (op === 'create' || op === 'update') warnUnknownFields(input, resource, route, `${resource.name} ${op}`, sent.body);
   const paged = op === 'list' ? PAGED_BY_PAGE[resource.name] : undefined;
   const outgoing = paged === undefined ? sent : { ...sent, query: byPage(sent.query, paged.most) };
   return send(input, {
@@ -687,10 +805,18 @@ async function sendResource(input: CommandInput, resource: ResourceCommand, op: 
     json: input.values.json === true,
     dryRun: input.values['dry-run'] === true,
     all: input.values.all === true,
+    money,
     ...(op === 'delete' && id !== undefined ? { deleteId: id } : {}),
     resource,
     words: `${resource.name} ${op}`,
+    ...(resource.name === 'programs' && (op === 'create' || op === 'update') ? { programWrite: op === 'update' && id !== undefined ? { id } : {} } : {}),
   });
+}
+
+function moneyMode(value: unknown): 'formatted' | 'raw' {
+  if (value === undefined || value === 'formatted') return 'formatted';
+  if (value === 'raw') return 'raw';
+  throw new CliUsageError('--money takes formatted or raw.');
 }
 
 /**
@@ -704,7 +830,7 @@ function refuseMissing(resource: ResourceCommand, route: ResourceRoute, body: Re
   if (missing.length === 0) return;
   const them = missing.length === 1 ? 'it' : 'them';
   throw new CliUsageError(
-    `siren ${resource.name} create needs ${orList(missing)}, since Siren requires ${them}, so nothing was sent. For example: siren ${resource.name} create ${exampleBody(resource, route, 'create')}`,
+    `siren ${resource.name} create needs ${andList(missing)}, since Siren requires ${them}, so nothing was sent. For example: siren ${resource.name} create ${exampleBody(resource, route, 'create')}`,
   );
 }
 
@@ -853,6 +979,20 @@ function pairs(input: CommandInput): Array<[string, string]> {
   });
 }
 
+/**
+ * A dotted key as the bracket form -d sets, when the route types its first
+ * part as an object: `incentiveTypeArgs.transactionPercent` is
+ * `incentiveTypeArgs[transactionPercent]`, the name Siren's own refusals and
+ * the help give (review round 6, C6-n4). Any other key is left as typed, so
+ * a field whose name really holds a dot still goes out whole.
+ */
+export function bracketed(key: string, types: Readonly<Record<string, string>>): string {
+  if (key.includes('[') || !key.includes('.')) return key;
+  const [first, ...rest] = key.split('.');
+  if (first === undefined || first === '' || rest.some((part) => part === '') || !types[first]?.startsWith('object')) return key;
+  return `${first}${rest.map((part) => `[${part}]`).join('')}`;
+}
+
 /** Sets `a[b][c]` in `target`, making the objects on the way. */
 export function setNested(target: Record<string, unknown>, key: string, value: unknown): void {
   const parts = key.split(/\[|\]\[|\]/).filter((part) => part !== '');
@@ -931,7 +1071,8 @@ async function outgoingOf(input: CommandInput, method: HttpMethod, given: string
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new CliUsageError('--data must be a JSON object, with the fields as its keys.');
     body = parsed as Record<string, unknown>;
   }
-  for (const [key, value] of fields) {
+  for (const [typed, value] of fields) {
+    const key = bracketed(typed, types);
     const field = key.replace(/\[\]$/, '').replace(/\[([^\]]*)\]/g, '.$1').replace(/^\./, '');
     // An item added with a[]=x is one value, not the whole list.
     const type = key.endsWith('[]') ? undefined : types[field];
@@ -992,7 +1133,20 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     return { status: response.status, body: await parseJsonBody(response) };
   };
 
+  // A read for what a view names. GET /apps is read once a command, since a program write and its view both name the app.
+  const apps = new Map<string, Promise<unknown>>();
+  const readBack = (path: string, query: Record<string, string>): Promise<unknown> => {
+    const once = async () => parseJsonBody(await transport.request({ method: 'GET', path, query, retriable: true }));
+    if (path !== '/apps') return once();
+    if (!apps.has(path)) apps.set(path, once());
+    return apps.get(path)!;
+  };
+
   try {
+    // Review round 4, C4-1: a program paid by an app's incentive structure names the conversion types it pays, or
+    // Siren never asks the app. The dashboard fills them, and POST /programs doesn't, so the tool does.
+    const filled: string[] = [];
+    if (plan.programWrite !== undefined && outgoing.body !== undefined) outgoing.body = (await withConversionTypes(input, plan, outgoing.body, readBack, filled)) as Record<string, unknown>;
     let { status, body } = await request(outgoing.query);
     if (plan.all && outgoing.method === 'GET' && isEnvelope(body)) {
       const paged = plan.resource === undefined ? undefined : PAGED_BY_PAGE[plan.resource.name];
@@ -1003,17 +1157,42 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     // In --json each amount sits beside its currency and its text, a program's payouts too, and a time is ISO 8601 with its offset (review round 2, C2-5, C2-11 and C2-29).
     const money = !plan.ids && (holdsMoney(body) || holdsPayouts(body));
     const defined = money ? await definitions() : undefined;
-    let shown = !money ? body : plan.json ? withMoneyText(body, defined) : withMoney(payoutsAsMoney(body, defined), defined);
-    if (plan.json && !plan.ids) shown = withIsoTimes(pairedForJson(shown, defined));
+    body = await withPicks(plan, body, readBack);
+    const after: Array<{ rich: string; plain: string }> = [];
+    body = await programView(input, plan, body, readBack, after);
+    body = await withPrograms(plan, body, readBack);
+    let shown = !money || plan.money === 'raw' ? body : plan.json ? withMoneyObjects(body, defined) : withMoney(payoutsAsMoney(body, defined), defined);
+    if (plan.json && !plan.ids) shown = withIsoTimes(plan.money === 'raw' ? shown : pairedForJson(shown, defined));
     // A record read names its page in Siren's app: the last line of the view, and `url` in --json.
     const linkType = plan.resource !== undefined && plan.words === `${plan.resource.name} get` ? resourceTypeOf(plan.resource.name) : undefined;
     const current = run.current();
     // Only a plain id goes into an address, so nothing Siren sends can make the link say something else.
     const link = linkType !== undefined && isObject(body) && /^\d+$/.test(String(body.id ?? '')) ? recordLink(run.target.baseUrl, input.io.env, current.orgSlug || String(current.orgId), linkType, String(body.id), { fulfillmentId: body.fulfillmentId }) : undefined;
     print(input, plan, status, shown, outgoing.method === 'GET' ? undefined : orgLabel(run), link);
+    for (const line of filled) run.aside(styleFor(input.io, 'stdout', {}), line);
+    // Review round 6, C6-n5: the warning follows the ✓ in a terminal, with its command on a › line of its own.
+    const asideOut = styleFor(input.io, 'stdout', {});
+    for (const line of after) run.aside(asideOut, asideOut.rich ? line.rich : line.plain);
+    if (plan.words === 'test-sales create' && !plan.json) await realTransactionLine(input, run, outgoing.body, body, readBack, definitions);
+    const held = outgoing.method === 'DELETE' && !plan.json ? await deletedProgramAsks(input, run, outgoing.path, body, readBack) : false;
+    // Review round 13, R13-1: a record a delete moved to the trash is removed for good by the same delete again, which
+    // Siren refuses while a program's asks wait, so the lines above come first then.
+    if (outgoing.method === 'DELETE' && !plan.json && !held && isObject(body) && inTrash(body)) {
+      run.aside(asideOut, asideOut.next(`${asideOut.command(unbroken(run.command(typedLine(input, plan.words))))} again deletes it for good.`));
+    }
     return 0;
   } catch (error) {
     if (!(error instanceof SirenError) || error.statusCode === undefined) throw error;
+    // Review round 11: Siren refuses a change that would leave open app requests behind, such as a program's move off
+    // its app or its purge, and lists them, so each gets the command that clears it. --json keeps Siren's context.
+    // Review round 12, R12-3: an app's delete Siren refuses while records still select its features gets the refusal
+    // `apps delete` gives, which lists the records and the requests, with this command to run again.
+    const appKey = plan.json || outgoing.method !== 'DELETE' || appErrorCode(error) !== AppErrorCode.AppInUse ? undefined : /^\/apps\/([^/]+)\/?$/.exec(outgoing.path)?.[1];
+    if (appKey !== undefined) throw await inUseRefusal(run, decodeURIComponent(appKey), error, run.command(typedLine(input, plan.words)));
+    const waiting = plan.json ? undefined : waitingOf(error);
+    // Review round 13, R13-1: a program's delete may purge it, and its lines may restore it first.
+    const purges = outgoing.method === 'DELETE' ? /^\/programs\/(\d+)\/?$/.exec(outgoing.path)?.[1] : undefined;
+    if (waiting !== undefined) throw await waitingRefusal(run, error, waiting, run.command(typedLine(input, plan.words)), purges === undefined ? undefined : Number(purges));
     const refusal = refusalOf(error, plan, input, orgSlug(run));
     if (!plan.json) throw refusal;
     const fix = refusal.parts.fix === undefined ? null : `${refusal.parts.fix}${refusal.parts.fixWords === undefined ? '' : ` ${refusal.parts.fixWords}`}`;
@@ -1021,6 +1200,173 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     input.io.stderr(`${JSON.stringify({ error: { message: error.message.replace(/^Siren: /, ''), status: error.statusCode, code: error.code ?? null, fix, context: error.data ?? null } }, null, 2)}\n`);
     return 1;
   }
+}
+
+/**
+ * A program as `programs get`, `create` and `update` answer it, with the
+ * post-conversion actions it picks, which Siren's default fields leave out
+ * (review round 3, C3-9). In a view each is named, as `Acme CRM: Tell the
+ * CRM (app:1)`, from GET /programs/post-conversion-action-types. --json
+ * keeps Siren's list. A read that fails leaves the record as it came.
+ */
+async function withPicks(plan: Plan, body: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<unknown> {
+  if (plan.resource?.name !== 'programs' || !['programs get', 'programs create', 'programs update'].includes(plan.words) || plan.ids === true) return body;
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return body;
+  const record = body as Record<string, unknown>;
+  if (typeof record.id !== 'number' && typeof record.id !== 'string') return body;
+  try {
+    // A get asked for them in its one request. A write's answer holds Siren's default fields, so the picks take one read more.
+    if (record.postConversionActions === undefined && plan.words === 'programs get') return body;
+    const picks = record.postConversionActions ?? ((await read(`/programs/${encodeURIComponent(String(record.id))}`, { fields: 'postConversionActions' })) as Record<string, unknown> | null)?.postConversionActions;
+    if (!Array.isArray(picks)) return body;
+    if (plan.json) return { ...record, postConversionActions: picks };
+    const types = picks.map((pick) => (typeof pick === 'string' ? pick : typeof pick === 'object' && pick !== null ? String((pick as { type?: unknown }).type ?? '') : '')).filter((type) => type !== '');
+    if (types.length === 0) return { ...record, postConversionActions: 'none' };
+    const options = ((await read('/programs/post-conversion-action-types', {}).catch(() => null)) as { options?: Array<{ id?: unknown; name?: unknown }> } | null)?.options ?? [];
+    const named = new Map(options.map((option) => [String(option.id), typeof option.name === 'string' ? option.name : undefined]));
+    return { ...record, postConversionActions: types.map((type) => (named.get(type) === undefined ? type : `${named.get(type)!} (${type})`)).join(', ') };
+  } catch {
+    return body;
+  }
+}
+
+/**
+ * A collaborator write that names programs, with the programs it joined
+ * (review round 5, C5-n9). Siren's answer leaves them out, so the view reads
+ * them back with `fields=programs`, each named with its id. --json keeps
+ * Siren's answer, and a read that fails leaves the view as it came.
+ */
+async function withPrograms(plan: Plan, body: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<unknown> {
+  if (plan.json || plan.ids || !['collaborators create', 'collaborators update'].includes(plan.words) || !isObject(body) || !/^\d+$/.test(String(body.id ?? ''))) return body;
+  if (!isObject(plan.outgoing.body) || !('programs' in plan.outgoing.body) || 'programs' in body) return body;
+  const held = await read(`/collaborators/${String(body.id)}`, { fields: 'id,programs' }).catch(() => undefined);
+  const programs = isObject(held) && Array.isArray(held.programs) ? held.programs.filter(isObject) : undefined;
+  if (programs === undefined) return body;
+  return { ...body, programs: programs.length === 0 ? 'none' : programs.map((program) => `${clean(String(program.name ?? 'a program'))} (program ${clean(String(program.id))})`).join(', ') };
+}
+
+/** The conversion types an app's incentive structure can pay, in Siren's order (AppIncentiveType::CONVERSION_TYPES). */
+const APP_CONVERSION_TYPES: readonly string[] = ['sale', 'lead', 'renewal'];
+
+/** The `app:{id}` an incentive type names, as Siren's object, bare, or in a label, or undefined. */
+const appRefIn = appIncentiveRef;
+
+/** The conversion types `args` names, or undefined when it names none. Siren answers them as JSON text. */
+const conversionTypesIn = conversionTypesOf;
+
+/** The app and feature that own `ref`, from GET /apps, or undefined when the read fails or none does. */
+async function featureOf(ref: string, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<{ app: string; feature: string; key: string; conversionTypes: string[] } | undefined> {
+  try {
+    const answer = await read('/apps', {});
+    const apps = (Array.isArray(answer) ? answer : isObject(answer) && Array.isArray(answer.data) ? answer.data : []) as Array<Record<string, unknown>>;
+    for (const app of apps) {
+      const features = Array.isArray(app.features) ? (app.features as Array<Record<string, unknown>>) : [];
+      const feature = features.find((item) => item.ref === ref);
+      if (feature === undefined) continue;
+      // AppIncentiveType::getConversionTypes reads the feature's conversionTypes setting, and every type when it has none.
+      const settings = isObject(feature.settings) ? feature.settings : {};
+      const named = Array.isArray(settings.conversionTypes) ? settings.conversionTypes : Array.isArray(feature.conversionTypes) ? feature.conversionTypes : undefined;
+      const types = named === undefined ? [...APP_CONVERSION_TYPES] : named.map(String).filter((type) => APP_CONVERSION_TYPES.includes(type));
+      return { app: clean(String(app.name ?? app.key ?? '')), feature: clean(String(feature.name ?? feature.key ?? ref)), key: clean(String(feature.key ?? feature.name ?? ref)), conversionTypes: types };
+    }
+  } catch {
+    // A token that can't read apps leaves the program as typed, and the view says what it pays.
+  }
+  return undefined;
+}
+
+/** The line that sets a program's conversion types, as a person types it. */
+function typesFix(input: CommandInput, id: string, types: readonly string[]): string {
+  return input.command(`programs update ${id} -d 'incentiveTypeArgs[activeConversionTypes]=${JSON.stringify(types)}'`);
+}
+
+/**
+ * A program create or update that pays through an app's incentive structure
+ * (`incentiveType=app:{id}`) and names no conversion types gets the ones the
+ * feature names, from GET /apps, and one line on standard error says so.
+ * Siren's conversion check passes nothing for a program with none, so it
+ * would never ask the app, and nothing said why (review round 4, C4-1).
+ * An update keeps the types the program already has. A feature that names
+ * none is refused before anything is sent, with the line that sets them.
+ */
+async function withConversionTypes(input: CommandInput, plan: Plan, body: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>, filled: string[]): Promise<unknown> {
+  if (!isObject(body)) return body;
+  const ref = appRefIn(body.incentiveType);
+  if (ref === undefined || conversionTypesIn(body.incentiveTypeArgs) !== undefined) return body;
+  if (isObject(body.incentiveTypeArgs) && 'activeConversionTypes' in body.incentiveTypeArgs && Array.isArray(body.incentiveTypeArgs.activeConversionTypes)) {
+    // An empty list typed on purpose is the person's choice, and the view says the program pays nothing.
+    return body;
+  }
+  const id = plan.programWrite?.id;
+  if (id !== undefined) {
+    const held = await read(`/programs/${encodeURIComponent(id)}`, { fields: 'incentiveTypeArgs' }).catch(() => undefined);
+    if (isObject(held) && conversionTypesIn(held.incentiveTypeArgs) !== undefined) return body;
+  }
+  const owner = await featureOf(ref, read);
+  if (owner === undefined) return body;
+  if (owner.conversionTypes.length === 0) {
+    throw new CliRefusal(`${ref}, ${owner.feature}, names no conversion types to pay.`, {
+      why: `A program paid by it would never ask ${owner.app}, so nothing was sent.`,
+      fixLead: 'Name the conversion types it pays, with',
+      fix: input.command(`${typedLine(input, plan.words)} -d 'incentiveTypeArgs[activeConversionTypes]=["sale"]'`),
+    });
+  }
+  const types = owner.conversionTypes;
+  const args = isObject(body.incentiveTypeArgs) ? body.incentiveTypeArgs : {};
+  // Review round 5, C5-6: one short line, printed once Siren made the program, so a refusal never follows a fill.
+  filled.push(`Filled activeConversionTypes with ${JSON.stringify(types)} from ${owner.key} (${ref}).`);
+  return { ...body, incentiveTypeArgs: { ...args, activeConversionTypes: types } };
+}
+
+/**
+ * A program as `programs get`, `create` and `update` print it in a view
+ * (review round 4, C4-1 and C4-7). An app's incentive structure is named as
+ * its app and feature, as the post-conversion actions are. A program paid
+ * by one that names no conversion type says it pays nothing, in place of
+ * its settings, and a write says so on standard error with the line that
+ * sets them. An empty description and empty settings print no line.
+ * --json keeps Siren's record.
+ */
+async function programView(input: CommandInput, plan: Plan, body: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>, after: Array<{ rich: string; plain: string }> = []): Promise<unknown> {
+  if (plan.resource?.name !== 'programs' || !['programs get', 'programs create', 'programs update'].includes(plan.words) || plan.ids === true || plan.json) return body;
+  if (!isObject(body) || (typeof body.id !== 'number' && typeof body.id !== 'string')) return body;
+  const record: Record<string, unknown> = { ...body };
+  const ref = appRefIn(record.incentiveType);
+  // Review round 5, C5-n7: PUT /programs answers without incentiveTypeArgs, so an update that empties the list is read from what it sent.
+  const sentArgs = isObject(plan.outgoing.body) && isObject(plan.outgoing.body.incentiveTypeArgs) ? plan.outgoing.body.incentiveTypeArgs : undefined;
+  const emptied = plan.words === 'programs update' && sentArgs !== undefined && 'activeConversionTypes' in sentArgs && conversionTypesIn(sentArgs) === undefined;
+  // A read that left the settings out says nothing of them.
+  const nothing = ref !== undefined && (('incentiveTypeArgs' in body && conversionTypesIn(record.incentiveTypeArgs) === undefined) || emptied);
+  if (ref !== undefined) {
+    const owner = await featureOf(ref, read);
+    if (owner !== undefined) record.incentiveType = `${owner.app}: ${owner.feature} (${ref})`;
+    if (nothing) {
+      delete record.incentiveTypeArgs;
+      record['conversion types'] = 'none, so it pays nothing';
+      if (plan.words !== 'programs get') {
+        const types = owner !== undefined && owner.conversionTypes.length > 0 ? owner.conversionTypes : ['sale'];
+        const words = `Program ${String(record.id)} pays no conversion type yet, so Siren never asks ${owner?.app ?? 'its app'}.`;
+        const fix = typesFix(input, String(record.id), types);
+        const out = styleFor(input.io, 'stdout', {});
+        after.push({ rich: out.warning(`${words} This sets them:`), plain: `siren: ${words}` }, { rich: out.next(out.command(unbroken(fix))), plain: `${fix} sets it.` });
+      }
+    }
+  }
+  // Review round 6, C6-n5: PUT /programs answers without incentiveTypeArgs, so an update that names the types reads them from what it sent.
+  if (plan.words === 'programs update' && !('incentiveTypeArgs' in body) && sentArgs !== undefined && conversionTypesIn(sentArgs) !== undefined) {
+    record['conversion types'] = conversionTypesIn(sentArgs)!.join(', ');
+  }
+  // Review round 5, C5-6: the conversion types get a short row of their own, so the key column stays narrow.
+  const types = conversionTypesIn(record.incentiveTypeArgs);
+  if (types !== undefined && isObject(record.incentiveTypeArgs)) {
+    const { activeConversionTypes: _types, ...rest } = record.incentiveTypeArgs;
+    record.incentiveTypeArgs = rest;
+    record['conversion types'] = types.join(', ');
+  }
+  const args = record.incentiveTypeArgs;
+  if (args === null || args === undefined || args === '' || args === 'none' || (isObject(args) && Object.keys(args).length === 0) || (Array.isArray(args) && args.length === 0)) delete record.incentiveTypeArgs;
+  if (record.description === null || record.description === undefined || (typeof record.description === 'string' && record.description.trim() === '')) delete record.description;
+  return record;
 }
 
 /**
@@ -1109,9 +1455,63 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * The key a list answer keeps its rows under, where Siren names it apart
+ * from the route, as GET /notifications answers its rules beside the events
+ * they take.
+ */
+const WRAPPED_ROWS: Readonly<Record<string, string>> = { notifications: 'rules' };
+
+/**
+ * A read's answer as the table or record view reads it (every-command run,
+ * B12). Siren answers some lists as `{properties: [...], total}` and some
+ * records, read or written, as `{coupon: {...}, mergedFrom: null}`. A list's rows become an
+ * envelope, from the one list of records the answer holds, or with several,
+ * the one its route or {@link WRAPPED_ROWS} names. A record comes out of the
+ * key its singular names, with the answer's other filled fields beside it.
+ * --json keeps Siren's answer whole.
+ */
+function unwrapped(plan: Plan, name: string, body: unknown): unknown {
+  // A registry, such as GET /programs/currency-types, prints as its own table further on.
+  if (plan.outgoing.method === 'DELETE' || !isObject(body) || isEnvelope(body) || body.id !== undefined || /(^\/registries\/|types$)/.test(plan.outgoing.path)) return body;
+  const op = plan.resource === undefined ? routeOf(plan.outgoing.method, plan.outgoing.path)?.op : plan.words.split(' ').at(-1);
+  const camel = (words: string) => words.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  const lists = Object.entries(body).filter(([, value]) => Array.isArray(value) && value.every(isObject));
+  const parts = name.split('-');
+  const wanted = [WRAPPED_ROWS[name], camel(name), parts.at(-1), `${parts[0]}s`].filter((key): key is string => key !== undefined);
+  const listKey = lists.length === 1 && /s$/.test(lists[0]![0]) ? lists[0]![0] : wanted.find((key) => lists.some(([listed]) => listed === key));
+  const one = camel(singular(name));
+  if ((op === 'get' || op === 'create' || op === 'update') && isObject(body[one])) {
+    const rest = Object.fromEntries(Object.entries(body).filter(([key, value]) => key !== one && value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0)));
+    return { ...(body[one] as Record<string, unknown>), ...rest };
+  }
+  if (op !== 'list' || listKey === undefined) return body;
+  const items = body[listKey] as unknown[];
+  const number = (key: string) => (typeof body[key] === 'number' ? (body[key] as number) : undefined);
+  const total = number('total');
+  const perPage = number('perPage');
+  const page = number('page');
+  const totalPages = perPage !== undefined && perPage > 0 && total !== undefined ? Math.ceil(total / perPage) : undefined;
+  return { items, ...(total === undefined ? {} : { total }), ...(page === undefined ? {} : { page }), ...(perPage === undefined ? {} : { perPage }), ...(totalPages === undefined ? {} : { totalPages }) };
+}
+
+/**
+ * Siren's answer as --json prints it. --fields cuts each record to the
+ * fields named, and keeps the answer's shape. A money field named keeps its
+ * text beside it.
+ */
+function jsonShaped(plan: Plan, body: unknown): unknown {
+  const pick = (record: unknown) => (plan.fields !== undefined && isObject(record) ? Object.fromEntries(plan.fields.filter((field) => field in record).map((field) => [field, record[field]])) : record);
+  const items = isEnvelope(body) ? body.items.map(pick) : Array.isArray(body) ? body.map(pick) : undefined;
+  return items === undefined ? body : isEnvelope(body) ? { ...body, items } : items;
+}
+
 /** Prints Siren's answer: JSON, a table, a record, or one line. A record read ends with its page in Siren's app. */
-function print(input: CommandInput, plan: Plan, status: number, body: unknown, org?: string, link?: string): void {
+function print(input: CommandInput, plan: Plan, status: number, answer: unknown, org?: string, link?: string): void {
   const out = (text: string) => input.io.stdout(text.endsWith('\n') ? text : `${text}\n`);
+  // Review round 3, C3-10: a feature's route sits under its app's, so it names a feature, not an app.
+  const name = plan.resource?.name ?? (/^\/apps\/[^/]+\/features(\/|$)/.test(plan.outgoing.path) ? 'features' : (plan.outgoing.path.split('/').filter(Boolean)[0] ?? 'records'));
+  const body = unwrapped(plan, name, answer);
   const listed = isEnvelope(body) ? body.items : Array.isArray(body) ? body : undefined;
   const listedRecords = (listed ?? []).filter(isObject);
   if (plan.fields !== undefined && listedRecords.length > 0) {
@@ -1129,43 +1529,41 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     return;
   }
   if (plan.json) {
-    // --fields cuts each record to the fields named, and keeps the answer's shape.
-    // A money field named keeps its text beside it.
-    const pick = (record: unknown) => (plan.fields !== undefined && isObject(record) ? Object.fromEntries(plan.fields.flatMap((field) => [field, `${field}${FORMATTED_SUFFIX}`]).filter((field) => field in record).map((field) => [field, record[field]])) : record);
-    const items = isEnvelope(body) ? body.items.map(pick) : Array.isArray(body) ? body.map(pick) : undefined;
-    const shaped = items === undefined ? body : isEnvelope(body) ? { ...body, items } : items;
+    const shaped = jsonShaped(plan, answer);
     out(JSON.stringify(link !== undefined && isObject(shaped) && !('url' in shaped) ? { ...shaped, url: link } : (shaped ?? null), null, 2));
     return;
   }
 
   const style = styleFor(input.io, 'stdout', {});
-  const name = plan.resource?.name ?? (plan.outgoing.path.split('/').filter(Boolean)[0] ?? 'records');
   const rows = isEnvelope(body) ? body.items : Array.isArray(body) ? body : undefined;
   if (rows !== undefined) {
     const records = rows.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && !Array.isArray(row));
     const paged = isEnvelope(body) && body.totalPages !== undefined && body.totalPages > 1;
     const page = paged ? style.dim(`  page ${(body as Envelope).page ?? 1} of ${(body as Envelope).totalPages}`) : '';
-    const headline = style.success(`${style.bold(`${rows.length} ${rows.length === 1 ? singular(name) : name}`)}${page}`);
+    // Review round 3, C3-n24: a page of a longer list says how many there are, so "3 conversions" never reads as the whole.
+    const total = isEnvelope(body) && typeof body.total === 'number' && body.total > rows.length ? body.total : undefined;
+    const counted = total === undefined ? `${rows.length} ${inWords(rows.length === 1 ? singular(name) : name)}` : `${rows.length} of ${total} ${inWords(name)}`;
+    const headline = style.success(`${style.bold(counted)}${page}`);
     const own = LIST_WORDS[name];
     const dated = { zone: input.io.env.TZ, now: input.io.now(), ...(plan.fields === undefined ? {} : { keys: plan.fields }), ...(own === undefined ? {} : { words: own }) };
-    const firstId = records[0]?.id;
+    // Review round 4, C4-7: a list names no Next step. The first row's id was a guess at what the person wanted.
     const hints: string[] = [];
-    if (firstId !== undefined && firstId !== null) {
-      const next = plan.resource?.ops.get ? `${name} get ${cell(firstId)}` : `get ${plan.outgoing.path}/${cell(firstId)}`;
-      hints.push('', style.bold('Next'), `  ${style.command(input.command(next))}`);
-    }
-    const tip = `--json prints the answer as JSON.${paged ? ' --all reads every page.' : ''} --ids prints the ids alone. --fields picks the columns.`;
+    // Review round 3, C3-12: the flags a list takes are in its --help, so the list names only --all, and only when there are more pages.
+    // Review round 5, C5-n10: --all is named only for a list it can read in a few pages. A long one names the next page.
+    const pages = paged ? (body as Envelope).totalPages! : 0;
+    const nextOffset = Number(plan.outgoing.query.offset ?? 0) + rows.length;
+    const more = !paged ? [] : pages <= 10 ? ['', '--all reads every page.'] : ((body as Envelope).page ?? 1) >= pages ? [] : ['', `--offset ${nextOffset} reads the next page.`];
     if (!style.rich) {
-      // Through a pipe, standard output carries the table alone, and the count, Next and tip go to standard error (lean output, section 5).
+      // Through a pipe, standard output carries the table alone, and the count and Next go to standard error (lean output, section 5).
       const shown = records.length === rows.length ? table(style, records, { ...dated, indent: false }) : rows.map((row) => cell(row));
       if (shown.length > 0) out(shown.join('\n'));
-      input.io.stderr(`${[headline, ...hints, '', tip].join('\n')}\n`);
+      input.io.stderr(`${[headline, ...hints, ...more].join('\n')}\n`);
       return;
     }
     const lines = [headline];
     const shown = records.length === rows.length ? table(style, records, dated) : rows.map((row) => style.fold(`  ${cell(row)}`));
     if (shown.length > 0) lines.push('', ...shown);
-    lines.push(...hints, '', style.next(style.dim(tip)));
+    lines.push(...hints, ...more.map((line) => (line === '' ? line : style.next(style.dim(line)))));
     out(lines.join('\n'));
     return;
   }
@@ -1173,12 +1571,54 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
   if (typeof body === 'object' && body !== null) {
     const record = body as Record<string, unknown>;
     const id = record.id;
-    const viewOptions = { what: singular(name), words: name, zone: input.io.env.TZ, iso: !style.rich, resources: RESOURCE_COMMANDS.filter((resource) => resource.ops.get !== undefined).map((resource) => resource.name) };
+    const viewOptions = { what: inWords(singular(name)), words: name, zone: input.io.env.TZ, iso: !style.rich, resources: RESOURCE_COMMANDS.filter((resource) => resource.ops.get !== undefined).map((resource) => resource.name) };
+    // Every-command run, B6: a raw delete of a route under a record, such as an app's key, whose path ends past the
+    // record's id, removed that alone, so it prints what Siren answered, as any raw write no record command has does.
+    const wholeRecord = plan.unmatched !== true || plan.deleteId === plan.outgoing.path.split('/').filter(Boolean).at(-1);
+    if (plan.outgoing.method === 'DELETE' && wholeRecord) {
+      // A feature no record selects is deleted outright, and Siren's answer may not name it, so the path's id does.
+      const featureId = /^\/apps\/[^/]+\/features\/(\d+)$/.exec(plan.outgoing.path)?.[1];
+      // Every-command run, B18: an answer that names no id, as an autofulfiller's, is named by the id the command typed.
+      out(style.success(deletedWords(record, inWords(singular(name)), id ?? (featureId === undefined ? plan.deleteId : `app:${featureId}`))));
+      return;
+    }
+    if (plan.outgoing.method !== 'GET' && plan.unmatched === true) {
+      // Review round 4, C4-7 and C4-n5: a raw write says what it sent and what it changed, in a few rows, as the route
+      // names it, since its first path word is no record type (POST /apps/requests/apr_.../close is no app). --json prints the record.
+      // The ids it names, such as a transaction's transactionId, and what it says of itself, in Siren's order.
+      const shown = (field: string) => field === 'id' || /Id$/.test(field) || ['key', 'ref', 'name', 'status', 'reason', 'message'].includes(field);
+      const rows = Object.keys(record).filter((field) => shown(field) && record[field] !== undefined && record[field] !== null && typeof record[field] !== 'object').map((field) => [clean(field), clean(cell(record[field]))] as [string, string]);
+      out(style.report({ headline: `${style.bold(`${plan.outgoing.method} ${plan.outgoing.path}`)} answered ${status}${org === undefined ? '' : ` in ${org}`}.`, ...(rows.length > 0 ? { rows } : {}), ...(style.rich ? { tips: ['--json prints the whole answer.'] } : {}) }).replace(/\n+$/, ''));
+      return;
+    }
+    if (plan.words === 'test-sales create' && (typeof record.transactionId === 'number' || typeof record.transactionId === 'string')) {
+      // Review round 5, C5-6: a test transaction's answer names the transaction once, and leaves out what its headline says or what is empty.
+      const kept = Object.fromEntries(Object.entries(record).filter(([key, value]) => !['transactionId', 'created', 'isTest'].includes(key) && !(key === 'status' && value === 'recorded') && !(key === 'conversions' && (value === 'none' || (Array.isArray(value) && value.length === 0)))));
+      const written = recordView(style, kept, { ...viewOptions, nameRow: true });
+      const what = `test transaction ${cell(record.transactionId)} ${record.created === false ? 'was already' : ''}`.trim();
+      out([style.report({ headline: `${style.bold(what)} recorded in ${org}` }).replace(/\n+$/, ''), ...written.lines.slice(1)].join('\n'));
+      return;
+    }
     if (plan.outgoing.method !== 'GET') {
       // A write's answer reads as the record view does, with labels and each time's zone, under what was done (review round 2, C2-19 and C2-11).
       const written = recordView(style, record, { ...viewOptions, nameRow: true });
-      const what = `${singular(name)}${id !== undefined && id !== null ? ` ${cell(id)}` : ''}`;
+      const what = `${inWords(singular(name))}${id !== undefined && id !== null ? ` ${cell(id)}` : ''}`;
       out([style.report({ headline: `${style.bold(what)} ${pastTense(plan.outgoing.method)} in ${org}` }).replace(/\n+$/, ''), ...written.lines.slice(1)].join('\n'));
+      return;
+    }
+    // Review round 3, C3-n26: a registry, such as GET /programs/currency-types or /engagements/types, answers a map
+    // of entries or a list of options with no id. It prints as a table, a row an entry, under how many there are.
+    const registry = /(^\/registries\/|types$)/.test(plan.outgoing.path);
+    const entries = registry && plan.resource === undefined && (id === undefined || id === null) ? registryRows(record) : undefined;
+    if (entries !== undefined) {
+      const words = registryWords(plan.outgoing.path);
+      const headline = style.success(style.bold(`${entries.length} ${words}`));
+      const shown = table(style, entries, { zone: input.io.env.TZ, now: input.io.now(), indent: style.rich });
+      if (style.rich) out([headline, '', ...shown].join('\n'));
+      else {
+        out(shown.join('\n'));
+        input.io.stderr(`${headline}\n`);
+      }
       return;
     }
     // A record read prints as a record view (lean-output.md, section 1).
@@ -1194,7 +1634,188 @@ function print(input: CommandInput, plan: Plan, status: number, body: unknown, o
     return;
   }
 
+  // Review round 3, C3-n15: a write whose answer is no record still says what it did to which record, as every other write does.
+  const written = plan.resource !== undefined && plan.outgoing.method !== 'GET' ? /\/(\d+)$/.exec(plan.outgoing.path)?.[1] : undefined;
+  if (written !== undefined && (body === null || body === undefined || body === true || body === '')) {
+    out(style.success(`${style.bold(`${inWords(singular(name))} ${written}`)} ${pastTense(plan.outgoing.method)}${org === undefined ? '' : ` in ${org}`}.`));
+    return;
+  }
   out(style.report({ headline: `${plan.outgoing.method} ${plan.outgoing.path} answered ${status}${org === undefined ? '' : ` in ${org}`}.`, ...(body !== undefined && body !== null ? { rows: [['answer', cell(body)]] } : {}) }));
+}
+
+/**
+ * The rows of a registry answer, or undefined for a record: the entries of
+ * a map whose every value is an object, each with its key first, or the
+ * items of an answer that holds one list of objects, such as `{"options":
+ * [...]}`. A row keeps its plain values, so a table can show them.
+ */
+function registryRows(record: Record<string, unknown>): Array<Record<string, unknown>> | undefined {
+  const values = Object.values(record);
+  if (values.length === 0) return undefined;
+  const plain = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([, value]) => value === null || typeof value !== 'object'));
+  if (values.length === 1 && Array.isArray(values[0]) && values[0].length > 0 && values[0].every(isObject)) return (values[0] as Array<Record<string, unknown>>).map(plain);
+  if (values.length > 1 && values.every((value) => isObject(value))) return Object.entries(record).map(([key, value]) => ({ key, ...plain(value as Record<string, unknown>) }));
+  return undefined;
+}
+
+/**
+ * After a program's delete, the open asks Siren still holds about its
+ * transactions (review round 9, C9-n6). Siren answers a program's first delete
+ * with the program, now in the trash, and from PR 1188's 4ceacdc60d holds
+ * its asks until a restore, and takes no answer for them (review round
+ * 10, C10-2). So that delete names the steps Siren's next code gives for
+ * the ask's status: the restore and the turn-on, then the answer for an
+ * ask a person answers, or the app's own answer for one sent to it
+ * (review round 11, R11-1). From 76a3212fa0 Siren refuses a purge while an
+ * ask waits, so a purge leaves none to name. Only a program whose answer
+ * names an app's incentive is read, so other deletes cost no more reads.
+ */
+/** True for a listed ask that holds an answer Siren kept, read as {@link holdsHeldAnswer} reads a request. */
+function heldRow(row: Record<string, unknown>): boolean {
+  const text = (key: string) => (typeof row[key] === 'string' ? (row[key] as string) : null);
+  return holdsHeldAnswer({ mode: String(row.mode), status: String(row.status), answeredBy: text('answeredBy'), lastError: text('lastError') });
+}
+
+async function deletedProgramAsks(input: CommandInput, run: CommandContext, path: string, answer: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>): Promise<boolean> {
+  const id = /^\/programs\/(\d+)\/?$/.exec(path)?.[1];
+  // Siren answers a program's first delete with the program, and only one that paid through an app's incentive has asks.
+  if (id === undefined || !isObject(answer) || appIncentiveRef(answer.incentiveType) === undefined) return false;
+  const pages = await Promise.all(['pending', 'sent', 'needs_attention'].map((status) => read('/apps/requests', { status, limit: '100' }).catch(() => undefined)));
+  const asks = pages
+    .flatMap((page) => (isObject(page) && Array.isArray(page.requests) ? page.requests.filter(isObject) : []))
+    .filter((row) => row.kind === 'incentiveType' && isObject(row.subject) && awardTransaction({ type: String(row.subject.type), id: String(row.subject.id) })?.program === Number(id));
+  if (asks.length === 0) return false;
+  const style = styleFor(input.io, 'stdout', {});
+  const step = (one: { command?: string; words: string }) => style.next(one.command === undefined ? one.words : `${style.command(unbroken(one.command))} ${one.words}`);
+  // A program in a group may not be the one that pays its asks' transactions: the award queue goes on at the program its group
+  // order reaches, which only the refusal of an answer or a send names (PR 1188, bc8adf3bd3). So no steps for this one.
+  const group = await read(`/programs/${id}`, { fields: 'programGroupId' }).then((row) => (isObject(row) && typeof row.programGroupId === 'number' && row.programGroupId > 0 ? row.programGroupId : undefined)).catch(() => undefined);
+  if (group !== undefined) {
+    const which = asks.length === 1 ? `its ask ${shortId(String(asks[0]!.id))}'s transaction` : `its ${asks.length} asks' transactions`;
+    run.aside(style, style.wrap('', `Program ${id} is in the trash, and it sits in program group ${group}, so Siren may pay ${which} at another program in that group. An answer or a send that can't pay names the program to turn on.`, ''));
+    run.aside(style, style.next(`${style.command(unbroken(run.command(asks.length === 1 ? `apps requests ${shortId(String(asks[0]!.id))}` : 'apps requests --attention')))} ${asks.length === 1 ? 'shows it' : 'lists the ones that need you'}.`));
+    return true;
+  }
+  if (asks.length === 1) {
+    const short = shortId(String(asks[0]!.id));
+    const subject = asks[0]!.subject as Record<string, unknown>;
+    const transaction = awardTransaction({ type: String(subject.type), id: String(subject.id) })?.transaction;
+    // Review round 14, R14-1: an ask that holds an answer Siren kept is sent again, never answered again.
+    const held = heldRow(asks[0]!);
+    const next = nextFor('trashed', String(asks[0]!.status), held);
+    const holds = held ? `keeps the answer its ask ${short} about transaction ${String(transaction)} holds and doesn't apply it` : `holds its ask ${short} about transaction ${String(transaction)} and takes no answer for it`;
+    run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. ${nextSays(next, held)}`, ''));
+    for (const one of nextSteps(next, Number(id), short, (words) => run.command(words), undefined, held)) run.aside(style, step(one));
+    run.aside(style, style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`));
+    return true;
+  }
+  // Each ask's last step hangs on its status, so the program's steps print once, and the list shows each ask's own.
+  const next = nextFor('trashed', 'needs_attention');
+  // The fix walk: the line wraps at the terminal's width, as the steps under it do.
+  // Review round 14, R14-1: an ask that holds an answer is sent again, and Siren applies it by itself within a few
+  // minutes of the turn-on, so the words name both kinds when both wait.
+  const heldCount = asks.filter((row) => heldRow(row)).length;
+  const then =
+    heldCount === 0
+      ? 'then answer each one that needs you'
+      : heldCount === asks.length
+        ? 'and Siren then applies the answers they hold within a few minutes, or send each one again to apply it now'
+        : 'then answer each one that needs you, and send again each one that holds an answer, which Siren otherwise applies within a few minutes';
+  // Review round 15, R15-n2: with both kinds, the opening holds for each, since Siren holds every one and applies or
+  // takes no answer for any while the program is in the trash.
+  const holds =
+    heldCount === asks.length
+      ? `keeps the answers its ${asks.length} asks hold and doesn't apply them`
+      : heldCount === 0
+        ? `holds its ${asks.length} asks about its transactions and takes no answer for them`
+        : `holds its ${asks.length} asks about its transactions. It doesn't apply the ${heldCount === 1 ? 'answer one already holds' : `answers ${heldCount} already hold`}, and takes no answer for the ${asks.length - heldCount === 1 ? 'other' : `other ${asks.length - heldCount}`}`;
+  run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. Restore the program and turn it on, ${then}.`, ''));
+  for (const one of programSteps(next, Number(id), (words) => run.command(words))) run.aside(style, step(one));
+  run.aside(style, style.next(`${style.command(unbroken(run.command('apps requests --attention')))} lists the ones that need you.`));
+  return true;
+}
+
+/**
+ * After a test transaction that asked no app, the command that sends a real transaction on
+ * the same visit, which does ask it (review round 5, C5-5). Siren's answer
+ * says so by its reason code, `test_sale_asks_no_app`, never by its words.
+ * The visit is the opportunity the test transaction's chain names, and the total
+ * is the test transaction's value in the currency's own units, as POST /event/sale
+ * takes it. When either can't be read, no line prints, so nothing holds a
+ * placeholder.
+ */
+async function realTransactionLine(input: CommandInput, run: CommandContext, sent: unknown, answer: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>, definitions: () => Promise<CurrencyDefinitions>): Promise<void> {
+  if (!isObject(answer) || answer.reason !== 'test_sale_asks_no_app' || !/^\d+$/.test(String(answer.transactionId ?? ''))) return;
+  const id = Number(answer.transactionId);
+  const chain = await read('/notes/chain', { recordType: 'sale', recordId: String(id) }).catch(() => undefined);
+  const transactions = (isObject(chain) && Array.isArray(chain.chains) ? chain.chains : []).filter(isObject).flatMap((one) => (Array.isArray(one.transactions) ? one.transactions.filter(isObject) : []));
+  const opportunity = transactions.find((one) => Number(one.id) === id)?.opportunityId;
+  if (typeof opportunity !== 'number' && !/^\d+$/.test(String(opportunity ?? ''))) return;
+  const value = isObject(sent) ? Number(sent.value) : NaN;
+  const code = isObject(sent) && typeof sent.currency === 'string' && sent.currency !== '' ? sent.currency : undefined;
+  const definition = resolveCurrencyDefinition(code ?? null, await definitions());
+  if (!Number.isSafeInteger(value) || definition === undefined) return;
+  const total = toShownAmount(value, definition).toFixed(currencyDecimalPlaces(definition));
+  const style = styleFor(input.io, 'stdout', {});
+  run.aside(style, style.next('A real transaction on the same visit asks the app:'));
+  run.aside(style, `  ${unbroken(input.command(`post /event/sale -d source=siren-cli -d externalId=real-transaction-${id} -d total=${total} -d currency=${definition.code} -d trackingId=${String(opportunity)}`))}`.replace(/\u00a0/g, ' '));
+}
+
+/** Registries whose path names them for something else. */
+const REGISTRY_WORDS: Readonly<Record<string, string>> = { '/programs/incentive-types': 'attribution models (incentiveResolverType)', '/incentives/types': 'incentive types (incentiveType)' };
+
+/** A registry's name from its path: /programs/currency-types is "currency types", /engagements/types "engagement types". */
+function registryWords(path: string): string {
+  // Review round 5, C5-n1: GET /programs/incentive-types answers the attribution models, the incentiveResolverType
+  // values, so its footer names them apart from GET /incentives/types, the ways a program pays.
+  const own = REGISTRY_WORDS[path.replace(/\/+$/, '')];
+  if (own !== undefined) return own;
+  const parts = path.split('/').filter(Boolean);
+  const last = (parts.at(-1) ?? 'entries').replace(/-/g, ' ');
+  return last === 'types' && parts.length > 1 ? `${singular(parts.at(-2)!).replace(/-/g, ' ')} types` : last;
+}
+
+/**
+ * What a delete did, in one line, named from Siren's answer (review round
+ * 3, C3-10 and C3-12): `Deleted program 31 · Spring.`, and for an app's
+ * feature that records still select, which Siren archives, `Archived
+ * feature notify-crm (app:44). Program 31 still selects it.`
+ */
+function deletedWords(record: Record<string, unknown>, what: string, id: unknown): string {
+  const feature = isObject(record.feature) ? record.feature : undefined;
+  if (feature !== undefined) {
+    const named = `feature ${clean(String(feature.key ?? feature.id ?? ''))}${typeof feature.ref === 'string' ? ` (${clean(feature.ref)})` : ''}`;
+    if (record.archived !== true && feature.status !== 'archived') return `Deleted ${named}.`;
+    const users = Array.isArray(feature.usedBy) ? (feature.usedBy as unknown[]).filter(isObject) : [];
+    const records = users.map((use) => `${clean(String(use.record ?? 'record'))} ${clean(String(use.id ?? ''))}`.trim());
+    // Review round 8, C8-1: Siren's uses counts open asks with records, so a feature no record selects is kept for its open asks.
+    const asks = records.length === 0 && typeof feature.uses === 'number' && feature.uses > 0 ? ' No record selects it, and Siren keeps it while its open asks wait.' : '';
+    const listed = records.length === 0 ? asks : ` ${upperFirst(records.length === 1 ? records[0]! : `${records.slice(0, -1).join(', ')} and ${records.at(-1)!}`)} still ${records.length === 1 ? 'selects' : 'select'} it.`;
+    return `Archived ${named}.${listed}`;
+  }
+  const nameKey = ['name', 'fullName', 'nickname', 'email', 'key'].find((key) => typeof record[key] === 'string' && record[key] !== '');
+  const shownId = id === undefined || id === null ? '' : ` ${clean(String(id))}`;
+  const named = `${what}${shownId}${nameKey === undefined ? '' : ` · ${clean(String(record[nameKey]))}`}`;
+  // Review round 13, R13-1: Siren answers a first delete with the record, now in the trash, and only a second delete
+  // removes it for good, so the line says which this was.
+  if (record.status === 'deleted') return `Moved ${named} to the trash. It isn't deleted for good yet.`;
+  // Every-command run, B21: Siren's first delete of an obligation cancels it, and of a personal token revokes it.
+  if (record.status === 'cancelled') return `Cancelled ${named}. It isn't deleted for good yet.`;
+  if (record.status === 'revoked') return `Revoked ${named}.`;
+  return `Deleted ${named}.`;
+}
+
+/**
+ * True for a record Siren answered a delete with that a second delete
+ * removes for good: one in the trash, which it serves with the status
+ * `deleted`, and a cancelled obligation (every-command run, B21).
+ */
+function inTrash(record: Record<string, unknown>): boolean {
+  return record.status === 'deleted' || record.status === 'cancelled';
+}
+
+function upperFirst(text: string): string {
+  return text === '' ? text : `${text[0]!.toUpperCase()}${text.slice(1)}`;
 }
 
 function pastTense(method: HttpMethod): string {
@@ -1214,6 +1835,28 @@ function notReadyFields(data: unknown): string[] | undefined {
   return fields.length > 0 ? fields : undefined;
 }
 
+/**
+ * What a 405 says to do (every-command run, B24): the methods this tool
+ * knows Siren serves at the path, from openapi.json, or where to look when
+ * it knows none.
+ */
+function methodsWords(method: HttpMethod, path: string): string {
+  const served = (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const).filter((each) => each !== method && (routeOf(each, path) !== undefined || (each === 'DELETE' && deleteRouteOf(path) !== undefined)));
+  if (served.length === 0) return `Siren serves no ${method} on ${path}. siren resources lists the routes this tool knows.`;
+  return `Siren serves no ${method} on ${path}. Send ${served.length === 1 ? served[0] : `${served.slice(0, -1).join(', ')} or ${served.at(-1)}`} there instead.`;
+}
+
+/**
+ * The help that lists a write's fields: its record command's, as `programs
+ * create --help`, for a raw write too, whose own help lists none
+ * (every-command run, B24). Undefined for a read, a delete, or a route no
+ * record command writes.
+ */
+function writeHelp(plan: Pick<Plan, 'outgoing' | 'resource' | 'words'>): string | undefined {
+  const reached = plan.resource === undefined ? routeOf(plan.outgoing.method, plan.outgoing.path) : { resource: plan.resource, op: plan.words.slice(plan.resource.name.length + 1) };
+  return reached !== undefined && (reached.op === 'create' || reached.op === 'update') ? `${reached.resource.name} ${reached.op} --help` : undefined;
+}
+
 export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'resource' | 'words'>, input: Pick<CommandInput, 'command'> & Partial<Pick<CommandInput, 'args' | 'values'>>, org?: string): CliRefusal {
   const { method, path } = plan.outgoing;
   // The line as typed, -d and all, so a hint that offers it again runs as printed (review round 1, C10).
@@ -1222,7 +1865,7 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
   if (problems.length > 0) {
     // A validation failure: what was refused, how many fields, then one row a field (lean output, "Validation failures").
     const op = plan.resource === undefined ? undefined : plan.words.slice(plan.resource.name.length + 1);
-    const thing = plan.resource === undefined ? '' : singular(plan.resource.name);
+    const thing = plan.resource === undefined ? '' : inWords(singular(plan.resource.name));
     const what =
       op === 'create' ? `the new ${thing}` : op === 'update' ? `the change to ${thing} ${clean(decodeURIComponent(path.split('/').filter(Boolean).at(-1) ?? ''))}` : `${method} ${path}`;
     const them = problems.length === 1 ? 'it' : 'them';
@@ -1231,7 +1874,7 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
       problems,
       problemsAs: 'rows',
       // Only a write's help lists fields, so a read or a delete never says it does (review round 2, C2-21).
-      ...(plan.resource === undefined || (op !== 'create' && op !== 'update') ? { fixText: `Fix ${them} and run again.` } : { fixLead: `Fix ${them} and run again.`, fix: `siren ${plan.words} --help`, fixWords: 'lists the fields' }),
+      ...(writeHelp(plan) === undefined ? { fixText: `Fix ${them} and run again.` } : { fixLead: `Fix ${them} and run again.`, fix: `siren ${writeHelp(plan)}`, fixWords: 'lists the fields' }),
       detail: [`HTTP status: ${error.statusCode ?? 400}`, ...(error.code === undefined ? [] : [`Error code: ${error.code}`])],
     });
   }
@@ -1248,24 +1891,28 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
   }
   const said = clean(error.message.replace(/^Siren: /, '')).replace(/\.?$/, '.');
   const fields = error instanceof BadRequestError && error.fieldErrors.length > 0 ? ` ${error.fieldErrors.map((field) => `${clean(field.field)}: ${clean(field.message)}`).join(' ')}` : '';
-  const why = `Siren answered ${status}${error.code ? ` ${clean(error.code)}` : ''}: ${said}${fields}`;
+  // A code this SDK doesn't know, as a newer Siren sends, keeps the fields Siren sent with it, such as the requests that hold a delete back.
+  // Review round 11, R11-n6: the code as the SDK reads it, from `code` or, failing that, `context.reason`.
+  const sent = unknownCodeFields(appErrorCode(error), error.data);
+  const why = `Siren answered ${status}${error.code ? ` ${clean(error.code)}` : ''}: ${said}${fields}${sent === undefined ? '' : ` ${sent}`}`;
   // A raw call on a route no generated list reaches, such as get /nope, points to siren resources, never to the same failing call.
   const listed = plan.resource ?? routeOf('GET', `/${path.split('/').filter(Boolean)[0] ?? ''}`)?.resource;
   const list = listed?.ops.list !== undefined ? `${listed.name} list` : 'resources';
-  const help = `${plan.words} --help`;
+  const help = writeHelp(plan) ?? `${plan.words} --help`;
   const typedId = plan.resource !== undefined && input.args?.[0] !== undefined ? input.args[0] : undefined;
   if (status === 404 && typedId !== undefined && plan.resource !== undefined) {
     // A record that isn't there is named the way siren explain names it (review round 1, C16).
     // The transport's own "Request failed with status 404" repeats the headline, so only Siren's own words go under it.
     const generic = /^Request failed with status \d+\.$/.test(said) && fields === '';
-    return new CliRefusal(`Siren has no ${singular(plan.resource.name)} ${clean(typedId)}${org === undefined ? '' : ` in ${org}`}.`, {
+    return new CliRefusal(`Siren has no ${inWords(singular(plan.resource.name))} ${clean(typedId)}${org === undefined ? '' : ` in ${org}`}.`, {
       why: generic ? (method === 'GET' ? 'So there is nothing to show.' : 'So nothing was changed.') : why,
       fix: input.command(list),
       fixWords: `to list the ${plan.resource.name.replace(/-/g, ' ')} there`,
       detail: [`HTTP status: ${status}`, ...(error.code === undefined ? [] : [`Error code: ${error.code}`])],
     });
   }
-  if (status === 404 && plan.resource === undefined && listed === undefined) {
+  // Every-command run, B11: a list Siren has no route for is a Siren older or newer than the tool, and the same list fails again.
+  if (status === 404 && (plan.words === list || (plan.resource === undefined && listed === undefined))) {
     return new CliRefusal(`Siren has no route at ${method} ${path}.`, {
       why,
       fix: input.command('resources'),
@@ -1273,7 +1920,7 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
       detail: [`HTTP status: ${status}`, ...(error.code === undefined ? [] : [`Error code: ${error.code}`])],
     });
   }
-  const fix: { fix: string; fixWords: string } =
+  const fix: { fix: string; fixWords: string } | { fixText: string } =
     status === 401
       ? { fix: input.command('login'), fixWords: 'to log in again' }
       : status === 403
@@ -1283,7 +1930,7 @@ export function refusalOf(error: SirenError, plan: Pick<Plan, 'outgoing' | 'reso
           : status === 400 || status === 422
             ? { fix: `siren ${help}`, fixWords: 'for the fields it takes' }
             : status === 405
-              ? { fix: `siren ${help}`, fixWords: `to see the methods, since Siren serves no ${method} on ${path}` }
+              ? { fixText: methodsWords(method, path) }
               : status >= 500
                 ? { fix: input.command(`${again} --dry-run`), fixWords: 'to see what was sent, and try again in a minute' }
                 : { fix: input.command(`${again} --dry-run`), fixWords: 'to see what was sent' };
@@ -1409,10 +2056,12 @@ function transportOf(input: CommandInput, run: CommandContext) {
   });
 }
 
-/** Siren's refusal of a pipe write, as the record commands give it. */
-function pipeRefusal(error: unknown, input: CommandInput, resource: ResourceCommand, path: string, words: string): never {
-  if (!(error instanceof SirenError) || error.statusCode === undefined) throw error;
-  throw refusalOf(error, { outgoing: { method: 'POST', path, query: {}, body: undefined }, resource, words }, input);
+/** Siren's refusal of a pipe write, as the record commands give it, to throw. A strand guard refusal names each request. */
+async function pipeRefusal(error: unknown, input: CommandInput, resource: ResourceCommand, path: string, words: string): Promise<unknown> {
+  if (!(error instanceof SirenError) || error.statusCode === undefined) return error;
+  const waiting = input.values.json === true ? undefined : waitingOf(error);
+  if (waiting !== undefined) return waitingRefusal(contextOf(input), error, waiting, input.command(typedLine(input, words)));
+  return refusalOf(error, { outgoing: { method: 'POST', path, query: {}, body: undefined }, resource, words }, input);
 }
 
 async function sendBulk(input: CommandInput, resource: ResourceCommand, bulk: NonNullable<ResourceCommand['bulk']>): Promise<number> {
@@ -1429,7 +2078,7 @@ async function sendBulk(input: CommandInput, resource: ResourceCommand, bulk: No
     return 0;
   }
   await run.signedIn();
-  const many = `${ids.length} ${ids.length === 1 ? singular(resource.name) : resource.name}`;
+  const many = `${ids.length} ${ids.length === 1 ? inWords(singular(resource.name)) : inWords(resource.name)}`;
   await confirmMany(input, run, `Run ${action} on ${many} in ${orgLabel(run)}?`, againLine(input, words, [action], typed));
   const transport = transportOf(input, run);
   const answers: unknown[] = [];
@@ -1442,7 +2091,7 @@ async function sendBulk(input: CommandInput, resource: ResourceCommand, bulk: No
       changed = changed === undefined || affected === undefined ? undefined : changed + affected;
     } catch (error) {
       if (answers.length > 0) input.io.stderr(`siren: ${answers.length} of ${bodies.length} requests went through before Siren refused one.\n`);
-      pipeRefusal(error, input, resource, path, words);
+      throw await pipeRefusal(error, input, resource, path, words);
     }
   }
   if (input.values.json === true) {
@@ -1474,7 +2123,7 @@ async function sendAdd(input: CommandInput, resource: ResourceCommand, route: { 
   try {
     answer = await parseJsonBody(await transportOf(input, run).request({ method: 'POST', path, body, retriable: false }));
   } catch (error) {
-    pipeRefusal(error, input, resource, path, words);
+    throw await pipeRefusal(error, input, resource, path, words);
   }
   if (input.values.json === true) {
     run.print(JSON.stringify(answer, null, 2));

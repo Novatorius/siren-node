@@ -22,6 +22,8 @@ const needsAddress = () =>
   });
 const file = JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'Acme', url: '${SIREN_APP_URL}', features: { notify: { kind: 'postConversionAction', name: 'Tell' } } } } });
 
+const flat = (text: string) => text.replace(/\s+/g, ' ');
+
 describe('review round 1, C2: a sandbox without siren listen', () => {
   it('says the Siren needs the address, and to set SIREN_APP_URL, in place of Siren\'s sentence', async () => {
     const h = harness([missing(), needsAddress()]);
@@ -54,8 +56,8 @@ describe('review round 1, C10: init on a live Siren', () => {
     const out = h.err();
     expect(out).not.toContain('siren listen');
     expect(out).not.toContain('On a sandbox');
-    expect(out).toMatch(/1 {2}Set SIREN_APP_URL to your https address +in \.env/);
-    expect(out).toMatch(/2 {2}siren apps apply\b.*--live/);
+    // Review round 5, C5-n12: the step says what to set, since it prints above the tips.
+    expect(out).toMatch(/\n {2}siren apps apply --live +once SIREN_APP_URL in \.env names your https handler\n/);
   });
 
   // Review round 2, C2-2 (Source 16956): no Siren serves siren listen today, so init's Next never names it, on a sandbox either.
@@ -64,7 +66,7 @@ describe('review round 1, C10: init on a live Siren', () => {
     h.signedIn();
     expect(await h.run(['apps', 'init']), h.err()).toBe(0);
     expect(h.err()).not.toContain('siren listen --forward-to');
-    expect(h.err()).toMatch(/1 {2}Set SIREN_APP_URL to your https address +in \.env/);
-    expect(h.err()).toContain("On a sandbox with Siren's developer tools, the listen command can forward them to your machine instead");
+    expect(h.err()).toMatch(/\n {2}siren apps apply +once SIREN_APP_URL in \.env names your https handler\n/);
+    expect(flat(h.err())).toContain("On a sandbox with Siren's developer tools, the listen command can forward requests to your machine instead");
   });
 });

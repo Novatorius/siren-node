@@ -1,4 +1,6 @@
-Log in by approving a code in your browser.
+Log in by approving a code in your browser. --base-url logs in to another Siren,
+such as siren.example.com. Logging in changes nothing, so it needs no --live,
+even on a live Siren. Each change you then make there needs --live.
 
 USAGE
   siren login [flags]
@@ -8,13 +10,6 @@ FLAGS
   --password-stdin    Read the password from standard input, for scripts
   --email <address>   The email for --password, asked when left out
 
-GLOBAL FLAGS
-  --sandbox, --live, --base-url, --org, --quiet, --verbose and --help work with
-  every command. siren --help explains them.
-
 EXAMPLES
   $ siren login
-  $ siren login --password
-
-LEARN MORE
-  Read the guide at https://github.com/Novatorius/siren-node#command-line-tool
+  $ siren login --password --base-url siren.example.com

@@ -80,8 +80,8 @@ describe('apps-cli: siren signup, login and the session', () => {
     expect(h.out()).toContain('Acme');    // Review round 1, C18: a new sandbox has no program, so sign-up names the recipe commands that make one.
     // Review round 2, C2-17: through a pipe the tips go to standard error.
     const said = h.err().replace(/\s+/g, ' ');
-    expect(said).toContain('siren recipes catalog lists ready-made setups');
-    expect(said).toContain('siren recipes show basic-affiliate-program > recipe.json, then make it with siren recipes apply recipe.json');
+    expect(said).toContain('siren recipe catalog lists ready-made setups');
+    expect(said).toContain('siren recipe catalog basic-affiliate-program > recipe.json, then make it with siren recipe apply recipe.json');
   });
 
   it('refuses sign-up without the terms accepted, before sending it', async () => {
@@ -383,10 +383,10 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
     expect(h.credentials().sessions[SANDBOX_BASE_URL]?.envFiles).toEqual({ [KEY]: join(h.cwd, '.env.sandbox') });
   });
 
-  it('says once, before sending, that a Siren in a container cannot reach an app on localhost, and names host.docker.internal', async () => {
+  it('says once, before sending, that a Siren elsewhere cannot reach an app on localhost (every-command run, round 2, B33)', async () => {
     const NOTE =
-      "siren: The app's url is on this machine's own address, which a Siren running in a container cannot reach. " +
-      'Use host.docker.internal in its place, and see "Running against your own Siren Cloud" in the README.\n';
+      "siren: The app's url is on this machine's own address, which sandbox.sirenaffiliates.com cannot reach, since it runs elsewhere. " +
+      'siren listen brings its requests here, or give the app an https url that reaches this machine.\n';
     for (const url of ['http://localhost:8787', 'http://127.0.0.1:8787/siren', 'http://localhost']) {
       const h = harness([appMissing(), reply(201, { ...app, rawKey: RAW_KEY, signingSecret: SIGNING_SECRET })], { env: { SIREN_APP_URL: url } });
       h.signedIn();
@@ -394,7 +394,7 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
       expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
       // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips follow the note on standard error.
       expect(h.err().startsWith(NOTE), h.err()).toBe(true);
-      expect(h.err().split("which a Siren running in a container cannot reach").length, url).toBe(2);
+      expect(h.err().split('cannot reach').length, url).toBe(2);
       // A new app's plan shows the address's scheme and host since CLI pass 1 (finding 6), and nothing after them.
       expect(h.printed().replaceAll(new URL(url).origin, ''), url).not.toContain(url);
     }
@@ -405,6 +405,15 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
       expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
       expect(h.err(), url).not.toContain('cannot reach');
     }
+  });
+
+  it('says a Siren in a container on this machine cannot reach localhost, and names host.docker.internal', async () => {
+    const LOCAL = 'http://localhost:8080/siren/v1';
+    const h = harness([appMissing(), reply(201, { ...app, rawKey: RAW_KEY, signingSecret: SIGNING_SECRET })], { env: { SIREN_APP_URL: 'http://localhost:8787', SIREN_BASE_URL: LOCAL } });
+    h.signedIn({ [LOCAL]: session({ baseUrl: LOCAL }) });
+    h.write('siren.app.json', exampleFile);
+    expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
+    expect(h.err()).toContain('which a Siren running in a container cannot reach. Use host.docker.internal in its place');
   });
 
   it('leaves the env file as it is when a later apply answers no secret, and says when this machine holds no key', async () => {
@@ -478,7 +487,8 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
     const unknown = harness([reply(200, { ...app, rawKey: RAW_KEY_2, signingSecret: SIGNING_SECRET_2 })]);
     unknown.signedIn();
     expect(await unknown.run(['apps', 'rotate-key', KEY, '--yes'])).toBe(1);
-    expect(unknown.http.requests).toHaveLength(0);
+    // Every-command run, B5: it reads the app, so an app Siren lacks reads as that, and rotates nothing.
+    expect(unknown.paths()).toEqual([`GET /apps/${KEY}`]);
     expect(unknown.err()).toContain('--app-file');
 
     const held = `SIREN_BASE_URL=http://localhost:33918/siren/v1\nSIREN_API_KEY=${RAW_KEY}\nSIREN_SIGNING_SECRET=${SIGNING_SECRET}\n`;
@@ -502,6 +512,8 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
 
   it('turns an app on and off, lists the apps and shows one', async () => {
     const h = harness([
+      // Review round 3, C3-7: off reads the app first, to say what waits on it.
+      reply(200, app),
       reply(200, { ...app, status: 'inactive' }),
       reply(200, app),
       reply(200, [app]),
@@ -516,9 +528,9 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
     const before = h.out().length;
     expect(await h.run(['apps', 'list', '--json']), h.err()).toBe(0);
 
-    expect(h.paths()).toEqual([`POST /apps/${KEY}/status`, `POST /apps/${KEY}/status`, 'GET /apps', `GET /apps/${KEY}`, 'GET /apps']);
-    expect(bodyOf(h.http.requests[0])).toEqual({ status: 'inactive' });
-    expect(bodyOf(h.http.requests[1])).toEqual({ status: 'active' });
+    expect(h.paths()).toEqual([`GET /apps/${KEY}`, `POST /apps/${KEY}/status`, `POST /apps/${KEY}/status`, 'GET /apps', `GET /apps/${KEY}`, 'GET /apps']);
+    expect(bodyOf(h.http.requests[1])).toEqual({ status: 'inactive' });
+    expect(bodyOf(h.http.requests[2])).toEqual({ status: 'active' });
     expect(h.out()).toContain(KEY);
     expect(h.out()).toContain('app:11');
     // Review round 2, C2-11 (Source 16956): Siren's record, with each time as ISO 8601 and its offset.
@@ -559,16 +571,20 @@ describe('apps-cli: siren apps requests, answer and resend', () => {
     const other = { ...row, id: 'apr_0123456789abcdef0123456789abcdef', appId: 9, status: 'delivered' };
     // The plain list reads the latest requests, then those that need attention (demo fix 2).
     const none = () => reply(200, { requests: [] });
+    // Review round 7: an open ask Siren sent is read whole, since only its sends say whether it waits on the app.
+    const whole = () => reply(200, { ...row, data: {}, answer: null, answeredByUser: null, attempts: [] });
     const h = harness([
       reply(200, [app]),
       reply(200, { requests: [row, other] }),
       none(),
       found(),
+      whole(),
       reply(200, [app]),
       // Siren keeps the list to the app with appId.
       reply(200, { requests: [row] }),
       none(),
       found(),
+      whole(),
       reply(200, [app]),
       none(),
     ]);
@@ -583,8 +599,9 @@ describe('apps-cli: siren apps requests, answer and resend', () => {
     expect(h.out().slice(before)).not.toContain(other.id.slice(4, 12));
 
     expect(await h.run(['apps', 'requests', '--attention']), h.err()).toBe(0);
-    expect(h.paths()).toEqual(['GET /apps', 'GET /apps/requests', 'GET /apps/requests', LOOKUP, 'GET /apps', 'GET /apps/requests', 'GET /apps/requests', LOOKUP, 'GET /apps', 'GET /apps/requests']);
-    expect(new URL(h.http.requests[9]!.url).searchParams.get('status')).toBe('needs_attention');
+    const read = `GET /apps/requests/${REQUEST}`;
+    expect(h.paths()).toEqual(['GET /apps', 'GET /apps/requests', 'GET /apps/requests', LOOKUP, read, 'GET /apps', 'GET /apps/requests', 'GET /apps/requests', LOOKUP, read, 'GET /apps', 'GET /apps/requests']);
+    expect(new URL(h.http.requests[11]!.url).searchParams.get('status')).toBe('needs_attention');
   });
 
   it('shows one request: the data Siren sent, each send, and what the app answered', async () => {
@@ -646,7 +663,8 @@ describe('apps-cli: siren apps requests, answer and resend', () => {
     h.write('answer.json', '{"outcome":"paid","reference":"acme-88"}');
     expect(await h.run(['apps', 'answer', REQUEST, '--file', 'answer.json']), h.err()).toBe(0);
 
-    expect(h.paths()).toEqual([`POST /apps/requests/${REQUEST}/answer`, LOOKUP, `POST /apps/requests/${REQUEST}/answer`, LOOKUP]);
+    // Review round 14, R14-1: a duplicate answer reads the request again, to tell an applied answer from a held one.
+    expect(h.paths()).toEqual([`POST /apps/requests/${REQUEST}/answer`, LOOKUP, `POST /apps/requests/${REQUEST}/answer`, LOOKUP, `GET /apps/requests/${REQUEST}`]);
     expect(bearer(h, 0)).toBe(`Bearer ${ACCESS_1}`);
     expect(bodyOf(h.http.requests[2])).toEqual({ outcome: 'paid', reference: 'acme-88' });
     expect(h.out()).toContain(`Answered ${REQUEST.slice(4, 12)}`);
@@ -688,7 +706,7 @@ describe('apps-cli: siren apps requests, answer and resend', () => {
     h.signedIn();
     expect(await h.run(['apps', 'answer', REQUEST, '--body', '{"outcome":"paid"}'])).toBe(1);
     expect(h.err()).toBe(
-      "siren: Siren refused the answer. Siren refused this answer for a reason this SDK does not know. Siren's code: made_up_refusal_code. Fix what it names, then answer again.\n",
+      `siren: Siren refused the answer. Siren refused this answer for a reason this SDK does not know. Siren's code: made_up_refusal_code. Run siren apps requests ${REQUEST} to see where it stands.\n`,
     );
   });
 

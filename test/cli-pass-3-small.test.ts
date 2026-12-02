@@ -71,7 +71,7 @@ describe('should-fix 12: the delete question names the organization and fits 80 
     h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
     expect(await h.run(['apps', 'delete', APP_KEY]), h.err()).toBe(0);
     expect(h.out()).toContain(`Deleting ${APP_KEY} from Acme (acme), sandbox can't be undone.\nIt revokes the key. Type ${APP_KEY} to delete it.`);
-    expect(h.prompts).toEqual(['Key: ']);
+    expect(h.prompts).toEqual(['App key: ']);
     for (const line of [...h.out().split('\n'), ...h.prompts]) expect([...line].length, line).toBeLessThanOrEqual(80);
   });
 });
@@ -90,11 +90,12 @@ describe('should-fix 14: login ends with what to do next', () => {
   });
 });
 
-describe("one-liner: a command's help names the global flags in one line", () => {
-  it('lists their names and points at siren --help, which explains them', async () => {
+describe("one-liner: a command's help leaves the global flags to siren --help (review round 3, C3-12)", () => {
+  it('names none of them, and siren --help explains them', async () => {
     const h = harness([]);
     expect(await h.run(['apps', 'list', '--help'])).toBe(0);
-    expect(h.out()).toContain('GLOBAL FLAGS\n  --sandbox, --live, --base-url, --org, --quiet, --verbose and --help work with\n  every command. siren --help explains them.\n');
+    expect(h.out()).not.toContain('GLOBAL FLAGS');
+    expect(h.out()).not.toContain('LEARN MORE');
     expect(h.out()).not.toContain('Skip the logo animation');
     const top = harness([]);
     expect(await top.run(['--help'])).toBe(0);

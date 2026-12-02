@@ -1,8 +1,8 @@
 # Slice C16-3 in the Node SDK: transaction filters
 
-Siren's slice C16-3 lets an app filter a sale's lines. A program or a
-distributor that picks the app's feature gets asked once per sale, and the
-app answers which of the sale's own lines count. Siren's catalog calls the
+Siren's slice C16-3 lets an app filter a transaction's lines. A program or a
+distributor that picks the app's feature gets asked once per transaction, and the
+app answers which of the transaction's own lines count. Siren's catalog calls the
 feature a transaction compiler. The SDK learns the kind, its readable name,
 the typed shape of its ask and answer, and the typing of
 `apps.requestHandler().on()` for it. No call or route changes.
@@ -25,18 +25,18 @@ own pkt/apps-c16-3 branches.
 
 ## The question
 
-Siren asks once per sale for each program or distributor that picks the
+Siren asks once per transaction for each program or distributor that picks the
 filter. The subject id is `{opportunityId}:{programId}:t{transactionId}` for a
 program's lines (`programLines`) and `{distributorId}:t{transactionId}` for a
 distributor's (`distributorLines`). The SDK types the data only.
 
 The data carries `for` (`program` or `distributor`, an id and a name),
 `transaction` (its id, `units`, and the same `AppCurrency` the incentive
-resolver's question carries), the sale's own `lines`, `distribution` and
+resolver's question carries), the transaction's own `lines`, `distribution` and
 `refundDistribution`. Each line has an `id`, a `type` (`lineItem`, `discount`,
 `fee`, `shipping` or `tax`), a `name`, a whole `quantity`, a unit `value` as a
 stored whole number in the transaction's units, and a `productId` or null.
-`distribution` is null for a program and the period the sale's value lands
+`distribution` is null for a program and the period the transaction's value lands
 in for a distributor. `refundDistribution` is null, or the later period a
 refund came in while the ask was open.
 

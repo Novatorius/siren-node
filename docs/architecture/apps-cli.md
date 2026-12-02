@@ -184,7 +184,7 @@ apr_xyz` exited 1 with the SDK's line, which named `apps.requests.answer()` (e2e
 
 ### Recipes
 
-`siren recipes` (src/cli/commands/recipes.ts) sends Siren's recipe routes through
+`siren recipe` (src/cli/commands/recipes.ts) sends Siren's recipe routes through
 `siren.recipes` (src/resources/recipes.ts), read from Siren feat/apps 76d5bbdf83,
 lib/Recipes/Service/Rest. Siren serves them to a signed-in session only, so each command is
 `sessionOnly`. `preview` is the check, since Siren's validation also refuses a store integration
@@ -663,11 +663,11 @@ its package.json takes this package by `file:` (AP-A646).
   file must hold `SIREN_BASE_URL`, `SIREN_API_KEY` and `SIREN_SIGNING_SECRET` (AP-A645).
 - `server.mjs` starts after `apply`, reads the env file through `loadAppEnv`, builds its `Siren`
   from that file's address and key, and listens on `PORT`, 8787 by default.
-- `sale.mjs` holds `sendSale(siren, { collaborator, total, currency, externalId })`. It records a
-  visit for the collaborator, `events.siteVisited`, which answers the opportunity id, then a sale on
+- `transaction.mjs` holds `sendTransaction(siren, { collaborator, total, currency, externalId })`. It records a
+  visit for the collaborator, `events.siteVisited`, which answers the opportunity id, then a transaction on
   that opportunity, `events.sale` with `source` `acme-example` and no `test` flag, as a store sends
-  one. `send-sale.mjs` runs it with the app's own key from the env file:
-  `npm run send-sale -- tracking:<code> [total]` (AP-A643).
+  one. `send-transaction.mjs` runs it with the app's own key from the env file:
+  `npm run send-transaction -- tracking:<code> [total]` (AP-A643).
 - The app declares the scopes `event:site-visited` and `event:sale`. Ingestion on
   `/event/{slug}` needs `event:{slug}` (saas/Auth/ApiKeyScopeMiddleware.php, and
   `ApiKey::hasEventScope()`, which also wants the exact scope for a slug a connected site
@@ -714,7 +714,7 @@ name starts with `apps-cli`.
 | test/cli-build.test.ts | 4 | | cli-session |
 | test/cli-commands.test.ts, `apps init, apply and the app key` | 9 | 1 new (rotate's refusal and other-Siren line), 4 changed (first apply, later apply, rotate, delete) | cli-apply |
 | test/cli-commands.test.ts, `apps requests, answer and resend` | 6 | | cli-requests |
-| test/apps-example.test.ts | 8 | 3 new (env file, sale, scopes and windows) | example-app |
+| test/apps-example.test.ts | 8 | 3 new (env file, transaction, scopes and windows) | example-app |
 | test/docs-apps-cli.test.ts | 12 | 1 new (thirteen), 2 changed (drop by `id`, Changed) | docs |
 
 The Siren answers the tests fake sit in test/apps-siren-answers.ts, each citing its Siren file and
@@ -870,8 +870,8 @@ OK   saved-path-relative: caught (expected caught)
 OK   delete-open-asks-off: caught (expected caught)
 OK   example-env-guesses: caught (expected caught)
 OK   example-env-unchecked: caught (expected caught)
-OK   example-sale-is-test: caught (expected caught)
-OK   example-sale-no-opportunity: caught (expected caught)
+OK   example-transaction-is-test: caught (expected caught)
+OK   example-transaction-no-opportunity: caught (expected caught)
 OK   example-scope-missing: caught (expected caught)
 OK   example-window-long: caught (expected caught)
 OK   example-split-window-default: caught (expected caught)
@@ -888,7 +888,7 @@ The finished branch holds every packet's code, so each packet's implementer rewr
 of its own guards. Four were still stale at the end and were rewritten: the three example mutations
 written against the scratch handler, and `docs-drop-by-key`, whose sentence the README wraps. Two
 more prove the example's own unit tests: `example-inflight-twice` (a repeat that arrives while the
-first answer is on its way) and `example-sale-unattributed` (a visit with no opportunity). The list
+first answer is on its way) and `example-transaction-unattributed` (a visit with no opportunity). The list
 holds 179 mutations.
 
 Run offline under the heavy lock, the first pass scored 178 of 179. `docs-changelog-sandbox`
@@ -934,8 +934,8 @@ It needs Node 18.3 or later, a checkout of the siren-node pull request's branch,
 | 4 | In a second terminal: `cloudflared tunnel --url http://localhost:8787`. Back in the first: `export SIREN_APP_URL=<the https address it printed>` | A `https://<words>.trycloudflare.com` address | none, cloudflared |
 | 5 | `siren apps apply` | The plan, then `✓ Made acme-payouts in <org>` with a `Key` row (`sk_test_<8 hex>… in .env.sandbox, with its signing secret`), one row per feature with its `app:{id}`, `URL from  SIREN_APP_URL`, the next step `siren apps requests --follow`, a line for each feature nothing picks yet with the recipe line that picks it (review round 1, C3), and the env file the handler loads. No key, secret or url is printed. | cli-app-file, cli-apply, sdk-apps |
 | 6 | `npm start` | `Acme example app on http://localhost:8787, for <address> (<folder>/.env.sandbox).` | example-app |
-| 7 | In the dashboard, signed in with the same email and password: make a program with a sale reward, pick "Acme: Tell the CRM" among its post-conversion actions and "Acme: Acme split" as its distributor's resolver, and add a collaborator with a tracking code. Open Webhooks. | The three Acme features in the pickers, and the app's subscription marked as managed by the app | Siren slices 1, 3 (claim C3), 4 and 11, not this slice |
-| 8 | `npm run send-sale -- tracking:<code> 49` | `Sent a sale of 49 USD through <folder>/.env.sandbox: Siren made 1 conversion on opportunity <id>.` A sale no program pays for prints `Siren recorded it on opportunity <id> and made no conversion (no_program).` and Siren's message, which is what step 7 skipped gives (capture events-sale-200-no-program). | example-app |
+| 7 | In the dashboard, signed in with the same email and password: make a program with a transaction obligation, pick "Acme: Tell the CRM" among its post-conversion actions and "Acme: Acme split" as its distributor's resolver, and add a collaborator with a tracking code. Open Webhooks. | The three Acme features in the pickers, and the app's subscription marked as managed by the app | Siren slices 1, 3 (claim C3), 4 and 11, not this slice |
+| 8 | `npm run send-transaction -- tracking:<code> 49` | `Sent a transaction of 49 USD through <folder>/.env.sandbox: Siren made 1 conversion on opportunity <id>.` A transaction no program pays for prints `Siren recorded it on opportunity <id> and made no conversion (no_program).` and Siren's message, which is what step 7 skipped gives (capture events-transaction-200-no-program). | example-app |
 | 9 | Approve the conversion in the dashboard. Then `siren apps requests --follow`, and in another terminal `siren apps requests <id>` for the tell | The tell's line going from `sent` to `delivered`. The single request shows the send, `HTTP 200`, the app's answer and the body Siren sent. Ctrl-C ends `--follow` with exit 130. | cli-requests, Siren slices 2 and 3 |
 | 10 | Close the program's distribution with slice 4's test route (claim C7) | `--follow` shows the ask `sent`, then `answered`, then `applied`. The server logs the answer, and the distribution completes with the app's shares. | example-app, sdk-verify, sdk-answer, Siren slice 4 |
 | 11 | With slice 5 only: pick "Acme: Acme ledger" on an autofulfiller and run a payout through it | The payout waits, then shows as paid with reference `acme-<payout id>` | example-app, Siren slice 5 |
@@ -976,7 +976,7 @@ A later lane runs this against a local sandbox Cloud. Nothing here ran it.
    at it ends the command and leaves the terminal echoing again.
 6. In examples/apps/acme of this checkout: `SIREN_APP_URL=http://host.docker.internal:8787 npx @novatorius/siren apps apply`.
    Check .env.sandbox holds an `sk_test_` key, and that no key, secret or url was printed.
-7. `npm install && npm start`, then `npm run send-sale -- tracking:<code> 49` for a collaborator
+7. `npm install && npm start`, then `npm run send-transaction -- tracking:<code> 49` for a collaborator
    made in the sandbox dashboard, and run the walk above from step 7.
 8. `npx @novatorius/siren apps requests --follow` shows the ask go from `sent` to `answered` to `applied`.
    `npx @novatorius/siren apps requests <id>` shows the send, the 200 and the body.
@@ -1062,7 +1062,7 @@ Each item of the audit, taken or declined, with its reason.
 
 | Item | Taken or declined |
 | --- | --- |
-| M1, the walk | Taken. "The founder's walk", with a sale script, the app's own scopes and one-minute windows. |
+| M1, the walk | Taken. "The founder's walk", with a transaction script, the app's own scopes and one-minute windows. |
 | M2, plain http | Taken. Only the three local hosts take http, for `--base-url` and `SIREN_BASE_URL` (AP-A632). |
 | M3, filling from the environment | Taken. Only `url`, only `SIREN_APP_` names, never printed or written back (AP-A633). |
 | S1, the answer retried | Taken. Sent once, and the caller resends the same answer (AP-A630). |
@@ -1078,7 +1078,7 @@ Each item of the audit, taken or declined, with its reason.
 | N3, read the code first | Taken. `appErrorCode()`. |
 | N4, description required and recipes' addresses | Taken. A test case refuses a file with no `description`, and the slice 12 claim says how a shared recipe carries an address. |
 | N5, the hidden prompt | Taken. Checkpoint step 5 checks it by hand. |
-| N6, the command list | Nothing to do. The audit judged the list close to the smallest, and the walk's sale is a script, not a command. |
+| N6, the command list | Nothing to do. The audit judged the list close to the smallest, and the walk's transaction is a script, not a command. |
 | N7, the bin name | Taken as a note. The `siren` link in a project's node_modules/.bin can collide with another package's `siren` bin, and npm warns when it does. The package keeps the name the design gives it. |
 | N8, docs, parity and fakes | Taken. The docs test asserts the CHANGELOG names the `new Siren()` change under Changed and the parity intro counts thirteen methods, and the docs packet writes both. The Siren answers moved to test/apps-siren-answers.ts, each citing its Siren file and line. The JSON reader has its own tests. The pinned read order of `apps requests` stays, as the note states it. |
 
@@ -1140,7 +1140,7 @@ side.
    **cli-requests**, after cli-session, sdk-requests and sdk-answer: src/cli/commands/requests.ts
    with `apps requests`, `answer` and `resend` (6).
    **example-app**, after sdk-verify and sdk-answer: examples/apps/acme/handler.mjs, env.mjs and
-   sale.mjs, with server.mjs and send-sale.mjs as written (8).
+   transaction.mjs, with server.mjs and send-transaction.mjs as written (8).
    All three run side by side.
 4. **docs**, last: the README's `## Siren apps` section with the drop-by-`id` sentence, its
    `## Command-line tool` section, the parity intro's "thirteen methods", the CHANGELOG under
@@ -1156,7 +1156,7 @@ read on `feat/apps` at 27169452a.
 
 ### 1. The amount in a tell
 
-Both tells now carry the reward's currency beside its value (AppActionSubjects.php lines 34 to 41,
+Both tells now carry the obligation's currency beside its value (AppActionSubjects.php lines 34 to 41,
 128 to 137 and 179 to 190). `reward` on an approved conversion is `{ value, units, currency }` or
 null, and `allocation` on a completed allocation gains `currency`. `currency` is
 `CurrencyAdapter::toArray()`: `id`, `symbol`, `position`, `name`, `scale`, `decimalPlaces` and

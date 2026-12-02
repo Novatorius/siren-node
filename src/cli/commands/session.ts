@@ -2,10 +2,11 @@ import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SirenError } from '../../errors';
 import { APP_FILE_NAME } from '../app-file';
-import { contextOf, jwtClaim, notSignedIn, planRefusal, tokenFrom, tokenRefusal } from '../context';
+import { contextOf, jwtClaim, notSignedIn, planRefusal, tokenCheckRefusal, tokenFrom } from '../context';
 import type { CommandContext, CommandInput } from '../context';
+import type { StoredMembership } from '../credentials';
 import type { CliIo } from '../io';
-import { findOrg, orgList } from '../org';
+import { findOrg, membershipsOf, notAMember, orgList } from '../org';
 import { SANDBOX_BASE_URL } from '../../http';
 import { clean, styleFor, unbroken } from '../style';
 import { loginView, passwordView } from '../login-view';
@@ -13,7 +14,7 @@ import type { LoginEnd } from '../login-view';
 import type { Style } from '../style';
 import { DeviceSignIn, PasswordSignIn, askLine, readPassword } from '../session-auth';
 import type { Edition, EmailConfirmationWindow, LoginResult, Membership, PersonalToken, SessionTokens } from '../session-auth';
-import { CliRefusal, CliUsageError, assertEditionAllowed, assertSessionMatches, hostName, httpDetail } from '../targets';
+import { CliRefusal, CliUsageError, assertEditionAllowed, assertSessionMatches, assertTokenTarget, hostName, httpDetail } from '../targets';
 
 /*
  * `siren signup`, `login`, `logout`, `orgs` and `use`: signing a person in
@@ -115,7 +116,7 @@ async function signupHeld(input: CommandInput): Promise<number> {
       edition === 'production'
         ? []
         : [
-            `A new sandbox has no program yet. ${run.commandAfterSignIn('recipes catalog')} lists ready-made setups. Save one with ${run.commandAfterSignIn('recipes show basic-affiliate-program')} > recipe.json, then make it with ${run.commandAfterSignIn('recipes apply recipe.json')}.`,
+            `A new sandbox has no program yet. ${run.commandAfterSignIn('recipe catalog')} lists ready-made setups. Save one with ${run.commandAfterSignIn('recipe catalog basic-affiliate-program')} > recipe.json, then make it with ${run.commandAfterSignIn('recipe apply recipe.json')}.`,
           ],
   });
   const pending = confirmationLine(registered.emailConfirmation ?? registered.tokens.emailConfirmation, io.now());
@@ -172,8 +173,11 @@ async function loginHeld(input: CommandInput): Promise<number> {
     throw new CliUsageError('--email goes with --password or --password-stdin. With neither, you log in in the browser.');
   }
   if (browser && (!io.interactive || inCi(io.env))) {
+    // Every-command run, round 2, B42: with SIREN_TOKEN set already, the line never says to set it.
     throw new CliUsageError(
-      'There is no terminal here to approve a login from. Set SIREN_TOKEN to a personal access token from the Siren dashboard, or pass --password-stdin and --email.',
+      tokenFrom(io.env) !== undefined
+        ? 'There is no terminal here to approve a login from. SIREN_TOKEN is set, so commands use it already. To log in as well, pass --password-stdin and --email.'
+        : 'There is no terminal here to approve a login from. Set SIREN_TOKEN to a personal access token from the Siren dashboard, or pass --password-stdin and --email.',
     );
   }
   if (!browser) {
@@ -349,14 +353,20 @@ export async function whoami(input: CommandInput): Promise<number> {
   const session = await run.store.get(run.target.baseUrl);
   if (session === null) throw await notSignedIn(run.store, run.target, run.command('login'));
   const edition = session.edition === 'production' ? 'live' : 'sandbox';
+  // Every-command run, B1: the organization the other commands act in, which --org, SIREN_ORG and the app file
+  // choose, and none when several are kept and nothing names one, since those commands then refuse or ask.
+  const memberships = membershipsOf(session);
+  const picked = await run.orgPicked(memberships);
+  if (typeof picked === 'object' && 'missing' in picked) throw notAMember(picked.missing, memberships, run.command('orgs'));
+  const org = picked === 'several' ? undefined : picked;
   if (input.values.json === true) {
     run.print(
       JSON.stringify(
         {
           source: 'session',
           email: session.email,
-          org: { id: session.orgId, name: session.orgName, slug: session.orgSlug ?? null },
-          role: session.role,
+          org: org === undefined ? null : { id: org.orgId, name: org.orgName, slug: org.orgSlug || null },
+          role: org === undefined ? session.role : org.role,
           baseUrl: run.target.baseUrl,
           edition,
           sessionFile: run.store.path,
@@ -368,26 +378,34 @@ export async function whoami(input: CommandInput): Promise<number> {
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);
-  const others = (session.memberships ?? []).filter((membership) => membership.orgId !== session.orgId).map((membership) => clean(membership.orgSlug || String(membership.orgId)));
+  const slugOf = (membership: StoredMembership) => clean(membership.orgSlug || String(membership.orgId));
+  const others = memberships.filter((membership) => membership.orgId !== org?.orgId).map(slugOf);
   const rows: Array<readonly [string, string]> = [
-    ['Org', `${clean(session.orgName)} (${session.orgSlug ? clean(session.orgSlug) : session.orgId}) · ${clean(session.role)}`],
-    ...(others.length > 0 ? [['Also in', others.join(', ')] as const] : []),
+    ...(org === undefined
+      ? [['Org', 'none named'] as const, ['Yours', others.join(', ')] as const]
+      : [
+          ['Org', `${clean(org.orgName)} (${slugOf(org)}) · ${clean(org.role)}`] as const,
+          ...(others.length > 0 ? [['Also in', others.join(', ')] as const] : []),
+        ]),
     ['Siren', sirenRow(out, run.target.baseUrl, edition)],
     // Review round 1, C27: in a terminal, ~ stands for the home folder, so the path fits the line.
     ['Session', out.rich ? homeShort(run.store.path, input.io.env.HOME) : run.store.path],
   ];
   run.print(out.report({ headline: `Logged in as ${out.bold(clean(session.email))}`, rows }).replace(/\n$/, ''));
+  if (org === undefined) run.aside(out, out.next('Each command picks one with --org <slug>, SIREN_ORG, or "org" in siren.app.json.'));
   return 0;
 }
 
 /** `whoami` with SIREN_TOKEN set: what Siren says about the token, which no command line flag hides. */
 async function whoamiToken(run: CommandContext, token: string, json: boolean): Promise<number> {
+  // Navigator problem 11684: the token goes only to the Siren it was paired with.
+  assertTokenTarget(run.target, run.io.env);
   const edition = (await run.targetEdition()) === 'production' ? 'live' : 'sandbox';
   let about: PersonalToken;
   try {
     about = await run.auth.personalToken(token);
   } catch (error) {
-    throw tokenRefusal(error, run.command('login')) ?? error;
+    throw tokenCheckRefusal(error, run.command('login')) ?? error;
   }
   const expires = about.expiresAt === null ? null : about.expiresAt.slice(0, 10);
   if (json) {
@@ -442,6 +460,13 @@ export async function orgs(input: CommandInput): Promise<number> {
   });
   const width = style.rich ? style.width : Number.POSITIVE_INFINITY;
   for (const line of style.table(['', 'ORG', 'NAME', 'ROLE'], rows, width)) run.print(line);
+  // Every-command run, B3: a name that is none of these says so, and exits 1 as every other command would.
+  const picked = await run.orgPicked(memberships.map(({ orgId, orgName, orgSlug, role }) => ({ orgId, orgName, orgSlug, role })));
+  if (typeof picked === 'object' && 'missing' in picked) {
+    const where = picked.missing.source === 'file' ? `"org" in ${picked.missing.from}` : picked.missing.from;
+    run.aside(style, `${where} names ${clean(picked.missing.name)}, and you are not in it.`);
+    return 1;
+  }
   if (inUse === undefined && memberships.length > 1) {
     if (style.rich) run.print('');
     run.aside(style, style.next('Each command picks one with --org <slug>, SIREN_ORG, or "org" in siren.app.json.'));

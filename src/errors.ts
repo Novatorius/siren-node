@@ -179,10 +179,40 @@ export const AppErrorCode = {
   NotNeedingAttention: 'app_request_not_needing_attention',
   /**
    * 409 from the answer route: Siren stopped waiting for this ask. An
-   * incentive resolver's ask is dropped 24 hours after its sale's reward
+   * incentive resolver's ask is dropped 24 hours after its transaction's obligation
    * began to wait, and Siren then takes no answer to it.
    */
   Dropped: 'app_request_dropped',
+  /**
+   * 409 from the answer route: the program the ask's transaction waits on is in the
+   * trash, so Siren used no answer and keeps the ask open until the program
+   * is restored or purged (Siren PR 1188, 4ceacdc60d). A purge drops it.
+   */
+  ProgramTrashed: 'app_request_program_trashed',
+  /**
+   * 409 from the answer and resend routes: the program the ask's transaction waits
+   * on is off, so an answer would pay nothing, and Siren used none and sent
+   * nothing (Siren PR 1188, f639f0922a). A program restored from the trash
+   * comes back off. The ask keeps waiting. `data.next` says what comes
+   * after, as one of {@link AppRequestNext}, and `data.status` is the ask's
+   * status.
+   */
+  ProgramInactive: 'app_request_program_inactive',
+  /**
+   * 409 from a change that would strand open app requests (Siren PR 1188,
+   * 76a3212fa0): a program save that moves the program off a feature its
+   * asks wait on, archiving or deleting a feature with open asks or tells
+   * not yet delivered, and a program's permanent delete. `data.count` counts
+   * them, and `data.requests` lists the first 20, each as
+   * `{ id, mode, feature, saleId }`, with `saleId` null where no transaction waits.
+   * A person answers or closes each ask, and sends each tell again or
+   * closes it, then makes the change again.
+   */
+  RequestsWaiting: 'app_requests_waiting',
+  /** 409 from the answer route: a person closed the request without an obligation, so Siren went on without an answer (Siren PR 1188, A4-4). */
+  RequestClosed: 'app_request_closed',
+  /** 409 from the answer route: the request's feature is archived, so Siren holds the request for a person and uses no answer (Siren PR 1188, A4-1). */
+  FeatureArchived: 'app_feature_archived',
   /** 422 from the answer route: not a JSON object, over 16 KB, a tell, or an answer the feature's kind refuses. */
   AnswerInvalid: 'app_answer_invalid',
   /**
@@ -196,6 +226,10 @@ export const AppErrorCode = {
   AnswerForbidden: 'app_answer_forbidden',
   /** 409 from the resend route: the request is applied, or it would be sent and its app is off. */
   NotResendable: 'app_request_not_resendable',
+  /** 409 from the close route: the request is not open, holds the app's answer, or is a kind Siren can't close. */
+  NotClosable: 'app_request_not_closable',
+  /** 409 from the close route: the request's records are busy. Send again. */
+  RequestBusy: 'app_request_busy',
   /** 409 `data.reason` from `DELETE /apps/{key}`: a record still selects one of the app's features, or an ask is open. */
   AppInUse: 'app_in_use',
   /** 403 `data.reason` from declaring or turning on an app: the plan has no room for another active app. */
@@ -234,6 +268,50 @@ export const AppErrorCode = {
 
 /** Union of the {@link AppErrorCode} strings. */
 export type AppErrorCode = (typeof AppErrorCode)[keyof typeof AppErrorCode];
+
+/**
+ * What comes next for an ask Siren refused an answer or a resend for,
+ * because its transaction's program is in the trash or off: `data.next` on 409
+ * `app_request_program_trashed` and `app_request_program_inactive` (Siren
+ * PR 1188, f639f0922a). An `*_answer` value means a person answers once the
+ * program can pay, `*_await_app` that Siren then waits for the app's
+ * answer, and `*_resend` that the person sends the request again. A
+ * resend that would ask an app that is off gets `*_app_on_resend`, which
+ * turns the app on before the send (PR 1188, b01ac33a3c).
+ */
+export const AppRequestNext = {
+  RestoreTurnOnAnswer: 'restore_turn_on_answer',
+  RestoreTurnOnAwaitApp: 'restore_turn_on_await_app',
+  RestoreTurnOnResend: 'restore_turn_on_resend',
+  RestoreTurnOnAppOnResend: 'restore_turn_on_app_on_resend',
+  TurnOnAnswer: 'turn_on_answer',
+  TurnOnAwaitApp: 'turn_on_await_app',
+  TurnOnResend: 'turn_on_resend',
+  TurnOnAppOnResend: 'turn_on_app_on_resend',
+} as const;
+
+/**
+ * How a person clears an open request a strand refusal lists, from
+ * `requests[].next` on 409 `app_requests_waiting` and `app_in_use` (Siren
+ * PR 1188, b01ac33a3c): one of {@link AppRequestNext} for an ask whose
+ * transaction's program is off or in the trash, or one of these. `answer` is an
+ * ask a person answers, `await_app` one the app still owes, `await_apply`
+ * one whose answer Siren is applying, `resend` a tell, or an ask that
+ * holds an answer, and `app_on_resend` a tell whose app is off.
+ */
+export const AppRequestClearing = {
+  Answer: 'answer',
+  AwaitApp: 'await_app',
+  AwaitApply: 'await_apply',
+  Resend: 'resend',
+  AppOnResend: 'app_on_resend',
+} as const;
+
+/** Union of the {@link AppRequestClearing} strings. */
+export type AppRequestClearing = (typeof AppRequestClearing)[keyof typeof AppRequestClearing];
+
+/** Union of the {@link AppRequestNext} strings. */
+export type AppRequestNext = (typeof AppRequestNext)[keyof typeof AppRequestNext];
 
 /**
  * The machine-readable code of an error from an app route: the error's
@@ -512,7 +590,7 @@ export class PolicyError extends PermissionError {
   }
 }
 
-/** 404 — resource not found (e.g. refund for an unknown sale). */
+/** 404 — resource not found (e.g. refund for an unknown transaction). */
 export class NotFoundError extends SirenError {
   constructor(message: string, details: SirenErrorDetails = {}) {
     super(message, { ...details, statusCode: details.statusCode ?? 404 });

@@ -40,15 +40,15 @@ describe('the plan gives old and new values', () => {
   it('a feature: each field from what to what', () => {
     const lines = appChanges(have(), { ...base, features: [notify({ name: 'Tell the CRM, now', description: 'New.' }), ledger({ currencies: ['usd', 'eur'], answerWindowMinutes: 5 })] }).lines;
     expect(lines).toEqual([
-      'changes feature notify-crm, Post-conversion action (postConversionAction): name "Tell the CRM" becomes "Tell the CRM, now", description none becomes "New."',
-      'changes feature acme-ledger, Payout method (payoutMethod): currencies (adds EUR), answer window 1 becomes 5 minutes',
+      'changes feature notify-crm (postConversionAction): name "Tell the CRM" becomes "Tell the CRM, now", description none becomes "New."',
+      'changes feature acme-ledger (payoutMethod): currencies (adds EUR), answer window 1 becomes 5 minutes',
     ]);
   });
 
   it('an answer window set or cleared says none for the side without one', () => {
     expect(appChanges(have(), { ...base, features: [notify({ answerWindowMinutes: 30 }), ledger({ answerWindowMinutes: undefined })] }).lines).toEqual([
-      'changes feature notify-crm, Post-conversion action (postConversionAction): answer window none becomes 30 minutes',
-      'changes feature acme-ledger, Payout method (payoutMethod): answer window 1 minute becomes none',
+      'changes feature notify-crm (postConversionAction): answer window none becomes 30 minutes',
+      'changes feature acme-ledger (payoutMethod): answer window 1 minute becomes none',
     ]);
   });
 });

@@ -1,6 +1,6 @@
 # Siren SDK for Node.js
 
-Answer Siren from your own app, record affiliate and incentive events, and verify signed webhooks, in a few lines of TypeScript.
+Answer Siren from your own app, record collaborator and incentive events, and verify signed webhooks, in a few lines of TypeScript.
 
 [![npm version](https://img.shields.io/npm/v/@novatorius/siren.svg)](https://www.npmjs.com/package/@novatorius/siren)
 [![CI](https://github.com/Novatorius/siren-node/actions/workflows/ci.yml/badge.svg)](https://github.com/Novatorius/siren-node/actions/workflows/ci.yml)
@@ -9,11 +9,11 @@ Answer Siren from your own app, record affiliate and incentive events, and verif
 
 ## What is Siren?
 
-[Siren](https://sirenaffiliates.com) is headless affiliate and incentive tracking for any commerce
-stack. It tracks the full lifecycle from customer interaction to payout — clicks, sales, signups,
-course completions — and computes rewards from flexible rules you define. Affiliate programs,
-referral programs, partner and reseller commissions, creator royalties, sales commissions, and
-loyalty rewards all run on the same engine.
+[Siren](https://sirenaffiliates.com) is headless collaborator and incentive tracking for any commerce
+stack. It tracks the full lifecycle from customer interaction to payout — clicks, transactions, signups,
+course completions — and computes obligations from flexible rules you define. Collaborator programs,
+referral programs, collaborator and reseller commissions, creator royalties, transaction commissions, and
+loyalty obligations all run on the same engine.
 
 ## How Siren talks to your app
 
@@ -141,14 +141,14 @@ import { appRequest } from '@novatorius/siren/testing'
 const siren = new Siren()
 const answers = siren.apps.requestHandler()
 // FeatureKind.IncentiveResolver shows "Attribution model" on hover, the name Siren's screens use.
-answers.on(FeatureKind.IncentiveResolver, 'split-the-reward', ({ data }) => ({
+answers.on(FeatureKind.IncentiveResolver, 'split-the-obligation', ({ data }) => ({
   outcome: 'rewards',
   units: data.pool.units,
   rewards: siren.apps.splitPool(data.pool, data.conversions.map((conversion) => [conversion.conversionId, conversion.score])),
 }))
 
 // A signed ask with Siren's sample question. simulate() runs the handler and posts nothing.
-const { status, answer, error } = await answers.simulate(appRequest(FeatureKind.IncentiveResolver, 'split-the-reward'))
+const { status, answer, error } = await answers.simulate(appRequest(FeatureKind.IncentiveResolver, 'split-the-obligation'))
 assert.equal(status, 200)
 assert.equal(error, null)
 assert.deepEqual(answer?.rewards, { 1042: 900, 1043: 600 })
@@ -438,12 +438,12 @@ one. A tell tells the app something happened. An ask waits for the app's answer.
 | Custom event (`customEvent`) | a program or a distributor | Nothing. The app sends Siren the event. |
 | Metric calculation (`metricCalculation`) | a distributor's metric type | An ask to score each metric, answered `{ outcome: 'scores', results }`. |
 | Customer filter for distributors (`metricFilter`) | a distributor | An ask whether each collaborator's metric counts, answered `allow` or `suppress`. |
-| Attribution model (`incentiveResolver`) | a program | An ask to split each sale's reward, answered `{ outcome: 'rewards', units, rewards }`. |
-| Incentive structure (`incentiveType`) | a program, as its incentive type | An ask which engagements each sale, lead or renewal converts and the pool, answered `{ outcome: 'award', units, pool, engagementIds }` or `{ outcome: 'none' }`. |
+| Attribution model (`incentiveResolver`) | a program | An ask to split each transaction's obligation, answered `{ outcome: 'rewards', units, rewards }`. |
+| Incentive structure (`incentiveType`) | a program, as its incentive type | An ask which engagements each transaction, lead or renewal converts and the pool, answered `{ outcome: 'award', units, pool, engagementIds }` or `{ outcome: 'none' }`. |
 | Engagement calculation (`engagementCalculation`) | a program's engagement type | An ask who earns each engagement, answered `{ outcome: 'engagements', results }`. |
 | Customer filter for programs (`engagementFilter`) | a program | An ask whether each engagement may be made, answered `allow` or `suppress`. |
 | Program group structure (`programGroupSorter`) | a program group | An ask for the order to try the group's programs in, answered `{ outcome: 'sorted', programIds }`. |
-| Transaction filter (`transactionFilter`) | a program or a distributor | An ask for which of each sale's lines count, answered `{ outcome: 'filtered', include }`. |
+| Transaction filter (`transactionFilter`) | a program or a distributor | An ask for which of each transaction's lines count, answered `{ outcome: 'filtered', include }`. |
 | Collaborator group structure (`collaboratorGroupStructure`) | a collaborator group | An ask for the group's shape on each cascade trigger, answered a chain or a tree. |
 
 Each kind's readable name is the `name` Siren's registry gives it, which `apps.kinds()` reads and
@@ -504,18 +504,18 @@ answers.on('distributionResolver', 'split-by-score', ({ data }) => ({
 
 ### Attribution model (`incentiveResolver`)
 
-Siren's code calls this an incentive resolver. An ask, sent when a sale, renewal or lead converts in
+Siren's code calls this an incentive resolver. An ask, sent when a transaction, renewal or lead converts in
 a program that picks it. The question is `IncentiveResolverQuestion`: the `program`, the `conversionType`,
-the `transaction` (null for a lead), the reward `pool` as a stored whole number, and the
+the `transaction` (null for a lead), the obligation `pool` as a stored whole number, and the
 `conversions`, one per collaborator with their engagement `score`. `reason` is `sale` while the
-rewards are not made yet, and `refund` when a partial refund asks again about rewards already made.
+obligations are not made yet, and `refund` when a partial refund asks again about obligations already made.
 The answer is `IncentiveResolverAnswer`: the pool's `units`, and in `rewards` every `conversionId` of the
 question as text, each a whole number of 0 or more or null for a collaborator who earns nothing.
-The rewards may add up to more than the pool. Siren refuses any other key, a missing one, or a
-negative or fractional reward with 422 `app_answer_invalid`.
+The obligations may add up to more than the pool. Siren refuses any other key, a missing one, or a
+negative or fractional obligation with 422 `app_answer_invalid`.
 
 ```js
-answers.on('incentiveResolver', 'split-the-reward', ({ data }) => ({
+answers.on('incentiveResolver', 'split-the-obligation', ({ data }) => ({
   outcome: 'rewards',
   units: data.pool.units,
   rewards: siren.apps.splitPool(data.pool, data.conversions.map((conversion) => [conversion.conversionId, conversion.score])),
@@ -523,13 +523,13 @@ answers.on('incentiveResolver', 'split-the-reward', ({ data }) => ({
 ```
 
 On Siren's sample question, a pool of 1500 with scores 60 and 40, this answers
-`{ '1042': 900, '1043': 600 }`. The rewards wait for the answer, and Siren waits at most 24 hours
-from when the sale's reward began to wait, or from the refund for a refund's ask. Then a sale's
-collaborators get no reward, and a refund cuts the rewards already made by the share refunded.
+`{ '1042': 900, '1043': 600 }`. The obligations wait for the answer, and Siren waits at most 24 hours
+from when the transaction's obligation began to wait, or from the refund for a refund's ask. Then a transaction's
+collaborators get no obligation, and a refund cuts the obligations already made by the share refunded.
 
 ### Incentive structure (`incentiveType`)
 
-Siren's code calls this an incentive type. An ask, sent when a sale, renewal or lead reaches a
+Siren's code calls this an incentive type. An ask, sent when a transaction, renewal or lead reaches a
 program whose incentive type picks it, for a conversion its `conversionTypes` setting lists. The
 question is `IncentiveTypeQuestion`: the `program` with its `units`, the `conversionType`, the
 `opportunity`, the `transaction` (null for a lead, which names its `binding` instead) with its
@@ -543,16 +543,16 @@ the question lacks, or one named twice with 422 `app_answer_invalid`.
 
 ```js
 answers.on('incentiveType', 'pay-on-closed-deals', ({ data }) => {
-  // A tenth of the sale, shared by every engagement. A lead earns nothing here.
-  const sale = data.transaction
-  if (!sale || sale.units !== data.program.units) return { outcome: 'none' }
-  return { outcome: 'award', units: sale.units, pool: Math.floor(sale.total / 10), engagementIds: data.engagements.map((e) => e.engagementId) }
+  // A tenth of the transaction, shared by every engagement. A lead earns nothing here.
+  const transaction = data.transaction
+  if (!transaction || transaction.units !== data.program.units) return { outcome: 'none' }
+  return { outcome: 'award', units: transaction.units, pool: Math.floor(transaction.total / 10), engagementIds: data.engagements.map((e) => e.engagementId) }
 })
 ```
 
-`reason` is `sale` until the award is made. A partial refund of a sale the app already awarded
+`reason` is `sale` until the award is made. A partial refund of a transaction the app already awarded
 asks again with `reason` `refund`, the transaction as it stands now and the award's `conversions`.
-The rewards stay as they are until that answer, which keeps the same conversions and changes only
+The obligations stay as they are until that answer, which keeps the same conversions and changes only
 the pool. Siren waits 24 hours from the first ask at most.
 
 A feature of this kind needs `conversionTypes`, the conversions it pays, each once, from `sale`,
@@ -566,7 +566,7 @@ Siren's code calls this a calculation strategy. An ask, sent each time a metric 
 distributor whose metric type picks it. The question is `MetricCalculationQuestion`: the
 `distributor`, the `distribution` period with its `periodEnd`, the `metricType`, the
 `triggeringCollaborator`, the `opportunityId` and `points` (either may be null), the `cause` and the
-`sale`, which is null when no sale caused the metric. The answer is `MetricCalculationAnswer`,
+`sale`, which is null when no transaction caused the metric. The answer is `MetricCalculationAnswer`,
 `{ outcome: 'scores', results }`, a score for each collaborator. Siren takes at most 50 results,
 each collaborator once and each in the organization and not in the trash, and each score a whole
 number of 0 or more. An empty list scores nobody.
@@ -574,7 +574,7 @@ number of 0 or more. An empty list scores nobody.
 ```js
 answers.on('metricCalculation', 'visit-score', ({ data }) => ({
   outcome: 'scores',
-  // Score the collaborator who triggered it, more for a sale.
+  // Score the collaborator who triggered it, more for a transaction.
   results: [{ collaboratorId: data.triggeringCollaborator.id, score: data.metricType === 'awardedSale' ? 10 : 1 }],
 }))
 ```
@@ -593,7 +593,7 @@ metric Siren is about to count, with the `distributor`, the `metricType`, the `c
 
 ```js
 answers.on('metricFilter', 'refund-check', ({ data }) => {
-  // Suppress a sale the CRM knows was refunded. Allow everything else.
+  // Suppress a transaction the CRM knows was refunded. Allow everything else.
   if (data.sale && isRefunded(data.sale.transactionId)) {
     return { outcome: 'suppress', reason: 'The order was refunded within 30 days.' }
   }
@@ -603,20 +603,20 @@ answers.on('metricFilter', 'refund-check', ({ data }) => {
 
 ### Transaction filter (`transactionFilter`)
 
-Siren's code calls this a transaction compiler. An ask, sent when a sale lands on a program or a
-distributor that picks it, once per sale for each. The question is `TransactionFilterQuestion`:
+Siren's code calls this a transaction compiler. An ask, sent when a transaction lands on a program or a
+distributor that picks it, once per transaction for each. The question is `TransactionFilterQuestion`:
 what the filter is `for` (a program or a distributor), the `transaction` with its `units` and
-`currency`, and the sale's own `lines`. Each line has its `id`, its `type` (`lineItem`,
+`currency`, and the transaction's own `lines`. Each line has its `id`, its `type` (`lineItem`,
 `discount`, `fee`, `shipping` or `tax`), its `name`, a whole `quantity`, its unit `value` as a
 stored whole number in the transaction's units, and a `productId` or null. `distribution` is null
-for a program, and for a distributor the period the sale's value lands in. `refundDistribution` is
+for a program, and for a distributor the period the transaction's value lands in. `refundDistribution` is
 null, or the later period a refund came in while the ask was open.
 
 The answer is `TransactionFilterAnswer`: `outcome` `filtered`, and in `include` the ids of the
 lines that count, each at most once. An empty list includes nothing. When a record picks more than
 one filter, a line counts when any of them includes it. Siren refuses an id the question lacks with
 422 `app_answer_invalid`. A refund reuses the stored answer, so Siren never sends refund lines. This
-filter counts only the sale's `lineItem` lines:
+filter counts only the transaction's `lineItem` lines:
 
 ```js
 answers.on('transactionFilter', 'plan-lines', ({ data }) => ({
@@ -645,9 +645,9 @@ answers.on('engagementCalculation', 'visit-weight', ({ data }) => ({
 }))
 ```
 
-Siren makes no engagement until the answer, and a sale on that program and opportunity waits for it
-before it earns a reward. Siren waits at most 24 hours from when it asked. When a sale waits on the
-answer, the ask ends with that sale's wait, 24 hours after the sale reached Siren, which can be
+Siren makes no engagement until the answer, and a transaction on that program and opportunity waits for it
+before it earns an obligation. Siren waits at most 24 hours from when it asked. When a transaction waits on the
+answer, the ask ends with that transaction's wait, 24 hours after the transaction reached Siren, which can be
 sooner, even for a calculation a filter's allow asked later.
 
 ### Customer filter for programs (`engagementFilter`)
@@ -662,9 +662,9 @@ waits.
 
 ```js
 answers.on('engagementFilter', 'staff-check', ({ data }) => {
-  // Suppress a visit from someone who works for the partner. Allow everything else.
+  // Suppress a visit from someone who works for the collaborator. Allow everything else.
   if (isStaff(data.collaborator.id, data.opportunity.customerId)) {
-    return { outcome: 'suppress', reason: 'The visitor works for the partner.' }
+    return { outcome: 'suppress', reason: 'The visitor works for the collaborator.' }
   }
   return { outcome: 'allow' }
 })
@@ -672,7 +672,7 @@ answers.on('engagementFilter', 'staff-check', ({ data }) => {
 
 ### Program group structure (`programGroupSorter`)
 
-Siren's code calls this a group sorter. An ask, sent when a sale or lead reaches a program group
+Siren's code calls this a group sorter. An ask, sent when a transaction or lead reaches a program group
 that picks it. The question is `ProgramGroupSorterQuestion`: the `group`, the `conversionType`, the
 `opportunity`, the `transaction` (null for a lead) with its `total` as a stored whole number, and
 the `programs` of the group that take the conversion, in the group's order, each with its active
@@ -690,9 +690,9 @@ answers.on('programGroupSorter', 'pick-the-program', ({ data }) => {
 })
 ```
 
-No program in the group is awarded until the answer, and later sales on the group wait behind it.
-Siren asks about each sale when it happens, even one that waits behind another, and waits 24 hours
-from the sale at most. A renewal doesn't ask. It goes to the program in the group whose engagement
+No program in the group is awarded until the answer, and later transactions on the group wait behind it.
+Siren asks about each transaction when it happens, even one that waits behind another, and waits 24 hours
+from the transaction at most. A renewal doesn't ask. It goes to the program in the group whose engagement
 is oldest.
 
 ### Collaborator group structure (`collaboratorGroupStructure`)
@@ -790,7 +790,7 @@ export const browserTokens = siren.events.browserTokenHandler({ events: ['newsle
 `events.ingest` trades the key for a token that lasts 20 minutes at `POST /oauth/token`, keeps it,
 gets a new one when fewer than two minutes are left, and after a 401 gets a new one and sends once
 more. Sends at the same moment share one request. A key that belongs to no app sends with the key as
-before. Sales, refunds and site visits keep sending the key.
+before. Transactions, refunds and site visits keep sending the key.
 
 A page sends the event with a browser token, which works for one event, lasts 10 minutes, and is
 taken only from a page on the event's allowed domains. `browserTokenHandler()` answers a page's
@@ -973,8 +973,8 @@ then marks it `needs_attention`, where a person can answer or resend it. A featu
 when the feature sets none. A tell whose delivery fails is sent again about 1, 2,
 4 and 8 minutes later, then needs attention too.
 
-An ask may hold a sale's reward, an engagement, a period's pool or a payout for at most 24 hours.
-After that Siren drops it, as if the app answered with nothing: a dropped reward ask pays no reward,
+An ask may hold a transaction's obligation, an engagement, a period's pool or a payout for at most 24 hours.
+After that Siren drops it, as if the app answered with nothing: a dropped obligation ask pays no obligation,
 a dropped engagement ask makes no engagement, a dropped payout fails, and distributors pay on their
 own schedule. An answer that comes later gets 409 `app_request_dropped` (`AppErrorCode.Dropped`)
 as `ConflictError`, and Siren uses none of it. While an app's asks wait too long, the app's problem
@@ -1021,7 +1021,7 @@ try {
 Every other failure throws a typed subclass of `SirenError`, as [Error handling](#error-handling)
 lists.
 
-## Quickstart: record a sale
+## Quickstart: record a transaction
 
 Mint an API key in the Siren dashboard (Settings → API Keys), then:
 
@@ -1030,7 +1030,7 @@ import { Siren } from '@novatorius/siren';
 
 const siren = new Siren({ apiKey: process.env.SIREN_API_KEY! });
 
-// Record a completed sale so conversions and payouts compute.
+// Record a completed transaction so conversions and payouts compute.
 // `total` is in MAJOR currency units: 49.99 means $49.99.
 const { opportunityId } = await siren.events.sale({
   source: 'stripe',                 // your commerce source
@@ -1042,12 +1042,12 @@ const { opportunityId } = await siren.events.sale({
 console.log(`Recorded against opportunity ${opportunityId}`);
 ```
 
-Each call also returns what Siren did with the event. A sale's `status` is `created`, `recorded`,
+Each call also returns what Siren did with the event. A transaction's `status` is `created`, `recorded`,
 `duplicate`, `unattributed` or `ignored`, and `body` holds the full answer. While your organization's
 engine is paused, Siren queues the event instead of refusing it and the result has `queued: true`.
 A queued event needs no resend.
 
-`currency` is optional and must be a currency your organization uses. Without it, the sale is
+`currency` is optional and must be a currency your organization uses. Without it, the transaction is
 recorded in your organization's default currency.
 
 With line items (per-unit `amount`; a missing `quantity` defaults to `1`):
@@ -1068,7 +1068,7 @@ await siren.events.sale({
 Give each line a `lineId`, your own id for the order line, and a later refund can name the line by
 it.
 
-To check an integration without a real order, send a test sale. It needs no other field. Siren
+To check an integration without a real order, send a test transaction. It needs no other field. Siren
 marks it as a test, counts it toward nothing, and ignores `trackingId`, so a real visit is never
 spent. Sending the same test again reads as a pass:
 
@@ -1089,7 +1089,7 @@ await siren.events.ingest('loyalty-points-earned', { collaboratorId: 88, userId:
 
 A refund with neither `amount` nor `lines` refunds the whole order, and `kind` (`RefundKind`) says
 how the order ended: `refund`, `cancelled` or `voided`. A refund that sends `amount` or `lines`
-refunds part of the order. Each line in `lines` is a `RefundLine` that names the sale's line by
+refunds part of the order. Each line in `lines` is a `RefundLine` that names the transaction's line by
 `lineId`, or by `sku`. Send `whole: true` to refund the whole order whatever else you send:
 
 ```ts
@@ -1115,7 +1115,7 @@ A visit can name the collaborator by one of their tracking codes instead of thei
 `tracking:{code}` (a `TrackingCodeReference`). Siren resolves the code to its collaborator:
 
 ```ts
-await siren.events.siteVisited({ collaboratorId: 'tracking:summer-sale' });
+await siren.events.siteVisited({ collaboratorId: 'tracking:summer-transaction' });
 ```
 
 A connected site that records a referral visit for a shopper who already holds a tracking value
@@ -1127,7 +1127,7 @@ in milliseconds that replaces the client's for this call alone. Send a signed to
 ```ts
 await siren.events.ingest(
   'site-visited',
-  { collaboratorId: 'tracking:summer-sale' },
+  { collaboratorId: 'tracking:summer-transaction' },
   { headers: { 'X-Siren-Token': heldToken }, timeout: 2000 },
 );
 ```
@@ -1139,9 +1139,9 @@ never quotes the header.
 
 Siren records every visit it receives, so the SDK sends `events.siteVisited` once and never retries
 it. Siren has no key to match a resent custom event either, so `events.ingest` is sent once,
-whatever its slug. A sale with no `externalId` is sent once too, because Siren gives a test sale
-with no id a random one and refuses a real sale without one. Refunds and sales that carry an
-`externalId` are retried, because Siren records a resent sale or a resent refund id once.
+whatever its slug. A transaction with no `externalId` is sent once too, because Siren gives a test transaction
+with no id a random one and refuses a real transaction without one. Refunds and transactions that carry an
+`externalId` are retried, because Siren records a resent transaction or a resent refund id once.
 
 ## Quickstart: verify a webhook
 
@@ -1263,10 +1263,10 @@ raised as `RateLimitError`.
 
 ## Features
 
-- **Event ingestion** — record sales, refunds, referred visits, and custom event types
-  (`events.sale`, `events.refund`, `events.siteVisited`, `events.ingest`). Sales and refunds
+- **Event ingestion** — record transactions, refunds, referred visits, and custom event types
+  (`events.sale`, `events.refund`, `events.siteVisited`, `events.ingest`). Transactions and refunds
   are auto-retried on network errors and 429/5xx. A visit, a custom event sent through
-  `events.ingest` and a sale with no `externalId` are sent once.
+  `events.ingest` and a transaction with no `externalId` are sent once.
 - **Signed-webhook verification** — constant-time signature checks (`webhooks.constructEvent`,
   `webhooks.verifySignature`). An app holds its webhook address: give it one with `apps.create` or
   `apps.update`, and read its deliveries with `apps.deliveries`, with a signed-in session.
@@ -1384,8 +1384,8 @@ import { ProgramGroupSorter } from '@novatorius/siren';
 const activePrograms = await siren.programs.list({ status: 'active' });
 const currencies = await siren.programs.currencyTypes();
 await siren.programGroups.create({
-  name: 'Launch partners',
-  description: 'Programs that compete for launch sales',
+  name: 'Launch collaborators',
+  description: 'Programs that compete for launch transactions',
   sorter: ProgramGroupSorter.NewestBindingWins,
 });
 ```
@@ -1536,7 +1536,7 @@ public static helpers (`listQuery`, `query` and `toListResult`), which Node keep
 | `$siren->transactions->details()` | `siren.transactions.details()` | Throws `UnexpectedResponseError` when the `details` field is missing or broken, where PHP answers `[]`, because Siren always sends a field it was asked for. |
 | `$siren->transactions->create()` | `siren.transactions.create()` | Takes 1 to 500 detail lines, each an object, and throws `SirenError` before sending otherwise, where PHP checks only for a non-empty array. Sends only `details`, `bindingId` and `bindingDataType`, and only the seven line keys Siren reads, refusing any other key. Refuses half a binding, or a binding of `""`, `"0"` or `0`, which Siren reads as none. Refuses a binding field of `NaN`, `Infinity` or `-Infinity`, which JSON writes as `null`. |
 | `$siren->transactions->bulk()` | `siren.transactions.bulk()` |  |
-| `$siren->transactions->creditCollaborator()` | `siren.transactions.creditCollaborator()` | Takes 1 to 500 positive whole ids, a positive collaborator id and a non-empty `type`, and throws `SirenError` before sending otherwise. After a lost answer, `recoverCreditCollaborator` credits only the transactions that hold no conversion for the collaborator. A `type` of `null`, which Siren reads as `sale`, is refused, so leave `type` out for a sale. |
+| `$siren->transactions->creditCollaborator()` | `siren.transactions.creditCollaborator()` | Takes 1 to 500 positive whole ids, a positive collaborator id and a non-empty `type`, and throws `SirenError` before sending otherwise. After a lost answer, `recoverCreditCollaborator` credits only the transactions that hold no conversion for the collaborator. A `type` of `null`, which Siren reads as `sale`, is refused, so leave `type` out for a transaction. |
 | `$siren->transactions->sources()` | `siren.transactions.sources()` |  |
 | `$siren->obligations->list()` | `siren.obligations.list()` |  |
 | `$siren->payouts->list()` | `siren.payouts.list()` |  |
@@ -1674,6 +1674,7 @@ gain each one under the same name. The `siren` command-line tool ships with this
 | `siren.apps.requests.list()` | `GET /apps/requests` | Lists the latest requests Siren sent the organization's apps. |
 | `siren.apps.requests.retrieve()` | `GET /apps/requests/{requestKey}` | Reads one request, however old, with the data Siren sent, the answer it took and the person who answered by hand. |
 | `siren.apps.requests.resend()` | `POST /apps/requests/{id}/resend` | Sends a request again under the same key. |
+| `siren.apps.requests.close()` | `POST /apps/requests/{id}/close` | Closes an open request by hand. A closed ask earns its transaction nothing from the app. |
 | `siren.apps.requests.answer()` | `POST /apps/requests/{id}/answer` | Posts an app's answer to an ask. A repeat of the same answer is safe. |
 | `siren.apps.features.create()` | `POST /apps/{app}/features` | Adds one feature to an app that holds a key and an address. |
 | `siren.apps.features.retrieve()` | `GET /apps/{app}/features/{id}` | Reads one feature with how many records select it and which. |
@@ -1737,12 +1738,12 @@ server: Siren limits applications per visitor address.
 import { getApplicationForm, submitApplication, verifyApplication } from '@novatorius/siren/storefront';
 
 // Null when the form is off or gone.
-const form = await getApplicationForm({ orgSlug: 'acme', formSlug: 'partners' });
+const form = await getApplicationForm({ orgSlug: 'acme', formSlug: 'collaborators' });
 // Render form.builtInFields, then form.fields, then a hidden field named form.honeypot.
 
 const result = await submitApplication({
   orgSlug: 'acme',
-  formSlug: 'partners',
+  formSlug: 'collaborators',
   honeypotField: form.honeypot,
   application: { nickname, fullName, email, answers: { website: 'https://example.com' } },
   // The visit's opportunity, such as visit.opportunityId from recordVisit, credits the
@@ -1891,11 +1892,11 @@ own lock.
 
 ### Retries
 
-Idempotent reads, sales and refunds automatically retry network errors and 429/5xx responses with
+Idempotent reads, transactions and refunds automatically retry network errors and 429/5xx responses with
 exponential backoff (honoring `Retry-After`). The writes that answer a secret once, such as
 `apps.create`, `apps.createKey`, `apps.rotateKey` and `apps.rotateSecret`, are **never**
 auto-retried, so a flaky connection can't mint duplicate credentials. `events.siteVisited` is never retried either, because Siren records every
-visit it receives. `events.ingest` is sent once for every slug, and a sale with no `externalId` is
+visit it receives. `events.ingest` is sent once for every slug, and a transaction with no `externalId` is
 sent once, because Siren has no key to match a resent copy of either. A 403 or 409 is sent once.
 A 401 is resent once after a refresh when the credential is an `AccessTokenSource` that can
 refresh, and a send-once request never goes out again after that resend.
@@ -2210,6 +2211,7 @@ siren apps diff                      # show what apply would change, send nothin
 siren apps pull acme-payouts         # write siren.app.json from an app that already exists on Siren
 siren apps scopes                    # the scopes an app's key may hold, for "scopes" in siren.app.json
 siren apps events                    # the events Siren can send an app, for "events" in siren.app.json
+siren apps kinds                     # the kinds of feature an app can have, for "kind" in siren.app.json
 siren apps requests --follow         # watch what Siren sends and what comes back
 ```
 
@@ -2222,9 +2224,10 @@ siren apps requests --follow         # watch what Siren sends and what comes bac
 | `siren orgs` | Lists your organizations as a table, and marks the one `--org`, `SIREN_ORG` or the app file picks. `--json` prints them. |
 | `siren apps init` | Writes siren.app.json, a Siren recipe for one app, with one Post-conversion action, a description that says it is a recipe, and a `$schema` your editor completes from, asks which organization the app belongs to when you have several and writes it as `org`, adds `.env.sandbox`, `.env.live` and `.env.*.tmp` to .gitignore, and never overwrites a file. |
 | `siren apps apply [file] [--yes]` | Reads the app on Siren first and prints each change the file would make, from its old value to its new one: name, description, the address added, moved or removed (by host, never its url), events, the key's scopes, and each feature added, changed, brought back or removed, with each changed field from what to what, with how many records select a removed one. The plan marks each change `+` for what it adds, `~` for what it changes and `-` for what it removes. It then asks before it writes, since the last write wins. `--yes` skips the question, and with no terminal and no `--yes` it sends nothing. With nothing to change it says so and writes nothing. It declares the app, then prints each feature's `app:{id}`, the id a record stores to select that feature. For a new app it shows the scheme and host Siren sends requests to, asks `Make <key> in <org> (<slug>), sandbox?`, and ends with two numbered steps: run your handler with the key, and watch its requests. A feature the file no longer names while a record still selects it is archived: Siren keeps it, never calls it, and deletes it once nothing selects it. The command marks it beside the feature and says that naming it in the file again brings it back. On the first apply it saves the key, and the signing secret when the file names a `url`, in `.env.sandbox`, or `.env.live`, beside the file, and prints only the key's first 16 characters. `--json` prints the plan, and with `--yes` the app it declared, as JSON. The key and secret go to the env file and never into that output. Without `--yes` it prints the plan, sends nothing and exits 1. When the app is off, apply and diff say so under the plan and name `siren apps on <key>`, since Siren sends an app that is off nothing. Before the plan, apply and diff check each scope and event the app doesn't hold yet against the lists your Siren serves, and refuse a name it doesn't know with the nearest real one, such as `event:sale` for `event:sales`. |
-| `siren apps pull <key> [file] [--url-env] [--yes] [--json]` | Writes siren.app.json, or the file named, from the app on Siren, so `siren apps diff` finds nothing to change straight after: its name, description, url, the key's scopes, events, problem contacts and each feature with its settings. An archived feature is left out, since naming it in the file brings it back. `--url-env` writes `${SIREN_APP_URL}` in place of the url. For a person in several organizations the file names the one it came from. It asks before replacing a file, and with no terminal it needs `--yes`. It prints the url's host, never the url. |
+| `siren apps pull <key> [file] [--url-env] [--yes] [--json]` | Writes siren.app.json, or the file named, from the app on Siren, so `siren apps diff` finds nothing to change straight after: its name, description, url, the key's scopes, events, problem contacts and each feature with its settings. An archived feature is left out, since naming it in the file brings it back. `--url-env` writes `${SIREN_APP_URL}` in place of the url, and a file it replaces keeps the `${...}` placeholder its url already holds. For a person in several organizations the file names the one it came from. It asks before replacing a file, and with no terminal it needs `--yes`. It prints the url's host, never the url. |
 | `siren apps scopes [--json]` | Lists the scopes an app's key may hold on this Siren, custom event types included, one line each with what it allows. |
 | `siren apps events [--json]` | Lists the events Siren can send an app's address, one line each with what it means. |
+| `siren apps kinds [--json]` | Lists the kinds of feature an app can have, from the catalog the tool carries: each kind's word for `"kind"` in siren.app.json, the name the dashboard shows, whether Siren tells the app, asks it or receives from it, and what Siren does with it. It sends nothing, so it needs no sign-in. |
 | `siren apps diff [file] [--json]` | Reads the app on Siren and prints the plan apply would show, or that the file matches. It sends nothing and asks nothing, and a live organization needs no `--live`. It exits 0 when the file matches and 3 when apply would change something, so a CI check can tell a difference from a failure, which exits 1. `--json` prints the plan as data: `app`, `org`, `new`, `matches`, and `changes`, each with `op` set to `add`, `remove` or `change` and the plan's `text`. |
 | `siren apps list` | Lists the apps as a table: each app's state, how many features it has, how many of its requests need attention, and the host Siren sends its requests to. A tip names the `siren apps requests --app <key> --attention` that lists the requests that need you. `--json` prints what Siren sent. |
 | `siren apps show [key]` | Shows one app, the one siren.app.json names when no key is given: its key, with its name beside it when the two differ, then its state, host, key prefix and events. Then its features as a table of `app:{id}`, key, kind, how many records pick it when Siren says, and name, and a line for each feature nothing picks yet that says how to pick it. In a narrow terminal the kind drops its code name, which a Kinds row above lists, before the name is cut short, with each archived feature marked beside its name, and how many of its requests need attention when any do. |
@@ -2232,6 +2235,7 @@ siren apps requests --follow         # watch what Siren sends and what comes bac
 | `siren apps requests <id>` | Shows one request, however old: its state, kind, app and feature, what it is about, when Siren made it, the answer Siren took and who gave it, then its sends as a table with each HTTP status and what the app said back, then the data Siren sent as indented key and value lines, each object in a list under its number, and the commands that answer it or send it again. `--json` prints the whole request as Siren sent it, with `appKey`, `featureKey` and its `sends`, so a saved request can be replayed against a handler. |
 | `siren apps answer <id>` | Answers an ask by hand, with `--body <json>` or `--file <path>`. A person may answer only a request that needs attention, which `siren apps requests --attention` lists. |
 | `siren apps resend <id>` | Sends a request again, and prints its state and how many sends it has had. When Siren refuses because the request's app is off, it names the `siren apps on <key>` that turns it on. |
+| `siren apps close <id>` | Closes an open request by hand, as the dashboard's Close request does. A closed ask earns its transaction nothing from the app. |
 | `siren apps rotate-key <key>` | Gives the app a new key, which revokes the old one at once, and writes it as `SIREN_API_KEY` where apply wrote the first, or beside the file named by `--app-file`. It asks first, and `--yes` skips the question. |
 | `siren apps rotate-secret <key>` | Gives the app's address a new signing secret and writes it as `SIREN_SIGNING_SECRET` the same way. Siren signs with it at once. It asks first, and `--yes` skips the question. |
 | `siren apps add-key <key>` | Makes a key for an app that holds none and writes it as `SIREN_API_KEY` where apply wrote the first, or beside the file named by `--app-file`. The key holds no scopes until the next `siren apps apply`. |
@@ -2240,24 +2244,23 @@ siren apps requests --follow         # watch what Siren sends and what comes bac
 | `siren listen --forward-to localhost:8787/siren` | On a sandbox, sends the app's asks, tells and events to a handler on this machine while it runs, so the app needs no public address. Siren signs each one with the app's own secret, and the handler's reply goes back to Siren as the delivery's result. Ctrl-C stops it with exit code 130, and Siren sends to the app's address again. An app with no url gets its signing secret in `.env.sandbox` the first time. A live Siren takes no listen session, so the command refuses a live target and names `siren login --sandbox`. |
 | `siren logs tail` | Prints what happens in the organization as it happens, one line each: app requests and each status change, deliveries to an app's address, webhook deliveries, events and API calls, with the time, type, summary, status and how long it took. A failed or refused entry shows its reason and the command that shows more. `--app`, `--feature`, `--status ok,failed,refused`, `--type request,delivery,webhook,event,api`, `--method`, `--path` and `--source dashboard,api_key,app,cli,site` narrow it. `--since 10m` starts back in time, up to 7 days, `--limit <n>` stops after n entries, `--expand` shows each entry's body, and `--json` prints one JSON object a line. Siren sets how often it asks, about once a second. Ctrl-C exits 130. |
 | `siren apps test <key>` | Sends the app's address one signed `webhook.test` delivery and prints the HTTP status it answered. A delivery that did not arrive exits 1 with the status and the error. A live organization needs `--live`. |
-| `siren trigger <sale\|refund\|visit\|event>` | Makes one sale, refund, visit or custom event in a sandbox organization, through the same code Siren runs for `POST /event/{slug}`, and prints the conversion, each reward and who earns it. `--collaborator`, `--program`, `--amount`, `--currency`, `--opportunity` and `--transaction` choose what it makes. `--amount` is a whole number in the currency's smallest unit, as every amount the tool takes is: `--amount 4999 --currency USD` is $49.99. Each `--add key=value` sets one field of the event. While a reward waits on an app's answer it reads the sale again every 2 seconds, up to `--wait` seconds (30 by default). A live Siren is refused before anything is sent. |
+| `siren trigger <transaction\|refund\|visit\|event>` | Makes one transaction, refund, visit or custom event in a sandbox organization, through the same code Siren runs for `POST /event/{slug}`, and prints the conversion, each obligation and who earns it. `--collaborator`, `--program`, `--amount`, `--currency`, `--opportunity` and `--transaction` choose what it makes. `--amount` is a whole number in the currency's smallest unit, as every amount the tool takes is: `--amount 4999 --currency USD` is $49.99. Each `--add key=value` sets one field of the event. While an obligation waits on an app's answer it reads the transaction again every 2 seconds, up to `--wait` seconds (30 by default). A live Siren is refused before anything is sent. |
 | `siren trigger ask <app> <feature>` | Siren sends the feature its kind's sample request now, marked `"test": true`, and the command prints the answer. Siren checks the answer as it would any other, and nothing acts on it. A live organization needs `--live`, and the command asks before it sends unless `--yes`. A payout method takes no sample on a live organization, since an app that ignores the `test` flag could pay out on one. |
-| `siren fixtures <file.json>` | Runs a file of trigger steps in order: `{"fixtures": [{"name": "sale", "trigger": "sale", "params": {"amount": 4999, "currency": "USD"}}]}`, with `amount` in the currency's smallest unit. A step's `params` take the flags' names, and `${name:path}` reads an earlier step's answer, such as `${sale:transactionId}`. `${.env:NAME}` reads the environment. An `ask` step takes `app` and `feature` and follows the rules of `siren trigger ask`. It stops at the first refusal. |
-| `siren simulate [<scenario.json\|->]` | Runs a scenario through the organization's own setup on `POST /simulations/scenario`, keeps nothing, and prints the transaction line by line, what each program counted, conversions, obligations, why and what was skipped, and each share of a pot when a period closes. It takes Beacon's scenario document, `{recipe?, actions}`, or writes one from `--referred-by`, `--direct`, `--coupon`, `--line` and `--close`. A line's `price` is a whole number in the currency's smallest unit, so `--line "sku=TEE qty=2 price=2500"` is two at $25.00. `--print-scenario` prints that document and runs nothing. It never picks who referred a sale. `--json` prints Siren's whole result. A Siren without the scenario route runs a referred sale on its older `POST /simulations/sale` and refuses anything else. It changes nothing, so a live organization needs no `--live`. |
+| `siren fixtures <file.json>` | Runs a file of trigger steps in order: `{"fixtures": [{"name": "transaction", "trigger": "transaction", "params": {"amount": 4999, "currency": "USD"}}]}`, with `amount` in the currency's smallest unit. A step's `params` take the flags' names, and `${name:path}` reads an earlier step's answer, such as `${transaction:transactionId}`. `${.env:NAME}` reads the environment. An `ask` step takes `app` and `feature` and follows the rules of `siren trigger ask`. It stops at the first refusal. |
+| `siren simulate [<scenario.json\|->]` | Runs a scenario through the organization's own setup on `POST /simulations/scenario`, keeps nothing, and prints the transaction line by line, what each program counted, conversions, obligations, why and what was skipped, and each share of a pot when a period closes. It takes Beacon's scenario document, `{recipe?, actions}`, or writes one from `--referred-by`, `--direct`, `--coupon`, `--line` and `--close`. A line's `price` is a whole number in the currency's smallest unit, so `--line "sku=TEE qty=2 price=2500"` is two at $25.00. `--print-scenario` prints that document and runs nothing. It never picks who referred a transaction. `--json` prints Siren's whole result. A Siren without the scenario route runs a referred transaction on its older `POST /simulations/sale` and refuses anything else. It changes nothing, so a live organization needs no `--live`. |
 | `siren sandbox create --from <org>` | Copies a live organization's setup into a new sandbox organization: apps and their features, programs, groups and settings. Collaborators, keys and secrets stay on the live Siren, and the sandbox makes its own keys and secrets without printing them. `--live-url` names the live Siren when you keep more than one live session. Each copied app has no address, so no sandbox ask reaches the live app's server. Run `siren listen` or set a url to take them. Before it makes anything, it asks the sandbox to check the setup, and a field Siren would refuse stops the copy with that field and Siren's reason, so you fix it on the live organization and run it again. Your session keeps its organization, so the next commands name the new one with `--org`. |
 | `siren sandbox list` | Lists your organizations on the sandbox and the live organization each copy came from. |
 | `siren sandbox reset` | Clears the sandbox organization's conversions, obligations, transactions, payouts, requests and deliveries, and keeps its setup. You type the organization's slug to confirm, or pass `--confirm <slug>` with no terminal. |
 | `siren sandbox inbox [<number>]` | Lists the emails the sandbox caught for the organization, newest first, or shows one with its text. |
-| `siren seed` | Fills the sandbox organization with sample test sales spread back over past months: `--sales` up to 200, `--collaborators` up to 25 and `--months` up to 6. It makes sample collaborators when the organization has too few. Siren never pays test sales or counts them in reports. |
-| `siren recipes preview <file\|->` | Says what a recipe would make in the organization, and writes nothing. When the organization already has programs, groups or distributors with the recipe's names, it warns that applying makes copies, since Siren makes those again on every apply, and offers the list before apply. Siren checks it as apply does, so each problem prints at its path, and a plan or store integration the recipe needs is named in plain words. `-` reads the recipe from standard input. |
-| `siren recipes apply <file\|->` | Previews the recipe, asks for the id of each record it uses but doesn't make (`--var key=<id>` names them), asks before applying (`--yes` skips that), then follows the import with a progress line to its end. It sends an import key made from the recipe's content, so Siren applies the same recipe once and a retry never imports it twice. `--again` applies it again as an update. `--no-wait` prints the import id and stops. |
-| `siren recipes status <importId>` | Shows one import: how far each section got, the people added, updated, skipped and failed, and each failure. |
-| `siren recipes imports` | Lists the organization's recent imports, newest first. |
-| `siren recipes export [--include <sections>]` | Prints the organization's setup as a recipe on standard output, and names what it left out, such as drafts, on standard error. |
-| `siren recipes catalog` and `siren recipes show <id>` | List Beacon's ready-made recipes with whether each fits the organization's store and plan, and print one to save, edit and apply. |
-| `siren recipes fetch <token\|link>` | Prints the recipe a Beacon handoff carries. |
+| `siren seed` | Fills the sandbox organization with sample test transactions spread back over past months: `--sales` up to 200, `--collaborators` up to 25 and `--months` up to 6. It makes sample collaborators when the organization has too few. Siren never pays test transactions or counts them in reports. |
+| `siren recipe check <json\|file\|->` | Checks what a recipe would make and writes nothing. It takes inline JSON, a file path, or standard input. |
+| `siren recipe apply <json\|file\|->` | Checks and applies a recipe. `--dry-run` runs the same check and sends no write. `--again`, `--copy`, `--var` and `--no-wait` keep their existing behavior. |
+| `siren recipe imports list` and `siren recipe imports get <importId>` | List recent imports or show one import. |
+| `siren recipe export [selectors]` | Prints the organization's setup as a recipe. Select one program, program group, collaborator, collaborator group, or distributor with its matching flag. |
+| `siren recipe catalog [id]` | Lists Beacon's ready-made recipes or prints one to save, edit and apply. |
 
-Recipes need a signed-in session, from `siren login`. An API key can't use them yet. A recipe file
+An API key needs `recipes:read` to check, export or browse the catalog, and `recipes:apply` to
+apply. A recipe file
 may name `siren.recipe.schema.json` from this package in `$schema`, so an editor completes it. The
 tool takes `$schema` out before it sends the recipe, since Siren takes no other key at a recipe's
 top. In code, `siren.recipes` makes the same calls: `preview`, `apply`, `import`, `imports`,
@@ -2269,12 +2272,12 @@ These two read and change nothing, so a live organization needs no `--live`.
 
 | Command | What it does |
 | --- | --- |
-| `siren explain <type> <id>` | Says why a sale, conversion or reward paid what it did: who won it, the rule or rate behind each reward, such as "EU Partner Program (program 16) pays 18% of each sale, and 18% of €109.00 EUR is €19.62 EUR", each conversion and reward and where it stands, from a draft to paid, Siren's notes on the sale, such as a distributor that left it out for its currency, and the app requests the sale caused, each with the id `siren apps requests` takes. A reward is paid only once it sits in a payout marked paid. `--chain` shows every engagement that competed for the sale and the payouts. `--json` gives each amount as `{ amount, currency, formatted }`, such as `{ "amount": 1962, "currency": "EUR", "formatted": "€19.62 EUR" }`, with `rules`, `noted` and `requests`. A part whose read fails is left out, and `requests` is null then. |
+| `siren explain <type> <id>` | Says why a transaction, conversion or obligation paid what it did: who won it, the rule or rate behind each obligation, such as "EU Collaborator Program (program 16) pays 18% of each transaction, and 18% of €109.00 EUR is €19.62 EUR", each conversion and obligation and where it stands, from a draft to paid, Siren's notes on the transaction, such as a distributor that left it out for its currency, and the app requests the transaction caused, each with the id `siren apps requests` takes. An obligation is paid only once it sits in a payout marked paid. `--chain` shows every engagement that competed for the transaction and the payouts. `--json` gives each amount as `{ amount, currency, display }`, such as `{ "amount": 1962, "currency": "EUR", "display": "€19.62 EUR" }`, with `rules`, `noted` and `requests`, and `reason` holds Siren's code for a transaction that earned nothing, such as `test_sale_asks_no_app` for a test transaction an app's program would have paid. A part whose read fails is left out, and `requests` is null then. |
 | `siren open <type> <id>` | Reads the record, then prints its page in Siren's app. A record Siren doesn't hold stops with one line, exit 1, and the list command to run. `--browser` opens the page too. A payout prints the fulfillment that holds it, since the app has no payout page, and an application prints the applications list. |
 
 `siren explain` reads `GET /notes/chain`, the read behind the record flow graph
 in Siren's app, and a Siren without that route gets a refusal that says so. It also reads each
-winning program, the sale's notes, the organization's latest 100 app requests and its apps, so a
+winning program, the transaction's notes, the organization's latest 100 app requests and its apps, so a
 request older than those hundred is left out.
 
 Every page address comes from one map of record type to page, checked against the routes of Siren's
@@ -2303,6 +2306,8 @@ takes them out, when something happens to them, such as starting to match a cond
 | `siren enrollers log <id>` | Shows what an enroller did, newest first. |
 | `siren enrollers run <id>` | Says how many people a run would move, asks, then runs the enroller on everyone who matches now. `--yes` skips the question. |
 | `siren enrollers create <file\|->` | Makes an enroller from JSON, in the fields `siren enrollers get <id> --json` shows. |
+| `siren enrollers activate <id>` | Turns an enroller on. A new enroller is a draft, and runs only once it is active. |
+| `siren enrollers deactivate <id>` | Turns an enroller off. It keeps its settings. |
 
 A set needs a plan that includes condition sets, and an enroller a plan that includes enrollers.
 Enrollers arrive in a newer Siren than condition sets. A Siren without one of them, or a plan
@@ -2401,7 +2406,7 @@ cells split by tabs, and the count line, tips and next steps go to standard erro
 first. `--json` prints the records themselves.
 
 examples/apps/acme in this repository is a small app that checks each request, answers every ask,
-and sends a sale with the app's own key. Its README walks through running it against the sandbox.
+and sends a transaction with the app's own key. Its README walks through running it against the sandbox.
 
 ### Running against your own Siren Cloud
 
@@ -2529,7 +2534,7 @@ try {
     // err.code is 'VALIDATION_FAILED' and err.fieldErrors names each field
     console.error('Invalid payload:', err.message, err.fieldErrors);
   } else if (err instanceof NotFoundError) {
-    // nothing matched — e.g. a refund for a sale Siren never recorded
+    // nothing matched, for example a refund for a transaction Siren never recorded
   } else if (err instanceof SirenError) {
     // statusCode/code are set when the API produced the failure
     console.error(`Siren error ${err.statusCode ?? 'n/a'} (${err.name}):`, err.message);

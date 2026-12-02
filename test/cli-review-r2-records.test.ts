@@ -178,7 +178,7 @@ describe('piped rows and --json carry every id (C2-3)', () => {
     const h = signedIn([reply(200, envelope([row])), reply(200, USD)]);
     expect(await h.run(['conversions', 'list']), h.err()).toBe(0);
     expect(new URL(h.http.requests[0]!.url).searchParams.get('fields')?.split(',')).toContain('collaboratorId');
-    expect(h.out()).toBe(['ID\tSTATUS\tREWARD\tCOLLABORATOR ID\tCOLLABORATOR\tPROGRAM ID\tPROGRAM\tCREATED', '5695\tpending\t$2.16 USD\t174\tAna Ferreira\t11\tStandard Affiliate\t2026-11-28T16:33:10+00:00', ''].join('\n'));
+    expect(h.out()).toBe(['ID\tSTATUS\tOBLIGATION\tCOLLABORATOR ID\tCOLLABORATOR\tPROGRAM ID\tPROGRAM\tCREATED', '5695\tpending\t$2.16\t174\tAna Ferreira\t11\tStandard Affiliate\t2026-11-28T16:33:10+00:00', ''].join('\n'));
   });
 });
 
@@ -186,7 +186,7 @@ describe('money in --json is an integer beside its currency and its text (C2-5, 
   it("adds currency beside a conversion's amount, which Siren names by obligationAwardType", async () => {
     const h = signedIn([reply(200, envelope([{ id: 5695, amount: 216, obligationAwardType: 'USD', status: 'pending' }])), reply(200, USD)]);
     expect(await h.run(['conversions', 'list', '--json']), h.err()).toBe(0);
-    expect(JSON.parse(h.out()).items[0]).toEqual({ id: 5695, amount: 216, amountFormatted: '$2.16 USD', currency: 'USD', obligationAwardType: 'USD', status: 'pending' });
+    expect(JSON.parse(h.out()).items[0]).toEqual({ id: 5695, amount: { amount: 216, currency: 'USD', display: '$2.16' }, obligationAwardType: 'USD', status: 'pending' });
   });
 
   it("gives a program's fixed payout as {amount, currency, formatted}, prints it as money, and never prints an empty object", async () => {
@@ -201,13 +201,13 @@ describe('money in --json is an integer beside its currency and its text (C2-5, 
       lineItemFilters: null,
       // Review round 2, C2-11: a time Siren sends without a zone is UTC, written with its offset.
       createdDate: '2025-08-01T13:00:00+00:00',
-      payouts: { payoutPerLead: { amount: 800, currency: 'USD', formatted: '$8.00 USD' } },
+      payouts: { payoutPerLead: { amount: 800, currency: 'USD', display: '$8.00' } },
       // pkt/cli-activity-explain adds the record's page in Siren's app.
       url: expect.stringContaining('/programs/18'),
     });
     const text = signedIn([reply(200, program), reply(200, USD)]);
     expect(await text.run(['programs', 'get', '18']), text.err()).toBe(0);
-    expect(text.out()).toMatch(/incentiveTypeArgs\.payoutPerLead +\$8\.00 USD/);
+    expect(text.out()).toMatch(/incentiveTypeArgs\.payoutPerLead +\$8\.00/);
   });
 });
 
@@ -243,8 +243,10 @@ describe('a terminal shows related records by name alone (C2-3)', () => {
     const h = signedIn([reply(200, envelope([row])), reply(200, USD)]);
     expect(await runCli(['conversions', 'list'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TZ: 'UTC' } })).toBe(0);
     const shown = h.out().replace(/\u001b\[[\d;]*m/g, '');
-    expect(shown).toMatch(/ID +STATUS +REWARD +COLLABORATOR +CREATED \(UTC\)/);
+    // Review round 4, C4-n18: the program shows too, since each column counts as wide as it prints.
+    expect(shown).toMatch(/ID +STATUS +OBLIGATION +COLLABORATOR +PROGRAM +CREATED \(UTC\)/);
     expect(shown).not.toContain('COLLABORATOR ID');
+    for (const line of shown.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
   });
 });
 

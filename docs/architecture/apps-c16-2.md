@@ -1,8 +1,8 @@
 # Slice C16-2 in the Node SDK: incentive resolvers
 
 Siren's slice C16-2 lets an app join the incentive resolver registry. A
-program that picks the app's resolver asks it how to split each sale's
-reward, and the rewards wait for the answer, 24 hours at most. The SDK learns
+program that picks the app's resolver asks it how to split each transaction's
+obligation, and the obligations wait for the answer, 24 hours at most. The SDK learns
 the kind, the typed shape of its ask and answer, and the 409 Siren answers
 once it stopped waiting. No call or route changes.
 
@@ -29,7 +29,7 @@ PHP and Python SDKs gain the same kind on their own pkt/apps-c16-2 branches.
   not change. The SDK checks only what it checks for any answer: an object
   with a text `outcome`, at most 16384 bytes. Siren checks the rest and
   refuses a bad answer with 422: units that are not the pool's, a missing or
-  extra conversion, or a reward that is not null or a whole number of 0 or
+  extra conversion, or an obligation that is not null or a whole number of 0 or
   more.
 - A dropped ask's 409 is a `ConflictError` with the code
   `app_request_dropped`, sent once like every write. Sending it again gets

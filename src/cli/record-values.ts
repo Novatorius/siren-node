@@ -44,7 +44,7 @@ export const READ_STATUSES: Readonly<Record<string, StatusWords>> = {
   transactions: { values: words(TransactionStatus) },
   payouts: { values: words(PayoutStatus) },
   // UpdateProgram takes draft, and an invited collaborator reads as invited, though the taxonomy names neither.
-  programs: { values: [...words(ProgramStatus), 'draft'] },
+  programs: { values: [...words(ProgramStatus), 'draft'], note: 'The list leaves deleted programs out unless --status deleted asks for them.' },
   collaborators: { values: [...words(CollaboratorStatus), 'invited'] },
   distributors: { values: words(DistributorStatus) },
   fulfillments: { values: words(FulfillmentStatus) },
@@ -97,8 +97,12 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
     // ProgramStatusProvider::getCreateStatuses. Only a draft skips ProgramReadinessService, so the example makes a draft.
     status: { words: 'One of active, inactive or draft. A draft needs only a name. Active and inactive need units, engagementTypes, incentiveResolverType, incentiveType and its incentiveTypeArgs', sample: 'draft' },
     units: { words: 'The currency the program pays in, such as USD. siren get /programs/currency-types lists them', sample: 'USD' },
-    incentiveType: { words: 'How the program pays, such as saleTransactionPercentage. siren get /incentives/types lists them', sample: 'saleTransactionPercentage' },
-    incentiveResolverType: { words: 'Which engagement wins a sale, such as newestBindingWins. siren get /programs/incentive-types lists them', sample: 'newestBindingWins' },
+    // Review round 4, C4-1: an app's incentive structure asks the app only for the conversion types the program names.
+    incentiveType: {
+      words: "How the program pays, such as saleTransactionPercentage. siren get /incentives/types lists them. An app's, such as app:61, needs incentiveTypeArgs[activeConversionTypes], which the tool fills from the app's feature",
+      sample: 'saleTransactionPercentage',
+    },
+    incentiveResolverType: { words: 'Which engagement wins a transaction, such as newestBindingWins. siren get /programs/incentive-types lists them', sample: 'newestBindingWins' },
     // IsMap keyed by engagement type, each value checked by CalculationChecks::calculation. A read answers a list, a write takes this object.
     engagementTypes: {
       words: 'A JSON object of the engagements the program counts, keyed by type, each with how it scores, such as {"referredSiteVisit": {"calculationType": "fixed", "calculationArgs": {"value": 100}}}. siren get /engagements/types lists the types',
@@ -106,7 +110,7 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
     },
     removedEngagementTypes: { words: 'A JSON list of engagement types to drop, such as ["manual"]', sample: ['manual'] },
     incentiveTypeArgs: { words: 'A JSON object of the incentive\'s settings, such as {"transactionPercent":18}. Set one with -d incentiveTypeArgs[transactionPercent]=18' },
-    'incentiveTypeArgs.payoutPerTransaction': { words: `The fixed payout for each sale, ${MONEY_WORDS}, in the program's units`, sample: 500 },
+    'incentiveTypeArgs.payoutPerTransaction': { words: `The fixed payout for each transaction, ${MONEY_WORDS}, in the program's units`, sample: 500 },
     'incentiveTypeArgs.payoutPerProduct': { words: `The fixed payout for each product sold, ${MONEY_WORDS}, in the program's units`, sample: 500 },
     'incentiveTypeArgs.payoutPerLead': { words: `The fixed payout for each lead, ${MONEY_WORDS}, in the program's units`, sample: 500 },
     'incentiveTypeArgs.activeConversionTypes': { words: 'A JSON list of the conversion types the program pays for, such as ["sale","renewal"]. siren get /conversions/types lists them', sample: ['sale', 'renewal'] },
@@ -141,7 +145,7 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
   },
   obligations: {
     collaboratorId: { words: 'The id of the collaborator it is owed to, a whole number. siren collaborators list shows them', sample: 12 },
-    awardType: { words: 'The currency of the reward, such as USD. siren get /registries/currencies lists them', sample: 'USD' },
+    awardType: { words: 'The currency of the obligation, such as USD. siren get /registries/currencies lists them', sample: 'USD' },
   },
   collaborators: {
     email: { words: 'An email address', sample: 'ana@example.com' },
@@ -154,7 +158,8 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
   conversions: {
     engagementId: { words: 'The id of the engagement it converts, a whole number. siren engagements list shows them', sample: 41287 },
   },
-  'credit-holds': { currency: CURRENCY },
+  // Every-command run, B19: Siren keeps credit only in an organization's internal currencies, so USD is refused.
+  'credit-holds': { currency: { words: "The code of one of the organization's internal currencies, such as PTS. Credit is kept only in those. siren get /registries/currencies lists them", sample: 'PTS' } },
   autofulfillers: {
     currency: CURRENCY,
     method: { words: 'The fulfillment method, such as paypal or credit', sample: 'paypal' },
@@ -183,7 +188,7 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
   // TransactionDetailChecks: each line has name, type and value, value in the smallest unit.
   transactions: {
     details: {
-      words: `A JSON list of the sale's lines, each with name, type, value (${MONEY_WORDS}), quantity and units, such as [{"name":"Tee","value":2500,"units":"USD"}]`,
+      words: `A JSON list of the transaction's lines, each with name, type, value (${MONEY_WORDS}), quantity and units, such as [{"name":"Tee","value":2500,"units":"USD"}]`,
       sample: [{ value: 2500, units: 'USD' }],
     },
   },
@@ -201,6 +206,38 @@ export const OPEN_BODY_FIELDS: Readonly<Record<string, ReadonlyArray<readonly [s
     ['integration', { words: 'The store integration the code belongs to, such as woocommerce', sample: 'woocommerce', required: true }],
     ['propertyId', { words: 'The id of the store, a whole number. siren properties list shows them', sample: 1, required: true }],
     ['holderId', { words: 'The id of the collaborator the code credits, a whole number, or leave it out' }],
+  ],
+  // Every-command run, B17: SendMoveEmails, AddProduct, CreateProperty and NotificationRules::create, whose bodies openapi leaves open.
+  'move-emails POST': [
+    ['collaboratorIds', { words: 'A JSON list of the ids of the collaborators to email, at most 100, such as [12,14]. siren collaborators list shows them', sample: [12], required: true }],
+    ['again', { words: 'true to email someone who has had it already' }],
+  ],
+  'products POST': [
+    ['propertyId', { words: 'The id of the store, a whole number. siren properties list shows them', sample: 1, required: true }],
+    ['integration', { words: 'The store integration the product belongs to, such as stripe', sample: 'stripe', required: true }],
+    ['platformId', { words: "Text, the store's own id for the product", sample: 'prod_123', required: true }],
+    ['name', { words: 'Text, the product name', sample: 'Linen throw', required: true }],
+  ],
+  'properties POST': [
+    ['name', { words: 'Text, the website or storefront name', sample: 'Main shop', required: true }],
+    ['kind', { words: 'site or storefront (site)' }],
+    ['siteUrl', { words: 'The address, starting with http:// or https://', sample: 'https://shop.example.com' }],
+  ],
+  'notifications POST': [
+    ['event', { words: 'The event that sends it, such as applied. siren get /notifications --json lists the events', sample: 'applied', required: true }],
+    ['audience', { words: 'Who it emails, such as custom with customAddress', sample: 'custom' }],
+    ['customAddress', { words: 'The email address a custom audience gets', sample: 'team@example.com' }],
+    ['name', { words: 'Text, the name the dashboard shows' }],
+    ['subject', { words: 'Text, the email subject', sample: 'New application', required: true }],
+    [
+      'body',
+      {
+        words: 'An editor document as JSON, such as {"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hello"}]}]}. --data @file.json is easier',
+        sample: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello' }] }] },
+        required: true,
+      },
+    ],
+    ['enabled', { words: 'true or false' }],
   ],
   // UpdateCoupon: who the coupon credits, or the code the merchant knows it by.
   'coupons PATCH': [

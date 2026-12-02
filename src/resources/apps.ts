@@ -2,7 +2,7 @@ import type { HttpTransport } from '../http';
 import { shownAmount, splitPool } from './app-amounts';
 import { createAppRequestHandler } from './app-request-handler';
 import type { AppRequestHandler, AppRequestHandlerOptions, AppRequestHandlerWith } from './app-request-handler';
-import { answerAppRequest, listAppRequests, resendAppRequest, retrieveAppRequest, verifyAppRequest } from './app-requests';
+import { answerAppRequest, closeAppRequest, listAppRequests, resendAppRequest, retrieveAppRequest, verifyAppRequest } from './app-requests';
 import type {
   App,
   AppCurrency,
@@ -123,6 +123,19 @@ export class AppRequestsResource {
   }
 
   /**
+   * Closes an open request by hand, earning nothing from the app, with
+   * `POST /apps/requests/{id}/close`, as the dashboard's Close request does,
+   * and answers the request as it now stands. A closed ask's transaction earns
+   * nothing from the app. Siren answers 409 `app_request_not_closable` for a
+   * request that is not open, holds the app's answer, or is a kind it can't
+   * close, and 409 `app_request_busy` when its records are busy, to send
+   * again (CloseAppRequest.php on Siren's preview/apps, review round 4).
+   */
+  async close(id: string): Promise<AppRequestRecord> {
+    return closeAppRequest(this.http, id);
+  }
+
+  /**
    * Posts the answer to an ask, with `POST /apps/requests/{id}/answer`. The
    * body is a new object holding `answer`'s own keys, so a `toJSON` the
    * answer inherits never reaches Siren.
@@ -159,11 +172,18 @@ export class AppRequestsResource {
 const APP_KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /**
- * The words Siren keeps for its own app routes, `AppService::RESERVED_KEYS`
- * on Siren's int/preview-apps at a22547327: `/apps/requests`, `/apps/events`,
- * `/apps/scopes` and `/apps/kinds`. No app holds one as its key.
+ * The words Siren keeps for its own app routes and screens,
+ * `AppService::RESERVED_KEYS` on Siren's preview/apps at 91c03f5a1f:
+ * `/apps/requests`, `/apps/events`, `/apps/scopes`, `/apps/kinds`,
+ * `/apps/award-waits` and `/apps/attention`, and the dashboard's `/apps/new`.
+ * No app holds one as its key, so a file that names one is refused before
+ * it is sent (Apps screen review, rounds 1 and 3). test/reserved-app-keys.test.ts
+ * holds this list to Siren's.
  */
-export const RESERVED_APP_KEYS = ['requests', 'events', 'scopes', 'kinds'] as const;
+export const RESERVED_APP_KEYS = ['requests', 'events', 'scopes', 'kinds', 'new', 'award-waits', 'attention'] as const;
+
+/** The reserved keys in a sentence, as `requests, events, scopes, kinds, new or award-waits`. */
+export const RESERVED_APP_KEY_WORDS = `${RESERVED_APP_KEYS.slice(0, -1).join(', ')} or ${RESERVED_APP_KEYS[RESERVED_APP_KEYS.length - 1]!}`;
 
 /** The payout kind's old stored value, which Siren refuses since it renamed the kind `payoutMethod`. */
 const OLD_PAYOUT_KIND = 'fulfillmentMethod';
@@ -179,7 +199,7 @@ function appPath(key: unknown, method: string): string {
     const shown = typeof key === 'string' ? JSON.stringify(key) : String(key);
     throw new SirenError(
       `Siren: ${method} needs an app key of lowercase letters and digits joined by single dashes, ` +
-        `at most 64 characters and never ${RESERVED_APP_KEYS.join(', ')}, and got ${shown}.`,
+        `at most 64 characters and never ${RESERVED_APP_KEY_WORDS}, and got ${shown}.`,
     );
   }
   return `/apps/${key}`;

@@ -22,7 +22,7 @@ import { reply } from './http-fakes';
 const exampleFile = readFileSync(new URL('../examples/apps/acme/siren.app.json', import.meta.url), 'utf8');
 const appEnv = { SIREN_APP_URL: 'https://acme.example/siren' };
 const DROPPED = 'apps-declare-200-dropped-selected-item';
-const ARCHIVED_LINE = /^app:1\tnotify-crm\tPost-conversion action \(postConversionAction\)\tTell the CRM · archived$/m;
+const ARCHIVED_LINE = /^app:1\tnotify-crm\tPost-conversion action \(postConversionAction\)\tarchived\tTell the CRM$/m;
 
 describe('apps-sdk-followups-1: an archived item', () => {
   it('apply marks the archived item beside it, and says once what archiving means and how to bring it back', async () => {
@@ -32,8 +32,10 @@ describe('apps-sdk-followups-1: an archived item', () => {
     expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
     const lines = h.out().split('\n');
     expect(lines.some((line) => /^  notify-crm +app:1 · Post-conversion action · archived$/.test(line)), h.out()).toBe(true);
-    // The capture predates the payout kind's new word, so Siren answered the old one.
-    expect(lines.some((line) => /^  acme-ledger +app:2 · fulfillmentMethod$/.test(line)), h.out()).toBe(true);
+    // Review round 4, C4-7: the answer lists only what this apply changed, so the unchanged payout feature stays out.
+    expect(lines.some((line) => /^  acme-ledger /.test(line)), h.out()).toBe(false);
+    // Review round 11 (Source 17156): from PR 1188's 76a3212fa0 Siren refuses to archive a feature an open ask waits on,
+    // so only a record keeps one archived, and the tip no longer names an open ask.
     expect(h.err().replace(/\n  /g, ' ')).toContain(
       'Siren keeps an archived feature while a record selects it, and never calls it. ' +
         'Name it in siren.app.json again and run siren apps apply to bring it back.',
@@ -77,7 +79,9 @@ const ONE_ID = 'apr_e221f712e2dd08c2daa566d3ac5ce340';
 describe('apps-sdk-followups-1: siren apps requests <id> reads the one request', () => {
   it('reads it with GET /apps/requests/{id}, and shows its state and why, the data Siren sent, and that a tell takes no answer', async () => {
     // The last call is the idPrefix lookup that shows the tip's short id finds it (CLI pass 3, must-fix 1).
-    const h = harness([renamedReply(ONE), reply(200, [appRecord({ id: 1 })]), reply(200, []), reply(200, { requests: [{ id: ONE_ID }], total: 1 })]);
+    // Review round 10, C10-1: the app holds the tell's feature, app:1, since a tell whose feature is gone gets the close alone.
+    const app = appRecord({ id: 1 });
+    const h = harness([renamedReply(ONE), reply(200, [{ ...app, features: [...app.features, { ...app.features[0]!, id: 1, ref: 'app:1', appId: 1 }] }]), reply(200, []), reply(200, { requests: [{ id: ONE_ID }], total: 1 })]);
     h.signedIn();
     expect(await h.run(['apps', 'requests', ONE_ID]), h.err()).toBe(0);
     expect(h.paths()).toEqual([`GET /apps/requests/${ONE_ID}`, 'GET /apps', 'GET /apps/acme-payouts/deliveries', 'GET /apps/requests']);
@@ -115,9 +119,9 @@ describe('apps-sdk-followups-1: siren apps requests <id> reads the one request',
     const h = harness([renamedReply(ONE), reply(200, []), reply(200, [])]);
     h.signedIn();
     expect(await h.run(['apps', 'requests', ONE_ID]), h.err()).toBe(0);
-    // It reads no list to find it. The one list call is the idPrefix lookup for the tip's id.
+    // It reads no list to find it. Review round 5, C5-3: its app is gone, so it prints no resend tip and needs no idPrefix lookup.
     const lists = h.http.requests.filter((request) => new URL(request.url).pathname.endsWith('/apps/requests'));
-    expect(lists.map((request) => [...new URL(request.url).searchParams.keys()])).toEqual([['idPrefix']]);
+    expect(lists).toEqual([]);
   });
 
   it("refuses a request the organization does not have in one line that says where to see the latest, with the target flags", async () => {
@@ -192,7 +196,7 @@ describe('apps-sdk-followups-1: hints that send a person the right way', () => {
     expect(await h.run(['apps', 'resend', RESEND_ID, '--sandbox'])).toBe(1);
     expect(h.paths()).toEqual([`POST /apps/requests/${RESEND_ID}/resend`, `GET /apps/requests/${RESEND_ID}`, 'GET /apps']);
     expect(h.err()).toBe(
-      `siren: ${APP_KEY} is off, so Siren sent nothing. Siren sends nothing to an app that is off. ` +
+      `siren: ${APP_KEY} is off, so Siren sent nothing. ` +
         `Run siren apps on ${APP_KEY} --sandbox, then siren apps resend ${RESEND_ID} --sandbox.\n`,
     );
   });

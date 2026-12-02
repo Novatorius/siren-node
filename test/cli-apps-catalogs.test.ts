@@ -51,9 +51,9 @@ describe('apply and diff check scopes and events against the lists Siren serves'
   it('counts every problem, scopes and events together', async () => {
     const h = harness([capturedReply('apps-retrieve-404'), reply(200, SCOPES), reply(200, EVENTS)], { env: URL_ENV });
     h.signedIn();
-    h.write('siren.app.json', file({ scopes: ['event:sales'], events: ['sale.create', 'payout.paid'] }));
+    h.write('siren.app.json', file({ scopes: ['event:sales'], events: ['transaction.create', 'payout.paid'] }));
     expect(await h.run(['apps', 'diff'])).toBe(1);
-    expect(h.err()).toContain('Did you mean "sale.created"?');
+    expect(h.err()).toContain('Did you mean "transaction.created"?');
     expect(h.err()).not.toContain('"payout.paid"');
     expect(h.err()).toContain('siren.app.json has 2 problems. Siren offers no such scope or event, so nothing was sent.');
   });
@@ -64,7 +64,9 @@ describe('apply and diff check scopes and events against the lists Siren serves'
     h.signedIn();
     h.write('siren.app.json', file({ scopes: ['records:programs:read', '*'], events: ['sale.created'] }));
     await h.run(['apps', 'diff']);
-    expect(h.paths()).toEqual([`GET /apps/${KEY}`]);
+    // Review round 11, R11-3: a plan that drops a feature Siren tells through reads the app's open requests, which is
+    // no scope or event list.
+    expect(h.paths().filter((path) => path !== 'GET /apps/requests')).toEqual([`GET /apps/${KEY}`]);
   });
 
   it('leaves the check to Siren when it cannot read a list, as with a token that may not', async () => {
@@ -84,7 +86,7 @@ describe('siren apps scopes and siren apps events', () => {
     const lines = h.out().trimEnd().split('\n');
     expect(lines[0]).toMatch(/^SCOPE\s+ALLOWS$/);
     // CLI pass 3: an event scope's label is the event's name, so ALLOWS says what the key may do with it.
-    expect(lines.some((line) => /^event:sale\s+Send sale events$/.test(line))).toBe(true);
+    expect(lines.some((line) => /^event:sale\s+Send transaction events$/.test(line))).toBe(true);
     expect(lines.some((line) => /^event:site-visited\s+Send site visited events$/.test(line))).toBe(true);
     expect(lines.some((line) => /^records:programs:read\s+Read programs$/.test(line))).toBe(true);
     expect(lines.some((line) => /^records:programs:read\s+\S/.test(line))).toBe(true);
@@ -102,7 +104,7 @@ describe('siren apps scopes and siren apps events', () => {
     expect(await h.run(['apps', 'events']), h.err()).toBe(0);
     const lines = h.out().trimEnd().split('\n');
     expect(lines[0]).toMatch(/^EVENT\s+MEANS$/);
-    expect(lines.some((line) => /^sale\.created\s+A sale was recorded$/.test(line))).toBe(true);
+    expect(lines.some((line) => /^transaction\.created\s+A transaction was created$/.test(line))).toBe(true);
     expect(lines).toHaveLength(EVENTS.length + 1);
 
     const tty = harness([reply(200, EVENTS)]);
@@ -129,7 +131,7 @@ describe('siren apps scopes and siren apps events', () => {
     scopes.signedIn();
     expect(await scopes.run(['apps', 'scopes']), scopes.err()).toBe(0);
     expect(scopes.err().replace(/\s+/g, ' ')).toContain('siren.app.json lists these under "scopes"');
-    expect(scopes.err()).toContain('sale.created');
+    expect(scopes.err()).toContain('transaction.created');
     expect(scopes.err()).toContain('siren apps events');
     const tty = harness([reply(200, EVENTS)]);
     tty.signedIn();

@@ -35,7 +35,7 @@ describe('help: siren --help', () => {
       'REQUESTS',
       'DEVELOPER TOOLS',
       'SANDBOX',
-      'RECIPES',
+      'RECIPE',
       'CONDITION SETS',
       'ENROLLERS',
       'RECORDS',
@@ -67,7 +67,7 @@ describe('help: siren --help', () => {
 
   it('lists every command once, on one line, with its name and a short summary aligned', async () => {
     const text = await helpOf(['--help']);
-    const listed = text.split('\n').filter((line) => /^ {2}((apps|logs|trigger|sandbox|recipes|condition-sets|enrollers) )?[a-z-]+ {2,}\S/.test(line) && !line.trimStart().startsWith('-'));
+    const listed = text.split('\n').filter((line) => /^ {2}((apps|logs|trigger|sandbox|recipe|condition-sets|enrollers) )?[a-z-]+(?: [a-z-]+)? {2,}\S/.test(line) && !line.trimStart().startsWith('-'));
     const names = listed.map((line) => line.trim().split(/ {2,}/)[0]);
     // RECORDS adds `resources` beside its lines with arguments, which the pattern skips.
     expect([...names].sort()).toEqual([...COMMANDS, 'resources'].sort());
@@ -77,11 +77,14 @@ describe('help: siren --help', () => {
   it('is the same text for siren help, and siren apps lists the app commands in the same shape', async () => {
     expect(await helpOf(['help'])).toBe(await helpOf(['--help']));
     const apps = await helpOf(['apps']);
-    expect(sections(apps)).toEqual(['USAGE', 'APPS', 'REQUESTS', 'LEARN MORE']);
+    // Review round 4, C4-n16: one line names siren apps <command> --help, with no LEARN MORE.
+    expect(sections(apps)).toEqual(['USAGE', 'APPS', 'REQUESTS']);
+    expect(apps).toContain("siren apps <command> --help shows a command's flags and examples.");
     expect(apps).not.toContain('  login');
-    const recipes = await helpOf(['recipes']);
-    expect(sections(recipes)).toEqual(['USAGE', 'RECIPES', 'LEARN MORE']);
-    expect(recipes).toContain("an API key can't use recipes yet");
+    const recipe = await helpOf(['recipe']);
+    expect(sections(recipe)).toEqual(['USAGE', 'RECIPE', 'LEARN MORE']);
+    expect(recipe).toContain('recipes:read');
+    expect(recipe).toContain('recipes:apply');
   });
 });
 
@@ -91,7 +94,10 @@ describe('help: siren <command> --help', () => {
       const text = await helpOf([...command.split(' '), '--help']);
       const own = sections(text);
       expect(own[0], command).toBe('USAGE');
-      expect(own.slice(-3), command).toEqual(['GLOBAL FLAGS', 'EXAMPLES', 'LEARN MORE']);
+      // Review round 3, C3-12: siren --help names the global flags and the guide once, so a command's help ends with its examples.
+      expect(own.at(-1), command).toBe('EXAMPLES');
+      expect(own, command).not.toContain('GLOBAL FLAGS');
+      expect(own, command).not.toContain('LEARN MORE');
       expect(text, command).toContain(`  siren ${command}`);
       const examples = text.slice(text.indexOf('EXAMPLES\n')).split('\n').filter((line) => line.startsWith('  $ siren '));
       expect(examples.length, command).toBeGreaterThanOrEqual(1);

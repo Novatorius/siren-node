@@ -4,19 +4,25 @@ import { access, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'nod
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { CallbackAccessTokenSource } from '../../auth/callback-access-token-source';
 import { createHttpTransport } from '../../client';
-import { ConflictError, NotFoundError, appErrorCode } from '../../errors';
-import { RESERVED_APP_KEYS } from '../../resources/apps';
-import type { App, AppFeature, AppFeatureDeclaration } from '../../record-types';
+import { ConflictError, NotFoundError, SirenError, appErrorCode } from '../../errors';
+import { RESERVED_APP_KEYS, RESERVED_APP_KEY_WORDS } from '../../resources/apps';
+import type { App, AppFeature, AppFeatureDeclaration, AppRequestRecord } from '../../record-types';
 import { FeatureKind } from '../../taxonomy';
-import { APP_FILE_NAME, APP_FILE_SCHEMA_PATH, RECIPE_NOTE, appFileTemplate, declarationFor, parseAppFile } from '../app-file';
-import { appChanges, droppedLine, storedScopes } from '../app-changes';
-import { kindLabel, kindName } from '../app-kinds';
+import { APP_FILE_NAME, APP_FILE_SCHEMA_PATH, RECIPE_NOTE, appFileTemplate, declarationFor, parseAppFile, placeIn } from '../app-file';
+import { appChanges, changeFeature, droppedLine, droppedRecordWords, droppedRecords, storedScopes } from '../app-changes';
+import type { ChangeFeature, DroppedRecord, HeldBack } from '../app-changes';
+import { clearingLines, holdsBack, openRequestOf, readWaiting, waitingOf, waitingRefusal, withStandings } from '../app-waits';
+import type { OpenRequest } from '../app-waits';
+import { recordLink } from '../links';
+import { APP_KINDS, kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
+import { askProgramId, askProgramsOf, awardTransaction, shortId } from './requests';
 import { askOrg, findOrg, membershipsOf, orgList } from '../org';
-import { pickingRecords, pickingWords, recordsPicking, unpickLine, unpickedLine } from '../feature-picks';
+import { askStanding, paysNoConversionType, pickingRecords, pickingWords, recordsPicking, unpickLines, unpickedSummary } from '../feature-picks';
 import type { PickingRecord } from '../feature-picks';
 import { clean, printReport, styleFor, unbroken, visibleLength, wrapWords } from '../style';
 import { DEV_TOOLS_WORDS } from '../sandboxes';
+import { SANDBOX_BASE_URL } from '../../http';
 import { isoTime, withIsoTimes } from '../times';
 import type { Style } from '../style';
 import type { CommandContext, CommandInput } from '../context';
@@ -51,7 +57,7 @@ const APP_KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export function appKeyArgument(key: string): string {
   if (!isAppKey(key)) {
     throw new CliUsageError(
-      `An app key is lowercase letters and digits joined by single dashes, at most 64 characters and never requests, events, scopes or kinds, and ${JSON.stringify(key)} is not one.`,
+      `An app key is lowercase letters and digits joined by single dashes, at most 64 characters and never ${RESERVED_APP_KEY_WORDS}, and ${JSON.stringify(key)} is not one.`,
     );
   }
   return key;
@@ -75,12 +81,9 @@ const IGNORED = ['.env.sandbox', '.env.live', '.env.*.tmp'];
  */
 export async function appsInit(input: CommandInput): Promise<number> {
   const { io, values } = input;
-  const key = typeof values.key === 'string' ? values.key : keyFromFolder(io.cwd);
-  if (!isAppKey(key)) {
-    throw new CliUsageError(
-      '--key takes lowercase letters and digits joined by single dashes, at most 64 characters and never requests, events, scopes or kinds, such as acme-payouts.',
-    );
-  }
+  const typedKey = typeof values.key === 'string';
+  const key = typedKey ? (values.key as string) : keyFromFolder(io.cwd);
+  if (!isAppKey(key)) throw new CliUsageError(keyProblem(key, typedKey));
   const name = typeof values.name === 'string' && values.name.trim() !== '' ? values.name.trim() : key;
 
   const org = await orgForInit(input);
@@ -102,23 +105,41 @@ export async function appsInit(input: CommandInput): Promise<number> {
   // Live when --live was typed, or when the Siren a hint reaches is live, as after a live login: the hints then carry --live (review round 1, C10).
   const live = values.live === true || /(?:^| )--live(?: |$)/.test(input.command('apps apply'));
   printReport(io, style, {
-    headline: `Created ${style.bold(APP_FILE_NAME)}`,
-    rows: [
-      ['App', key],
-      ...(org === undefined ? [] : [['Org', org] as const]),
-      ['Feature', `notify · ${kindName('postConversionAction')}`],
-      ...(missing.length > 0 ? [['Ignored', `${missing.join(', ')} (added to .gitignore)`] as const] : []),
-    ],
-    // Review round 2, C2-2: siren listen runs on no Siren today, so init's Next never names it. It names the address, which works on every Siren.
-    next: [{ text: 'Set SIREN_APP_URL to your https address', aside: 'in .env' }, { text: style.command(input.command('apps apply')) }],
-    tips: [
-      live
-        ? 'Siren sends requests only to https, so run your handler on an https address.'
-        : `Siren sends requests only to https, so run your handler on an https address. On a sandbox with ${DEV_TOOLS_WORDS.name}, the listen command can forward them to your machine instead, and apply says whether this one has them.`,
-      `Add features in ${APP_FILE_NAME}. Your editor completes them.`,
-    ],
-  });
+      headline: `Created ${style.bold(APP_FILE_NAME)}`,
+      rows: [
+        ['App', key],
+        ...(org === undefined ? [] : [['Org', org] as const]),
+        ['Feature', `notify · ${kindName('postConversionAction')}`],
+        ...(missing.length > 0 ? [['Ignored', `${missing.join(', ')} (added to .gitignore)`] as const] : []),
+      ],
+      // Review round 2, C2-2: siren listen runs on no Siren today, so init's Next never names it.
+      // Review round 3, C3-12 and C3-n21: the address is said once, in a sentence, and Next holds only commands.
+      // Review round 5, C5-n12: the step says what to set before it, since Next prints above the tips.
+      next: [{ text: style.command(input.command('apps apply')), aside: 'once SIREN_APP_URL in .env names your https handler' }],
+      tips: [
+        ...(live ? [] : [`On a sandbox with ${DEV_TOOLS_WORDS.name}, the listen command can forward requests to your machine instead, and apply says whether this one has them.`]),
+        // Review round 5, C5-5 and C5-n14: the file's $schema answers 404 until this version is published, so no editor completes
+        // the features yet, and the tip names the command that lists the kinds a feature takes.
+        `Add features in ${APP_FILE_NAME}. ${input.command('apps kinds')} lists the kinds.`,
+      ],
+    });
   return 0;
+}
+
+/**
+ * Which rule an app key breaks, in one sentence that names it (review round
+ * 3, C3-n4). A key from the folder's name says so, since no --key was typed.
+ */
+export function keyProblem(key: string, typed: boolean): string {
+  const shown = clean(key);
+  const rule = (RESERVED_APP_KEYS as readonly string[]).includes(key.toLowerCase())
+    ? `"${shown}" names one of Siren's own routes, so no app can take it`
+    : [...key].length > 64
+      ? 'an app key has at most 64 characters'
+      : 'an app key is lowercase letters and digits, joined by single dashes, such as acme-payouts';
+  return typed
+    ? `--key ${shown} won't do: ${rule}.`
+    : `This folder's name, ${shown}, won't do as the app key: ${rule}. Pass --key with another, such as --key acme-payouts.`;
 }
 
 /** Adds to `.gitignore` in `folder` each env file line apply writes and it lacks, and answers the lines added. */
@@ -141,7 +162,10 @@ async function keepEnvFilesOutOfGit(folder: string): Promise<string[]> {
  * description, the url, the key's scopes as Siren stores them, the
  * events, the problem contacts and each active feature with the settings
  * its kind takes. An archived feature is left out, since naming it brings
- * it back. `--url-env` writes `${SIREN_APP_URL}` in place of the url. The
+ * it back. `--url-env` writes `${SIREN_APP_URL}` in place of the url, and
+ * a file it replaces whose url holds a `${...}` placeholder keeps that
+ * placeholder, `--url-env` or not, so the dashboard's pull command never
+ * writes one machine's address into a shared file. The
  * file names the organization for a person in several, so later commands
  * act in the same one. It asks before replacing a file, `--yes` skips the
  * question, and with no terminal and no `--yes` it writes nothing. Like
@@ -151,17 +175,20 @@ async function keepEnvFilesOutOfGit(folder: string): Promise<string[]> {
 export async function appsPull(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const { io, values } = input;
-  const key = appKeyArgument(input.args[0] ?? '');
+  const key = await appKeyFor(run, input, 'apps pull');
   const shown = input.args[1] ?? APP_FILE_NAME;
   const path = resolve(io.cwd, shown);
   const session = await run.signedIn();
   const app = await run.siren().apps.retrieve(key);
   const urlEnv = values['url-env'] === true;
   const org = membershipsOf(session).length > 1 ? (run.orgChoice?.org.orgSlug || String(run.orgChoice?.org.orgId ?? session.orgId)) : undefined;
-  const file = pulledFile(app, org, urlEnv);
+  const before = await readText(path);
+  // Apps screen review, round 3, CLI list item 3: a url the file fills from a variable stays a placeholder.
+  const placeholder = urlPlaceholderIn(before, key);
+  const file = pulledFile(app, org, placeholder ?? (urlEnv ? '${SIREN_APP_URL}' : undefined));
   const json = values.json === true;
 
-  if ((await readText(path)) !== undefined && values.yes !== true) {
+  if (before !== undefined && values.yes !== true) {
     const again = run.command(`apps pull ${key}${input.args[1] === undefined ? '' : ` ${shown}`} --yes`);
     if (!io.interactive || json) {
       throw new CliRefusal(`Nothing written: ${shortPath(io.cwd, path)} is already there.`, { why: 'Pulling replaces it with the app on Siren.', fix: again });
@@ -189,13 +216,20 @@ export async function appsPull(input: CommandInput): Promise<number> {
   const rows: Array<readonly [string, string]> = [
     ...(org === undefined ? [] : [['Org', clean(org)] as const]),
     ['Features', active.length === 0 ? out.dim('none') : clean(active.map((item) => item.key).join(', '))],
-    ...(host === undefined ? [] : [['URL', urlEnv ? 'from SIREN_APP_URL' : `${clean(host)}, written in the file`] as const]),
+    ...(host === undefined
+      ? []
+      : [['URL', placeholder !== undefined ? `${clean(placeholder)}, kept from the file` : urlEnv ? 'from SIREN_APP_URL' : `${clean(host)}, written in the file`] as const]),
     ...(archived.length > 0 ? [['Left out', `${clean(archived.map((item) => item.key).join(', '))}, archived`] as const] : []),
     ...(ignored.length > 0 ? [['Ignored', `${ignored.join(', ')} (added to .gitignore)`] as const] : []),
   ];
+  const filled = host === undefined || placeholder === undefined ? undefined : await filledUrl(placeholder, dirname(path), io.env);
+  const urlSet = (io.env.SIREN_APP_URL ?? '') !== '' || (await appVariableLines(dirname(path), '.env')).SIREN_APP_URL !== undefined;
   const tips = [
-    ...(host !== undefined && urlEnv ? ["Set SIREN_APP_URL to the app's url in .env or your shell before you run apply."] : []),
-    ...(host !== undefined && !urlEnv ? [`${unbroken('--url-env')} writes \${SIREN_APP_URL} in place of the url, for a url that differs per machine.`] : []),
+    // Review round 3, C3-n16: only when neither the shell nor .env beside the file sets it.
+    ...(host !== undefined && placeholder === undefined && urlEnv && !urlSet ? ["Set SIREN_APP_URL to the app's url in .env or your shell before you run apply."] : []),
+    ...(host !== undefined && placeholder === undefined && !urlEnv ? [`${unbroken('--url-env')} writes \${SIREN_APP_URL} in place of the url, for a url that differs per machine.`] : []),
+    // The values never print, since the url may come from the environment.
+    ...(filled !== undefined && filled !== app.url ? [`${clean(placeholder!)} here doesn't fill in the url Siren holds, so ${run.command(input.args[1] === undefined ? 'apps diff' : `apps diff ${shown}`)} shows the address change.`] : []),
   ];
   // Review round 2, C2-12: a pulled file has no key beside it unless this folder already held one.
   const envPath = join(dirname(path), run.envFileName());
@@ -210,8 +244,36 @@ export async function appsPull(input: CommandInput): Promise<number> {
   return 0;
 }
 
-/** The app file for `app` as Siren holds it, in the shape `parseAppFile` reads. */
-function pulledFile(app: App, org: string | undefined, urlEnv: boolean): Record<string, unknown> {
+/**
+ * The url of app `key` in the app file `text` when it holds a `${...}`
+ * placeholder, such as `${SIREN_APP_URL}`, else undefined. Pull writes it
+ * back as it was, so a pulled file never turns a placeholder into the
+ * address one machine filled it with.
+ */
+function urlPlaceholderIn(text: string | undefined, key: string): string | undefined {
+  if (text === undefined) return undefined;
+  try {
+    const url = (JSON.parse(text) as { apps?: Record<string, { url?: unknown }> }).apps?.[key]?.url;
+    return typeof url === 'string' && url.includes('${') ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `url` with each `${NAME}` filled from the shell, else from .env in `folder`, as apply fills it, or undefined when one is unset. */
+async function filledUrl(url: string, folder: string, env: Readonly<Record<string, string | undefined>>): Promise<string | undefined> {
+  const lines = await appVariableLines(folder, '.env');
+  let complete = true;
+  const filled = url.replace(/\$\{([^}]*)\}/g, (_whole, name: string) => {
+    const value = env[name] !== undefined && env[name] !== '' ? env[name] : lines[name]?.value;
+    if (value === undefined || value === '') complete = false;
+    return value ?? '';
+  });
+  return complete ? filled : undefined;
+}
+
+/** The app file for `app` as Siren holds it, in the shape `parseAppFile` reads, with `url` in place of the address when given. */
+function pulledFile(app: App, org: string | undefined, url: string | undefined): Record<string, unknown> {
   const hasAddress = typeof app.url === 'string' && app.url !== '';
   const scopes = app.apiKey === null || app.apiKey === undefined ? [] : storedScopes(app.apiKey.scopes ?? app.scopes ?? []);
   const features: Record<string, Record<string, unknown>> = {};
@@ -222,7 +284,7 @@ function pulledFile(app: App, org: string | undefined, urlEnv: boolean): Record<
   const body: Record<string, unknown> = {
     name: app.name,
     ...(app.description ? { description: app.description } : {}),
-    ...(hasAddress ? { url: urlEnv ? '${SIREN_APP_URL}' : app.url } : {}),
+    ...(hasAddress ? { url: url ?? app.url } : {}),
     ...(scopes.length > 0 ? { scopes } : {}),
     ...(hasAddress && Array.isArray(app.events) && app.events.length > 0 ? { events: [...app.events] } : {}),
     ...(Array.isArray(app.contacts) && app.contacts.length > 0 ? { contacts: [...app.contacts] } : {}),
@@ -285,19 +347,20 @@ async function orgForInit(input: CommandInput): Promise<string | undefined> {
 }
 
 /**
- * The `SIREN_APP_` lines of the `.env` file in `folder`, as `NAME=value`,
- * `export NAME=value`, or with the value in quotes. Every other line is let
- * go. Empty when there is no such file.
+ * The `SIREN_APP_` lines of the env file `name` in `folder`, as
+ * `NAME=value`, `export NAME=value`, or with the value in quotes, each with
+ * its value and the line it is on. The last line wins, as dotenv reads it.
+ * Every other line is let go. Empty when there is no such file.
  */
-async function appVariablesIn(folder: string): Promise<Record<string, string>> {
-  const text = await readText(join(folder, '.env'));
-  const found: Record<string, string> = {};
-  for (const line of (text ?? '').split(/\r?\n/)) {
+async function appVariableLines(folder: string, name: string): Promise<Record<string, { value: string; line: number }>> {
+  const text = await readText(join(folder, name));
+  const found: Record<string, { value: string; line: number }> = {};
+  for (const [index, line] of (text ?? '').split(/\r?\n/).entries()) {
     const match = /^\s*(?:export\s+)?(SIREN_APP_[A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
     if (!match) continue;
     let value = match[2]!;
     if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1);
-    found[match[1]!] = value;
+    found[match[1]!] = { value, line: index + 1 };
   }
   return found;
 }
@@ -363,6 +426,7 @@ export async function appsApply(input: CommandInput): Promise<number> {
     if (json) run.print(JSON.stringify({ plan: planData(plan), applied: false }, null, 2));
     else {
       run.print(out.success(`${out.bold(key)} already matches ${shown}. Nothing to send.`));
+      keptLines(run, out, plan);
       offNote(run, out, plan);
       // Review round 2, C2-12: a fresh checkout matches Siren but holds no key, since the env file stays out of git.
       const current = plan.current;
@@ -384,12 +448,14 @@ export async function appsApply(input: CommandInput): Promise<number> {
       const again = run.command(input.args[0] === undefined ? 'apps apply --yes' : `apps apply ${shown} --yes`);
       io.stderr(
         err.rich
-          ? `${err.warning("Nothing sent: there's no terminal to ask in.")}\n${err.next(`${err.command(again)} applies ${lines.length === 1 ? 'it' : 'them'} without asking`)}\n`
-          : `siren: Nothing was sent. Run ${again} to apply ${lines.length === 1 ? 'it' : 'them'} without asking.\n`,
+          ? `${err.warning("Nothing sent: there's no terminal to ask in.")}\n${err.next(`${err.command(again)} applies the plan without asking`)}\n`
+          : `siren: Nothing was sent, since there's no terminal to ask in. Run ${again} to apply the plan without asking.\n`,
       );
       return 1;
     }
-    if (!changes.isNew) run.print(out.dim('The last write wins, so this replaces anything changed in the dashboard since.'));
+    // Review round 3, C3-n6: apply keeps dashboard features, so the warning names what it does replace.
+    // Review round 4, C4-n3: wrapped, so it fits the terminal.
+    if (!changes.isNew) run.print(out.dim(out.wrap('', "This replaces any dashboard change to the names and settings of the file's features.", '')));
     const typed = (await io.prompt(question)).trim().toLowerCase();
     if (typed !== 'yes' && typed !== 'y') {
       io.stderr(err.rich ? `${err.dim('Nothing sent.')}\n` : 'siren: Nothing was sent.\n');
@@ -404,6 +470,9 @@ export async function appsApply(input: CommandInput): Promise<number> {
   try {
     app = await siren.apps.declare(key, params);
   } catch (error) {
+    // Review round 11: Siren refuses a removal while open requests wait on the feature, and names each one.
+    const waiting = waitingOf(error);
+    if (waiting !== undefined) throw await waitingRefusal(run, error as SirenError, waiting, run.command(`apps apply${fileWord(input)}`));
     throw noAddressRefusal(run, error, params) ?? error;
   } finally {
     spinner?.cancel();
@@ -425,11 +494,21 @@ export async function appsApply(input: CommandInput): Promise<number> {
     return 0;
   }
   if (saved !== '') rows.push([app.created ? 'Key' : 'Secret', saved]);
-  for (const item of app.features) rows.push([clean(item.key), featureRow(item)]);
-  if (Array.isArray(app.events) && app.events.length > 0) rows.push(['Events', `${clean(app.events.join(', '))}${planMark(app.eventsAccess, ', so Siren does not send them')}`]);
-  for (const name of parsed.filled) rows.push(['URL from', `${name}${shell(name) ? '' : ' in .env'}`]);
+  // Review round 4, C4-7: the plan already named every change, so the answer lists only the features this apply
+  // made, adopted, changed or archived, each with the ref a record picks it by. An unchanged feature stays out.
+  const touched = new Set(plan.lineFeatures.filter((feature): feature is ChangeFeature => feature !== null).map((feature) => `${feature.kind} ${feature.key}`));
+  // A feature whose state Siren changed shows too, and one the plan can't use keeps its row, since that mark is a warning.
+  const held = new Map((plan.current?.features ?? []).map((item) => [item.key, item]));
+  const moved = (item: AppFeature) => held.get(item.key)?.status !== item.status;
+  for (const item of app.features) if (app.created || touched.has(`${item.kind} ${item.key}`) || moved(item) || planMark(item) !== '') rows.push([clean(item.key), featureRow(item)]);
+  const eventsChanged = app.created || plan.lineFeatures.some((feature, at) => feature === null && /\bevents?\b/.test(plan.lines[at] ?? ''));
+  if ((eventsChanged || planMark(app.eventsAccess) !== '') && Array.isArray(app.events) && app.events.length > 0) rows.push(['Events', `${clean(app.events.join(', '))}${planMark(app.eventsAccess, ', so Siren does not send them')}`]);
+  // The address's source matters when the address is new or moved, not on every apply.
+  const addressChanged = app.created || plan.lineFeatures.some((feature, at) => feature === null && /\baddress\b|sends its requests/.test(plan.lines[at] ?? ''));
+  if (addressChanged) for (const name of parsed.filled) rows.push(['URL from', `${name}${shell(name) ? '' : ' in .env'}`]);
   if (app.features.some((item) => item.status === 'archived')) {
     const again = unbroken(run.command(input.args[0] === undefined ? 'apps apply' : `apps apply ${shown}`));
+    // Review round 11: Siren refuses to archive a feature an open request waits on, so only a record keeps one archived.
     tips.push(`Siren keeps an archived feature while a record selects it, and never calls it. Name it in ${shown} again and run ${again} to bring it back.`);
   }
   if (!app.created) {
@@ -437,12 +516,12 @@ export async function appsApply(input: CommandInput): Promise<number> {
     if (tip !== undefined) tips.push(tip);
   }
   // Review round 1, C3: a feature no record picks never fires, so say which, and how to pick each.
+  // Review round 4, C4-7: only for the features this apply made or adopted, so the line prints once and not on
+  // every apply. apps show still names every unpicked feature.
   const before = new Map((plan.current?.features ?? []).map((item) => [item.key, item]));
-  for (const item of app.features) {
-    if (item.status !== 'active' || recordsPicking(before.get(item.key)) > 0) continue;
-    const line = unpickedLine(item);
-    if (line !== undefined) tips.push(clean(line));
-  }
+  const fresh = (item: AppFeature) => app.created || !before.has(item.key) || (touched.has(`${item.kind} ${item.key}`) && before.get(item.key)?.origin === 'dashboard');
+  const unpicked = unpickedSummary(app.features.filter((item) => item.status === 'active' && fresh(item) && recordsPicking(before.get(item.key)) === 0));
+  if (unpicked !== undefined) tips.push(clean(unpicked));
   // Review round 1, C24: name the env file the handler loads, and no server file init never wrote.
   if (app.created) tips.push(`Your handler reads its key and secret from ${envName}. With Node, start it with --env-file=${envName}.`);
   const next = app.created
@@ -458,6 +537,16 @@ export async function appsApply(input: CommandInput): Promise<number> {
   return 0;
 }
 
+/**
+ * The app file as typed after apply or diff, quoted for a shell, or nothing
+ * for the default, so a hint runs on the same file (review round 4, C4-6).
+ */
+function fileWord(input: CommandInput): string {
+  const typed = input.args[0];
+  if (typed === undefined) return '';
+  return ` ${/^[\w@%+=:,./-]+$/.test(typed) ? typed : `'${typed.replace(/'/g, `'\\''`)}'`}`;
+}
+
 /** What apply would do: the file it read, the app it names, and the changes Siren would take. */
 interface Plan {
   shown: string;
@@ -471,6 +560,10 @@ interface Plan {
   /** The app as Siren held it before, with each feature's `usedBy`, or undefined for a new app. */
   current?: App;
   lines: string[];
+  /** Beside each of `lines`, the feature it is about, or null for a line about the app. */
+  lineFeatures: Array<ChangeFeature | null>;
+  /** Under each line, the records it names: for a dropped feature, each record that selects it, and how many more `usedBy` left out. */
+  details: Array<{ records: DroppedRecord[]; more: number; openAsks: number; refused?: boolean; waiting?: OpenRequest[]; after?: string; steps?: string[] }>;
   envPath: string;
   /** False when Siren holds the app and it is off, true when it is on, undefined for a new app. */
   on: boolean | undefined;
@@ -495,7 +588,9 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   }
 
   // The shell wins over .env beside the file, as Node's --env-file and dotenv do.
-  const fromFile = await appVariablesIn(dirname(path));
+  const folder = dirname(path);
+  const lines = await appVariableLines(folder, '.env');
+  const fromFile = Object.fromEntries(Object.entries(lines).map(([name, { value }]) => [name, value]));
   const shell = (name: string) => io.env[name] !== undefined && io.env[name] !== '';
   const variables = { ...fromFile, ...Object.fromEntries(Object.entries(io.env).filter(([name]) => shell(name))) };
   let parsed = parseAppFile(text, variables);
@@ -503,21 +598,39 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   run.appFilePath = path;
   const withoutUrl = parsed.file === null ? parseAppFile(text, variables, { urlMayBeUnset: true }) : undefined;
   // The edition the target reports, so a file problem shows before anyone is asked to sign in (review of PR 94).
-  if (withoutUrl?.file && (await run.targetEdition()) !== 'production') parsed = withoutUrl;
+  // Review round 3, C3-n1: --live names a live Siren, where an app needs its url, so the file problem shows with nothing sent.
+  // Review round 4, C4-n1: a Siren that can't be reached names no edition, and the file problem shows, as a live
+  // Siren's would, in place of "Can't reach". The sandbox's own address needs no read.
+  if (withoutUrl?.file && !run.target.live) {
+    const edition = run.target.baseUrl === SANDBOX_BASE_URL ? 'sandbox' : await run.targetEdition().catch(() => undefined);
+    if (edition !== undefined && edition !== 'production') parsed = withoutUrl;
+  }
   if (parsed.file === null) {
+    // Apps screen review, round 2, item 5: a value that came from .env is fixed there, so the problem names .env and its line.
+    const envFile = shortPath(io.cwd, join(folder, '.env'));
     // CLI pass 3, must-fix 3: the problems print under the ✗ headline, each at its place.
     const problems = parsed.problems.map((problem) => {
       // CLI pass 2, finding 11: a message that already starts with its path, or a shorter part of it, names its place once.
       const segments = problem.path.split('.');
       const named = segments.some((_, at) => problem.message.startsWith(segments.slice(0, at + 1).join('.')));
-      return { at: `${shown}:${problem.line}:${problem.column}`, message: `${problem.path === '' || named ? '' : `${problem.path}: `}${problem.message}` };
+      const message = `${problem.path === '' || named ? '' : `${problem.path}: `}${problem.message}`;
+      const vars = problem.variables ?? [];
+      const inEnvFile = vars.length > 0 && vars.every((name) => !shell(name) && lines[name] !== undefined);
+      const at = inEnvFile ? `${envFile}:${lines[vars[0]!]!.line}` : vars.length > 0 && vars.every(shell) ? 'your shell' : `${shown}:${problem.line}:${problem.column}`;
+      return { at, message, variables: problem.variables };
     });
-    throw new CliRefusal(`${shown} has ${problems.length === 1 ? 'a problem' : `${problems.length} problems`}.`, {
-      why: 'The tool checks the file before it sends anything, so nothing was sent.',
+    // A variable set only in the env file apply writes keys to is one apply never reads for the app file.
+    const keyFiles = await Promise.all(['.env.live', '.env.sandbox'].map(async (name) => ({ name: shortPath(io.cwd, join(folder, name)), held: await appVariableLines(folder, name) })));
+    const misplaced = (variable: string) => keyFiles.find(({ held }) => held[variable] !== undefined)?.name;
+    // Review round 3, C3-n2: a value that is wrong in .env makes .env the file with the problem.
+    const inEnv = problems.every((problem) => problem.at.startsWith(`${envFile}:`));
+    throw new CliRefusal(`${inEnv ? envFile : shown} has ${problems.length === 1 ? 'a problem' : `${problems.length} problems`}.`, {
+      // Review round 3, C3-12: three words carry what the sentence did on every refusal.
+      why: 'Nothing was sent.',
       problems,
       // Pass 3 re-check, should-fix 9: a variable that isn't set is fixed in .env, and the file is fine.
-      fixLead: unsetVariables(problems) ?? `Fix ${problems.length === 1 ? 'it' : 'them'} in ${shown}, then run`,
-      fix: run.command(mode === 'apply' ? 'apps apply' : 'apps diff'),
+      fixLead: unsetVariables(problems, envFile, misplaced) ?? badVariables(problems, shell, envFile) ?? `Fix ${problems.length === 1 ? 'it' : 'them'} in ${shown}, then run`,
+      fix: run.command(`${mode === 'apply' ? 'apps apply' : 'apps diff'}${fileWord(input)}`),
       fixWords: 'again',
     });
   }
@@ -527,9 +640,14 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
   // --json prints the plan and nothing else, so this line goes only to a reader.
   if (input.values.json !== true) for (const name of parsed.unset ?? []) run.print(`${name} is not set, so ${key} has no address. On a sandbox, siren listen sends its requests to your machine.`);
   if (params.url != null && onThisMachine(params.url)) {
+    // Every-command run, round 2, B33: only a Siren on this machine runs in a container here. One elsewhere can't
+    // reach this machine's own address at all.
     run.warn(
-      "siren: The app's url is on this machine's own address, which a Siren running in a container cannot reach. " +
-        'Use host.docker.internal in its place, and see "Running against your own Siren Cloud" in the README.',
+      onThisMachine(run.target.baseUrl)
+        ? "siren: The app's url is on this machine's own address, which a Siren running in a container cannot reach. " +
+            'Use host.docker.internal in its place, and see "Running against your own Siren Cloud" in the README.'
+        : `siren: The app's url is on this machine's own address, which ${hostName(run.target.baseUrl)} cannot reach, since it runs elsewhere. ` +
+            'siren listen brings its requests here, or give the app an https url that reaches this machine.',
     );
   }
   const envPath = join(dirname(path), run.envFileName());
@@ -539,7 +657,7 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
       throw new CliRefusal(`The tool can't write the key to ${shortPath(io.cwd, envPath)}.`, {
         why: `${problem.line} Nothing was sent.`,
         fixLead: 'Fix the file, then run',
-        fix: run.command('apps apply'),
+        fix: run.command(`apps apply${fileWord(input)}`),
         fixWords: 'again',
       });
     }
@@ -549,7 +667,7 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
       throw new CliRefusal(`${file} holds a key for another Siren, ${hostName(held)}.`, {
         why: `Writing this app's key there would lose it, so nothing was sent.`,
         fixLead: `Move ${file} aside to keep its key, then run`,
-        fix: run.command('apps apply'),
+        fix: run.command(`apps apply${fileWord(input)}`),
         fixWords: 'again',
       });
     }
@@ -562,20 +680,99 @@ async function readPlan(input: CommandInput, run: CommandContext, mode: 'apply' 
       throw error;
     });
   await checkNames(run, input, shown, current, params);
+  refuseKeptNames(run, mode, shown, text, key, current, params);
   const changes = appChanges(current, params);
   if (current !== undefined && (current.apiKey === null || current.apiKey === undefined) && (params.scopes ?? []).length > 0) {
     run.warn(
       `siren: ${shown} names scopes, and ${key} holds no key, so they reach nothing. ` +
-        `Make one with ${run.command(`apps add-key ${key}`)}, then run ${run.command('apps apply')} again to give it these scopes.`,
+        `Make one with ${run.command(`apps add-key ${key}`)}, then run ${run.command(`apps apply${fileWord(input)}`)} again to give it these scopes.`,
     );
   }
   // `GET /apps/{key}` gives each feature its `uses` for a person who may change the app (GetApp.php),
   // so apply reads no feature route, which a personal access token cannot reach.
-  const uses = changes.dropped.map(({ item }) => (typeof item.uses === 'number' ? item.uses : undefined));
+  // Review round 8, C8-1: Siren's `uses` counts a feature's open asks with its records, and `openRequests` holds the
+  // asks apart, so the records are the difference, as the delete reads them (review round 7, C7-2).
+  const open = changes.dropped.map(({ item }) => (typeof item.uses === 'number' && typeof item.openRequests === 'number' ? Math.max(0, Math.min(item.openRequests, item.uses)) : 0));
+  const uses = changes.dropped.map(({ item }, at) => (typeof item.uses === 'number' ? item.uses - open[at]! : undefined));
   changes.dropped.forEach(({ item }, at) => refuseKindChange(item, uses[at], params.features ?? [], shown));
-  const removals = changes.dropped.map(({ item }, at) => droppedLine(item, uses[at]));
+  // Review round 11, R11-3: Siren refuses to archive or delete a feature while an open ask or a tell not yet delivered
+  // waits on it (PR 1188, 76a3212fa0 and 7cf342c255), so the plan reads every open request of the app, of every open
+  // status and both modes, and says beforehand which removals Siren will refuse, with what clears each request.
+  const held = await heldBackBy(run, current, changes.dropped.map(({ item }) => item));
+  // Apps screen review, round 2, item 2: each record that selects a dropped feature, named and linked, with what it loses.
+  const org = session.orgSlug;
+  const pages: Readonly<Record<string, string>> = { program: 'program', distributor: 'distributor', programGroup: 'program_group', collaboratorGroup: 'collaborator_group' };
+  const linked = (record: string, id: number | string) => (org === undefined || org === '' || pages[record] === undefined ? undefined : recordLink(run.target.baseUrl, io.env, org, pages[record]!, id));
+  const removals = changes.dropped.map(({ item }, at) =>
+    droppedLine(
+      item,
+      uses[at],
+      clean(current?.name ?? key),
+      droppedRecords(item).map((use) => {
+        const url = linked(use.record, use.id);
+        return { ...use, ...(use.name === undefined ? {} : { name: clean(use.name) }), ...(url === undefined ? {} : { url }) };
+      }),
+      open[at],
+      held[at],
+    ),
+  );
   const on = current === undefined ? undefined : current.status === 'active';
-  return { shown, path, parsed: parsed as Plan['parsed'], shell, session, key, params, changes, lines: [...changes.lines, ...removals], envPath, on, current };
+  return {
+    shown,
+    path,
+    parsed: parsed as Plan['parsed'],
+    shell,
+    session,
+    key,
+    params,
+    changes,
+    lines: [...changes.lines, ...removals.map(({ line }) => line)],
+    lineFeatures: [...changes.lineFeatures, ...changes.dropped.map(({ item }) => changeFeature(item))],
+    details: [
+      ...changes.lines.map(() => ({ records: [], more: 0, openAsks: 0 })),
+      ...removals.map(({ records, more, openAsks, refused, waiting, after, steps }) => ({
+        records,
+        more,
+        openAsks,
+        ...(refused === true ? { refused } : {}),
+        ...(waiting === undefined ? {} : { waiting }),
+        ...(after === undefined ? {} : { after }),
+        ...(steps === undefined ? {} : { steps }),
+      })),
+    ],
+    envPath,
+    on,
+    current,
+  };
+}
+
+/**
+ * For each dropped feature, the open requests that make Siren refuse its
+ * removal, or undefined when none waits or the read failed (review round
+ * 11, R11-3). The plan read only the tells Siren held for a person before,
+ * and only when Siren's `needsAttention` counted one, so a tell still being
+ * sent was deleted with its feature in silence. It reads every open status
+ * now, asks and tells, as Siren's guard counts them, each ask with its
+ * program's standing, so each line names a command Siren takes.
+ */
+async function heldBackBy(run: CommandContext, app: App | undefined, dropped: readonly AppFeature[]): Promise<Array<HeldBack | undefined>> {
+  if (app === undefined || dropped.length === 0) return dropped.map(() => undefined);
+  // Siren's `openRequests` counts a feature's open asks, and a tell kind's tells are counted nowhere, so the read
+  // runs for a feature with open asks and any feature Siren tells through. A Siren that counts no open asks is one
+  // from before the guard, which refuses nothing.
+  const tells = new Set(APP_KINDS.filter((entry) => entry.mode === 'tell').map((entry) => entry.kind));
+  const mayWait = (item: AppFeature) => tells.has(item.kind) || (typeof item.openRequests === 'number' && item.openRequests > 0);
+  if (!dropped.some(mayWait)) return dropped.map(() => undefined);
+  const rows = await openRequestsOf(run, app.id);
+  if (rows === undefined) return dropped.map(() => undefined);
+  const mine = dropped.map((item) => rows.filter((row) => row.feature === item.ref));
+  const read = await withStandings(run, mine.flat().map(openRequestOf), mine.flat(), [app]);
+  const byId = new Map(read.map((one) => [one.id, one]));
+  return mine.map((own) => {
+    if (own.length === 0) return undefined;
+    const requests = own.map((row) => byId.get(row.id)!);
+    return { requests, count: requests.length, steps: clearingLines(requests, requests.length, (words) => run.command(words)) };
+  });
 }
 
 /**
@@ -623,20 +820,89 @@ async function checkNames(run: CommandContext, input: CommandInput, shown: strin
   });
 }
 
+/**
+ * Refuses a file feature named like an active dashboard feature the file
+ * leaves out, case and surrounding spaces aside, before anything is sent
+ * (review round 3, C3-2). Apply keeps such a feature, so both would reach
+ * the pickers under one name, and `apps pull` would then write a file the
+ * tool refuses. Siren refuses the pair too, from PR 1188's fe8c94568e, and
+ * an older Siren takes it, so the tool checks first. A feature the file
+ * names by its kind and key is the same feature, and adopts it.
+ */
+function refuseKeptNames(run: CommandContext, mode: 'apply' | 'diff', shown: string, text: string, key: string, current: App | undefined, params: Plan['params']): void {
+  if (current === undefined) return;
+  const wanted = params.features ?? [];
+  const named = new Set(wanted.map((feature) => `${feature.kind} ${feature.key}`));
+  const kept = current.features.filter((item) => item.origin === 'dashboard' && item.status !== 'archived' && !named.has(`${item.kind} ${item.key}`));
+  const fold = (name: string) => name.trim().toLowerCase();
+  const problems = wanted.flatMap((feature) => {
+    const clash = kept.find((item) => fold(item.name) === fold(feature.name));
+    if (clash === undefined) return [];
+    const path = `apps.${key}.features.${feature.key}.name`;
+    const place = placeIn(text, path);
+    return [
+      {
+        at: place === undefined ? shown : `${shown}:${place.line}:${place.column}`,
+        message: `${path}: ${clean(clash.key)} (${clean(clash.ref)}), made in the dashboard, is already named "${clean(clash.name)}", and apply keeps it. Rename this feature, or name ${clean(clash.key)} in the file to adopt it.`,
+      },
+    ];
+  });
+  if (problems.length === 0) return;
+  throw new CliRefusal(`${shown} has ${problems.length === 1 ? 'a problem' : `${problems.length} problems`}.`, {
+    why: 'Two features of one app need different names, so the pickers can tell them apart. Nothing was sent.',
+    problems,
+    fixLead: `Fix ${problems.length === 1 ? 'it' : 'them'} in ${shown}, then run`,
+    fix: run.command(`${mode === 'apply' ? 'apps apply' : 'apps diff'}${shown === APP_FILE_NAME ? '' : ` ${shown}`}`),
+    fixWords: 'again',
+  });
+}
+
 /** The plan as a person reads it: a header with the app and the organization, then one marked line per change. */
 function printPlan(run: CommandContext, out: Style, plan: Plan): void {
   run.print(`${out.bold('Plan')}  ${out.bold(plan.key)} → ${orgNamed(plan.session)}`);
   run.print('');
-  for (const line of plan.lines) {
+  for (const [at, line] of plan.lines.entries()) {
     // A terminal gets lines that fit it. A pipe gets each change on one line, for a script to read.
     const [first = '', ...rest] = out.rich ? wrapWords(line, out.width - 4) : [line];
     run.print(`  ${planMarker(out, line)} ${first}`);
     for (const more of rest) run.print(`    ${more}`);
+    const detail = plan.details[at] ?? { records: [], more: 0, openAsks: 0 };
+    for (const record of [...detail.records.map(droppedRecordWords), ...(detail.more > 0 ? [`and ${detail.more} more`] : [])]) {
+      const [head = '', ...tail] = out.rich ? wrapWords(record, out.width - 8) : [record];
+      run.print(`      ${head}`);
+      for (const more of tail) run.print(`        ${more}`);
+    }
+    // Review round 11, R11-3: why Siren refuses the removal, then the line that clears each request it waits on.
+    if (detail.after !== undefined) for (const more of out.rich ? wrapWords(detail.after, out.width - 4) : [detail.after]) run.print(`    ${more.replace(/\u00a0/g, ' ')}`);
+    for (const step of detail.steps ?? []) {
+      const [head = '', ...tail] = out.rich ? wrapWords(step, out.width - 6) : [step];
+      run.print(`      ${head.replace(/\u00a0/g, ' ')}`);
+      for (const more of tail) run.print(`        ${more.replace(/\u00a0/g, ' ')}`);
+    }
   }
+  keptLines(run, out, plan);
   const address = plan.params.url == null ? undefined : shownUrl(plan.params.url);
-  if (plan.changes.isNew && address !== undefined) run.print(`  ${out.dim('→')} sends its requests to ${address}`);
+  // Review round 3, C3-n3: the query stays hidden, and the line says so.
+  const query = plan.params.url != null && /\?./.test(plan.params.url) ? ' (query left out)' : '';
+  if (plan.changes.isNew && address !== undefined) run.print(`  ${out.dim('→')} sends its requests to ${address}${query}`);
   run.print('');
   offNote(run, out, plan);
+}
+
+/**
+ * The features made in the dashboard that the file leaves out, which apply
+ * keeps as they are (Apps screen review, round 2, item 1). They are no
+ * change, so they print as a note, and through a pipe each is one line.
+ */
+function keptLines(run: CommandContext, out: Style, plan: Plan): void {
+  // Several kept features share one line, since each line's hint is the same pull.
+  const keys = plan.changes.keptFeatures.map((feature) => feature.key);
+  const shown = keys.length > 1 ? [`keeps ${listedWords(keys)} from the dashboard. siren apps pull ${plan.key} --yes adds them to the file.`] : plan.changes.kept;
+  for (const line of shown) {
+    const [first = '', ...rest] = out.rich ? wrapWords(line, out.width - 4) : [line];
+    run.print(`  ${out.dim('=')} ${first}`);
+    for (const more of rest) run.print(`    ${more}`);
+  }
 }
 
 /**
@@ -657,7 +923,25 @@ function planData(plan: Plan): Record<string, unknown> {
     org: { id: plan.session.orgId, name: plan.session.orgName, slug: plan.session.orgSlug ?? null },
     new: plan.changes.isNew,
     matches: plan.lines.length === 0,
-    changes: plan.lines.map((text) => ({ op: /^(adds|makes) /.test(text) ? 'add' : /^removes /.test(text) ? 'remove' : 'change', text })),
+    changes: plan.lines.map((text, at) => ({
+      op: /^(adds|makes) /.test(text) ? 'add' : /^(removes|archives) /.test(text) ? 'remove' : 'change',
+      text,
+      feature: plan.lineFeatures[at] ?? null,
+      ...((plan.details[at]?.records.length ?? 0) > 0 ? { records: plan.details[at]!.records, moreRecords: plan.details[at]!.more } : {}),
+      ...((plan.details[at]?.openAsks ?? 0) > 0 ? { openAsks: plan.details[at]!.openAsks } : {}),
+      // Review round 11, R11-3: Siren refuses this removal, and so the apply, while these requests are open.
+      ...(plan.details[at]?.refused === true
+        ? {
+            refused: true,
+            why: plan.details[at]!.after!.replace(/\u00a0/g, ' '),
+            waitingRequests: (plan.details[at]!.waiting ?? []).map((one) => ({ id: one.id, mode: one.mode, status: one.status ?? null, feature: one.feature, saleId: one.saleId })),
+            clear: (plan.details[at]!.steps ?? []).map((step) => step.replace(/\u00a0/g, ' ').trim()),
+          }
+        : plan.details[at]?.after !== undefined
+          ? { note: plan.details[at]!.after!.replace(/\u00a0/g, ' ') }
+          : {}),
+    })),
+    kept: plan.changes.kept.map((text, at) => ({ text, feature: plan.changes.keptFeatures[at] ?? null })),
     sendsTo: plan.changes.isNew ? origin : null,
     on: plan.on ?? null,
   };
@@ -682,6 +966,7 @@ export async function appsDiff(input: CommandInput): Promise<number> {
   const out = styleFor(input.io, 'stdout', input.values);
   if (plan.lines.length === 0) {
     run.print(out.success(`${out.bold(plan.key)} already matches ${plan.shown}. Nothing to send.`));
+    keptLines(run, out, plan);
     offNote(run, out, plan);
     return 0;
   }
@@ -694,7 +979,7 @@ export async function appsDiff(input: CommandInput): Promise<number> {
 /** `+` for what a plan adds, `-` for what it removes, `~` for what it changes, colored when the terminal takes color. */
 function planMarker(style: Style, line: string): string {
   if (/^(adds|makes) /.test(line)) return style.green('+');
-  if (/^removes /.test(line)) return style.red('-');
+  if (/^(removes|archives) /.test(line)) return style.red('-');
   return style.amber('~');
 }
 
@@ -715,7 +1000,8 @@ function shortPath(cwd: string, path: string): string {
  * 2, finding 3). A kind locks once Siren makes the feature, so the plan
  * would delete it or archive it and make a new one with a new `app:{id}`,
  * and a record that stores the old id would keep pointing at the old one.
- * `uses` is how many records select it, undefined when that read failed.
+ * `uses` is how many records select it, without its open asks (review round
+ * 8, C8-1), undefined when that read failed.
  */
 function refuseKindChange(item: AppFeature, uses: number | undefined, wanted: readonly AppFeatureDeclaration[], shown: string): void {
   const next = wanted.find((feature) => feature.key === item.key && feature.kind !== item.kind);
@@ -752,13 +1038,13 @@ export async function appsScopes(input: CommandInput): Promise<number> {
     return 0;
   }
   const out = styleFor(input.io, 'stdout', {});
-  // An event scope's label is the event's name, such as Sale, so ALLOWS says what the key may do with it (CLI pass 3).
-  const allows = (entry: { resource: string; label: string }) => (entry.resource === 'events' ? `Send ${clean(entry.label).toLowerCase()} events` : clean(entry.label));
+  // An event scope's label is the event's name, such as Transaction, so ALLOWS says what the key may do with it (CLI pass 3).
+  const allows = (entry: { resource: string; label: string }) => (entry.resource === 'events' ? `Send ${clean(entry.label).replace(/\bsale\b/gi, 'transaction').toLowerCase()} events` : clean(entry.label));
   const rows = Object.values(groups).flatMap((entries) => (entries ?? []).map((entry) => [clean(entry.scope), allows(entry)]));
   for (const line of out.table(['SCOPE', 'ALLOWS'], rows, widthOf(input, out))) run.print(line);
   // The review's question on two names for one event (review round 1): say which list each name goes in.
   run.aside(out, '');
-  run.aside(out, out.next(out.dim(`siren.app.json lists these under "scopes". An event: scope, such as event:sale, lets the key send that event to Siren. The events Siren sends your app have other names, such as sale.created, and go under "events", which ${unbroken(run.command('apps events'))} lists.`)));
+  run.aside(out, out.next(out.dim(`siren.app.json lists these under "scopes". An event: scope, such as event:sale, lets the key send that event to Siren. The events Siren sends your app have other names, such as transaction.created, and go under "events", which ${unbroken(run.command('apps events'))} lists.`)));
   return 0;
 }
 
@@ -779,7 +1065,34 @@ export async function appsEvents(input: CommandInput): Promise<number> {
   const rows = catalog.map((entry) => [clean(entry.event), clean(entry.label)]);
   for (const line of out.table(['EVENT', 'MEANS'], rows, widthOf(input, out))) run.print(line);
   run.aside(out, '');
-  run.aside(out, out.next(out.dim(`siren.app.json lists these under "events", and Siren sends each to the app's url. Sending an event to Siren takes a scope with another name, such as event:sale for a sale, which goes under "scopes" and ${unbroken(run.command('apps scopes'))} lists.`)));
+  run.aside(out, out.next(out.dim(`siren.app.json lists these under "events", and Siren sends each to the app's url. Sending an event to Siren takes a scope with another name, such as event:sale for a transaction, which goes under "scopes" and ${unbroken(run.command('apps scopes'))} lists.`)));
+  return 0;
+}
+
+/**
+ * `siren apps kinds [--json]`: every kind of feature an app can have, from
+ * the catalog this build carries (app-kinds.json, Siren's own), with the
+ * name the dashboard shows and what Siren does with it. It sends nothing,
+ * so it works before a sign-in and with no Siren in reach (review round 5,
+ * C5-5: no command printed the kinds, and the schema an editor completes
+ * them from isn't published yet).
+ */
+export async function appsKinds(input: CommandInput): Promise<number> {
+  const { io, values } = input;
+  if (values.json === true) {
+    io.stdout(`${JSON.stringify(APP_KINDS.map(({ kind, name, mode, description }) => ({ kind, name, mode, description })), null, 2)}\n`);
+    return 0;
+  }
+  const out = styleFor(io, 'stdout', values);
+  if (!out.rich) {
+    const rows = APP_KINDS.map((entry) => [entry.kind, entry.name, entry.mode, entry.description]);
+    for (const line of out.table(['KIND', 'DASHBOARD NAME', 'SIREN', 'WHAT IT DOES'], rows, widthOf(input, out))) io.stdout(`${line}\n`);
+    io.stderr(`"kind" in ${APP_FILE_NAME} takes the first column. Under SIREN, tell means Siren tells the app, ask means it waits for the app's answer, and receive means the app sends Siren an event.\n`);
+    return 0;
+  }
+  // Review round 5 fix walk: a table's last column at 80 columns was 14 wide, so each kind reads as its key and name on one line and its sentence under them.
+  const blocks = APP_KINDS.map((entry) => [`${out.bold(entry.kind)}  ${entry.name}, ${entry.mode}`, out.wrap('  ', entry.description, '  ')].join('\n'));
+  io.stdout(`${blocks.join('\n')}\n\n${out.dim(out.wrap('', `"kind" in ${APP_FILE_NAME} takes the bold key. Tell means Siren tells the app, ask means it waits for the app's answer, and receive means the app sends Siren an event.`, ''))}\n`);
   return 0;
 }
 
@@ -840,12 +1153,40 @@ export async function appsList(input: CommandInput): Promise<number> {
  * undefined: no file, one the tool can't read, or several apps. The file
  * is checked properly by apply, so this only reads the key.
  */
-/** "Set NAME in .env, then run" when every problem is a variable that isn't set, else undefined. */
-function unsetVariables(problems: ReadonlyArray<{ message: string }>): string | undefined {
+/**
+ * "Set NAME in .env, then run" when every problem is a variable that isn't
+ * set, naming the .env beside the app file, else undefined. A variable that
+ * sits only in .env.live or .env.sandbox, the files apply writes the key to,
+ * is named there, since apply reads the app file's variables from the shell
+ * and .env alone (Apps screen review, round 2, item 5).
+ */
+function unsetVariables(problems: ReadonlyArray<{ message: string }>, envFile = '.env', misplaced: (name: string) => string | undefined = () => undefined): string | undefined {
   const names = problems.map((problem) => /needs the environment variable (SIREN_APP_[A-Z0-9_]+), which is not set/.exec(problem.message)?.[1]);
   if (names.some((name) => name === undefined)) return undefined;
   const unique = [...new Set(names as string[])];
-  return `Set ${unique.length === 1 ? unique[0] : `${unique.slice(0, -1).join(', ')} and ${unique.at(-1)}`} in .env, then run`;
+  const listed = (list: string[]) => (list.length === 1 ? list[0]! : `${list.slice(0, -1).join(', ')} and ${list.at(-1)!}`);
+  const elsewhere = unique.map((name) => ({ name, file: misplaced(name) })).filter((entry): entry is { name: string; file: string } => entry.file !== undefined);
+  if (elsewhere.length > 0) {
+    const where = [...new Set(elsewhere.map(({ file }) => file))];
+    return `${listed(elsewhere.map(({ name }) => name))} ${elsewhere.length === 1 ? 'is' : 'are'} in ${listed(where)}, which holds the key and secret, and apply reads the app file's variables only from your shell and ${envFile}. Set ${listed(unique)} in ${envFile}, then run`;
+  }
+  return `Set ${listed(unique)} in ${envFile}, then run`;
+}
+
+/**
+ * "Fix SIREN_APP_URL in .env, then run" when every problem is about a value
+ * a variable filled, named where that variable is set: the shell, which wins,
+ * or the .env file beside the app file (Apps screen review, round 2, item 5).
+ * Undefined when any problem sits in the file itself.
+ */
+function badVariables(problems: ReadonlyArray<{ variables?: string[] }>, shell: (name: string) => boolean, envFile = '.env'): string | undefined {
+  if (problems.some((problem) => problem.variables === undefined || problem.variables.length === 0)) return undefined;
+  const names = [...new Set(problems.flatMap((problem) => problem.variables!))];
+  const listed = (list: string[]) => (list.length === 1 ? list[0]! : `${list.slice(0, -1).join(', ')} and ${list.at(-1)!}`);
+  const inShell = names.filter(shell);
+  const inFile = names.filter((name) => !shell(name));
+  const places = [...(inFile.length > 0 ? [`${listed(inFile)} in ${envFile}`] : []), ...(inShell.length > 0 ? [`${listed(inShell)} in your shell`] : [])];
+  return `Fix ${places.join(' and ')}, then run`;
 }
 
 export async function appKeyInFolder(path: string): Promise<string | undefined> {
@@ -858,12 +1199,26 @@ export async function appKeyInFolder(path: string): Promise<string | undefined> 
   }
 }
 
+/**
+ * The app a command acts on: the key typed, else the app siren.app.json in
+ * this folder names, as apps show, diff and requests read it (review round
+ * 3, C3-4). With neither, it says what is missing and gives the line to
+ * type, never only a count of arguments.
+ */
+export async function appKeyFor(run: CommandContext, input: CommandInput, words: string, appFile = run.appFilePath): Promise<string> {
+  const given = input.args[0] ?? (await appKeyInFolder(appFile));
+  if (given === undefined) {
+    throw new CliUsageError(`Name the app, such as ${commandLine(run.target, `${words} acme-payouts`, false)}. In an app's folder, the app ${APP_FILE_NAME} names is the default.`);
+  }
+  const key = appKeyArgument(given);
+  run.appKey = key;
+  return key;
+}
+
 export async function appsShow(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   // Pass 3 re-check, should-fix 8: in an app's folder, the app is siren.app.json's, as apps requests reads it.
-  const given = input.args[0] ?? (await appKeyInFolder(run.appFilePath));
-  if (given === undefined) throw new CliUsageError(`siren apps show takes 1 argument, and got 0. With no key, it shows the app ${APP_FILE_NAME} names.`);
-  const key = appKeyArgument(given);
+  const key = await appKeyFor(run, input, 'apps show');
   await run.signedIn();
   const app = await run.siren().apps.retrieve(key);
   if (input.values.json === true) {
@@ -881,7 +1236,7 @@ export async function appsShow(input: CommandInput): Promise<number> {
     ...(events.length > 0 ? [['Events', `${clean(events.join(', '))}${planMark(app.eventsAccess, ', so Siren does not send them')}`] as const] : []),
   ];
   // Each feature's kind reads "Post-conversion action (postConversionAction)" when the line fits.
-  // When it does not, the code name goes before NAME is cut, and a Kinds row above names the code names.
+  // When it does not, the code name goes before NAME is cut.
   const width = widthOf(input, out);
   // Review round 1, C3: how many records pick each feature, when Siren says, since one no record picks never fires.
   const counted = app.features.some((item) => Array.isArray(item.usedBy) || typeof item.uses === 'number');
@@ -890,7 +1245,10 @@ export async function appsShow(input: CommandInput): Promise<number> {
   const pickedCell = (item: AppFeature) => {
     const count = recordsPicking(item);
     if (count === 0) return out.rich ? out.dim('none') : 'none';
-    const records = pickingRecords(item).map((use) => names.get(`${use.record} ${String(use.id)}`) ?? use);
+    // Only the incentive structure's pick says the program pays nothing, since that is the feature Siren never asks.
+    const records = pickingRecords(item)
+      .map((use) => names.get(`${use.record} ${String(use.id)}`) ?? use)
+      .map((use) => (item.kind === 'incentiveType' ? use : { ...use, paysNothing: false }));
     if (records.length === 0) return String(count);
     const shown = records.slice(0, 3).map((use) => clean(pickingWords(use)));
     return `${shown.join(', ')}${records.length > 3 ? ` and ${records.length - 3} more` : ''}`;
@@ -901,13 +1259,15 @@ export async function appsShow(input: CommandInput): Promise<number> {
       clean(item.key),
       clean(label(item.kind)),
       ...(counted ? [pickedCell(item)] : []),
-      `${clean(item.name)}${item.status === 'archived' ? out.dim(' · archived') : ''}${planMark(item).replace(/^ {2}/, ' · ')}`,
+      // Review round 3, C3-n9: through a pipe the state has a column of its own, so a script never reads it out of NAME.
+      ...(out.rich ? [] : [clean(item.status)]),
+      `${clean(item.name)}${out.rich && item.status === 'archived' ? out.dim(' · archived') : ''}${planMark(item).replace(/^ {2}/, ' · ')}`,
     ]);
-  const HEADERS = ['ID', 'KEY', 'KIND', ...(counted ? ['PICKED BY'] : []), 'NAME'];
+  const HEADERS = ['ID', 'KEY', 'KIND', ...(counted ? ['PICKED BY'] : []), ...(out.rich ? [] : ['STATE']), 'NAME'];
   const full = featureRows(kindLabel);
   const fitsFull = out.table(HEADERS, full, Number.POSITIVE_INFINITY).every((line) => visibleLength(line) <= width);
+  // Review round 4, C4-7: a narrow terminal gets the short kind names, with no Kinds row that names them again.
   const features = fitsFull ? full : featureRows(kindName);
-  if (!fitsFull) rows.push(['Kinds', clean([...new Set(app.features.map((item) => item.kind))].join(', '))]);
 
   // The demo printed "cli-demo  cli-demo" for an app named after its key, so the name shows only when it differs.
   const named = clean(app.name) === clean(app.key) || clean(app.name) === '' ? '' : `  ${clean(app.name)}`;
@@ -916,9 +1276,41 @@ export async function appsShow(input: CommandInput): Promise<number> {
     run.print('');
     for (const line of out.table(HEADERS, features, width)) run.print(line);
   }
-  const unpicked = counted ? app.features.filter((item) => item.status === 'active' && recordsPicking(item) === 0).map(unpickedLine).filter((line): line is string => line !== undefined) : [];
-  if (unpicked.length > 0 && out.rich) run.print('');
-  for (const line of unpicked) run.aside(out, out.next(clean(line)));
+  // Review round 8, C8-n2: a feature no record picks still has its open asks sent, so it gets its own line, never "never calls it".
+  const asking = (item: AppFeature) => (typeof item.openRequests === 'number' ? item.openRequests : 0);
+  const quiet = counted ? app.features.filter((item) => item.status === 'active' && recordsPicking(item) === 0 && asking(item) === 0) : [];
+  // Review round 9, C9-n2: Siren's openRequests counts asks only, so an open tell for a feature nothing picks is read too.
+  const tells = quiet.length > 0 && attentionCount(app) > 0 ? await heldTellsOf(run, app.id) : [];
+  const told = quiet.filter((item) => tells.some((tell) => tell.feature === item.ref));
+  const unpicked = unpickedSummary(quiet.filter((item) => !told.includes(item)));
+  const stillAsked = counted ? app.features.filter((item) => item.status === 'active' && recordsPicking(item) === 0 && asking(item) > 0) : [];
+  if ((unpicked !== undefined || stillAsked.length > 0 || told.length > 0) && out.rich) run.print('');
+  if (unpicked !== undefined) run.aside(out, out.next(clean(unpicked)));
+  for (const item of told) {
+    const mine = tells.filter((tell) => tell.feature === item.ref);
+    const one = mine.length === 1;
+    const list = one ? run.command(`apps requests ${shortId(mine[0]!.id)}`) : run.command(`apps requests --app ${clean(app.key)}`);
+    run.aside(
+      out,
+      out.next(
+        `No record picks ${clean(item.key)} now, and Siren holds ${one ? `its tell ${shortId(mine[0]!.id)}` : `its ${mine.length} tells`} for you, which ${one ? 'goes' : 'go'} to the app if ${one ? "it's" : "they're"} sent again. ${out.command(unbroken(list))} ${one ? 'shows it' : 'lists them'}.`,
+      ),
+    );
+  }
+  for (const item of stillAsked) {
+    const count = asking(item);
+    // An incentive type's asks for programs that pay another way now are dropped by Siren (PR 1188's 289fa1603d).
+    if (item.kind === 'incentiveType') {
+      run.aside(out, out.next(`No program pays through ${clean(item.key)} now, so Siren drops its ${count === 1 ? 'open ask' : `${count} open asks`}, and ${count === 1 ? 'that transaction earns' : 'those transactions earn'} nothing from the app.`));
+      continue;
+    }
+    run.aside(
+      out,
+      out.next(
+        `No record picks ${clean(item.key)} now, and Siren still sends its ${count === 1 ? 'open ask' : `${count} open asks`} until ${count === 1 ? "it's" : "they're"} answered or closed. ${out.command(unbroken(run.command(`apps requests --app ${clean(app.key)}`)))} lists ${count === 1 ? 'it' : 'them'}.`,
+      ),
+    );
+  }
   if (attentionCount(app) > 0) attentionTip(run, out, app);
   return 0;
 }
@@ -939,9 +1331,9 @@ async function missingKeyTip(run: CommandContext, key: string, envName: string, 
   if (hasKey && hasSecret) return undefined;
   // An app made in the dashboard may hold no key, and Siren refuses to rotate one it lacks (409 `app_key_missing`).
   if (!holdsKey) return `${key} holds no key, so ${envName} has none. ${unbroken(run.command(`apps add-key ${key}`))} makes one and saves it there.`;
-  const secret = hasSecret ? '' : ` ${unbroken(run.command(`apps rotate-secret ${key}`))} would save a new signing secret here, and every other copy would then need it.`;
-  if (hasKey) return `${envName} holds no signing secret for ${key}, so a handler run from this folder can't check what Siren sends.${secret}`;
-  return `${envName} holds no key for ${key}, which is fine when your service has one. ${unbroken(run.command(`apps rotate-key ${key}`))} would save a new one here and revoke the one in use.${secret}`;
+  // Review round 3, C3-12: one sentence for what is missing, and one for the command that fills it.
+  if (hasKey) return `${envName} holds no signing secret for ${key}. ${unbroken(run.command(`apps rotate-secret ${key}`))} saves a new one here, and every other copy then needs it.`;
+  return `${envName} holds no key for ${key}. If this folder needs one, ${unbroken(run.command(`apps rotate-key ${key}`))} saves a new one here and revokes the one in use.`;
 }
 
 /** The apps newest first, by when Siren made them, then by id, as the other lists print. */
@@ -962,10 +1354,12 @@ const NAMED_PICKS = 10;
 async function namedPicks(run: CommandContext, uses: readonly PickingRecord[]): Promise<Map<string, PickingRecord>> {
   const siren = run.siren();
   const readers: Record<string, ((id: number) => Promise<{ name?: unknown; status?: unknown }>) | undefined> = {
-    program: (id) => siren.programs.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
+    // Review round 4, C4-1: Siren's default fields leave the incentive's settings out, so the read names them.
+    program: (id) => siren.programs.retrieve(id, { fields: ['id', 'name', 'status', 'incentiveType', 'incentiveTypeArgs'] }) as Promise<{ name?: unknown; status?: unknown }>,
     distributor: (id) => siren.distributors.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
-    program_group: (id) => siren.programGroups.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
-    collaborator_group: (id) => siren.collaboratorGroups.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
+    // GET /apps/{key} names these programGroup and collaboratorGroup (AppService::usedBy()).
+    programGroup: (id) => siren.programGroups.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
+    collaboratorGroup: (id) => siren.collaboratorGroups.retrieve(id) as Promise<{ name?: unknown; status?: unknown }>,
   };
   const unique = [...new Map(uses.map((use) => [`${use.record} ${String(use.id)}`, use])).values()];
   const named = await Promise.all(
@@ -975,7 +1369,14 @@ async function namedPicks(run: CommandContext, uses: readonly PickingRecord[]): 
       if (at >= NAMED_PICKS || read === undefined || !Number.isInteger(id)) return use;
       try {
         const record = await read(id);
-        return { ...use, ...(typeof record.name === 'string' ? { name: clean(record.name) } : {}), ...(typeof record.status === 'string' ? { status: record.status } : {}) };
+        // Review round 4, C4-1: a program paid by an app that names no conversion type never asks it, so its pick says so.
+        const nothing = use.record === 'program' && paysNoConversionType(record as { incentiveType?: unknown; incentiveTypeArgs?: unknown });
+        return {
+          ...use,
+          ...(typeof record.name === 'string' ? { name: clean(record.name) } : {}),
+          ...(typeof record.status === 'string' ? { status: record.status } : {}),
+          ...(nothing ? { paysNothing: true } : {}),
+        };
       } catch {
         return use;
       }
@@ -1066,8 +1467,8 @@ export function appsAddKey(input: CommandInput): Promise<number> {
 async function rotatePart(input: CommandInput, part: 'key' | 'secret' | 'add-key'): Promise<number> {
   const run = contextOf(input);
   const { io, values } = input;
-  const key = appKeyArgument(input.args[0] ?? '');
   const command = part === 'key' ? 'apps rotate-key' : part === 'secret' ? 'apps rotate-secret' : 'apps add-key';
+  const key = await appKeyFor(run, input, command, typeof values['app-file'] === 'string' ? resolve(io.cwd, values['app-file']) : run.appFilePath);
   const session = await run.signedIn();
 
   let envPath: string | undefined;
@@ -1085,8 +1486,20 @@ async function rotatePart(input: CommandInput, part: 'key' | 'secret' | 'add-key
     envPath = session.envFiles?.[key] ?? ((await appKeyInFolder(run.appFilePath)) === key ? join(dirname(run.appFilePath), run.envFileName()) : undefined);
   }
   if (envPath === undefined) {
+    // Every-command run, B5: Siren's own word comes first, so an app it lacks, or a key-only app's missing secret, reads
+    // as that, not as a lost env file. The read changes nothing.
+    let app: App;
+    try {
+      app = await run.siren().apps.retrieve(key);
+    } catch (error) {
+      if (error instanceof NotFoundError) {
+        throw new CliRefusal(`${clean(session.orgName)} has no app ${key}.`, { why: 'Nothing was sent.', fix: run.command('apps list'), fixWords: 'to list the apps' });
+      }
+      throw error;
+    }
+    if (part === 'secret' && app.address === null) throw noSecretRefusal(run, key);
     throw new CliRefusal(`The tool doesn't know where ${key}'s ${part === 'secret' ? 'signing secret' : 'key'} is kept.`, {
-      why: 'This machine has no record of its env file, so nothing was sent.',
+      why: 'This machine has no record of its env file, so nothing changed.',
       fix: run.command(`${command} ${key} --app-file <path to siren.app.json>`),
       fixWords: 'to put the new one beside that file',
     });
@@ -1171,6 +1584,15 @@ async function rotatePart(input: CommandInput, part: 'key' | 'secret' | 'add-key
  * (AppPartRefusedException on Siren's feat/apps at c8dbb1ab3), naming the
  * one command that fits the app. Undefined for any other error.
  */
+/** The refusal for a key-only app's signing secret, which it has none of. */
+function noSecretRefusal(run: CommandContext, key: string): CliRefusal {
+  return new CliRefusal(`${key} has no address, so it has no signing secret.`, {
+    why: "Siren signs only what it sends to an app's url, so nothing changed.",
+    fixLead: 'Give it a url in its app file, then run',
+    fix: run.command('apps apply'),
+  });
+}
+
 function partRefusal(run: CommandContext, key: string, error: unknown): CliRefusal | undefined {
   if (!(error instanceof ConflictError)) return undefined;
   switch (appErrorCode(error)) {
@@ -1183,11 +1605,7 @@ function partRefusal(run: CommandContext, key: string, error: unknown): CliRefus
         fixWords: 'to replace it. The old one stops working at once',
       });
     case 'app_address_missing':
-      return new CliRefusal(`${key} has no address, so it has no signing secret.`, {
-        why: "Siren signs only what it sends to an app's url, so nothing changed.",
-        fixLead: 'Give it a url in its app file, then run',
-        fix: run.command('apps apply'),
-      });
+      return noSecretRefusal(run, key);
     default:
       return undefined;
   }
@@ -1202,20 +1620,23 @@ function partRefusal(run: CommandContext, key: string, error: unknown): CliRefus
 export async function appsDelete(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const { io, values } = input;
-  const key = appKeyArgument(input.args[0] ?? '');
+  const key = await appKeyFor(run, input, 'apps delete');
   // CLI pass 3, should-fix 12: the question names the organization, as every other write question does,
   // so it asks after the organization is settled, and the warning goes on a line of its own.
+  // Review round 5, C5-4: the session comes first, so the refusal for want of a yes names --live where it is needed,
+  // and its line runs as printed on the first try.
+  const session = await run.signedIn();
   const asking = values.yes !== true && io.interactive;
-  const session = asking ? await run.signedIn() : undefined;
   if (values.yes !== true) {
     let typed: string | undefined;
-    if (session !== undefined) {
+    if (asking) {
       // Pass 3 re-check, must-fix 2: the question is its own wrapped lines, and the answer goes on a short prompt,
       // so a long key and organization never push the typed answer past 80 columns.
       const out = styleFor(io, 'stdout', values);
       run.print(out.warning(`Deleting ${out.bold(key)} from ${orgNamed(session)} can't be undone.`));
       run.print(out.rich ? out.wrap('  ', `It revokes the key. Type ${out.bold(key)} to delete it.`) : `It revokes the key. Type ${key} to delete it.`);
-      typed = (await io.prompt('Key: ')).trim();
+      // Review round 8, C8-n6: "App key", so no one pastes the API key here and prints it on the screen.
+      typed = (await io.prompt('App key: ')).trim();
     }
     if (typed !== key) {
       throw new CliRefusal(io.interactive ? `Nothing deleted: you typed something other than ${key}.` : 'Nothing deleted: deleting needs a yes.', {
@@ -1225,7 +1646,6 @@ export async function appsDelete(input: CommandInput): Promise<number> {
       });
     }
   }
-  if (session === undefined) await run.signedIn();
   try {
     await run.siren().apps.delete(key);
   } catch (error) {
@@ -1300,74 +1720,320 @@ function planMark(access: { entitled?: unknown; requiredPlan?: unknown } | undef
   return `  requires ${named.charAt(0).toUpperCase()}${named.slice(1)}${then}`;
 }
 
-/** Turns the app on or off and prints its new state. */
+/**
+ * The kinds whose ask holds a transaction's obligation while Siren waits for the app's
+ * answer, as the dashboard's Turn off dialog names them (Siren's
+ * frontend/src/platform/saas/apps/apps.ts, `SALE_HOLDING_KINDS`).
+ */
+const SALE_HOLDING_KINDS: readonly string[] = ['incentiveType', 'incentiveResolver', 'transactionFilter', 'engagementCalculation', 'engagementFilter', 'programGroupSorter'];
+
+/**
+ * What turning `app` off does, in one line, in the dashboard's words (review
+ * round 3, C3-7). An app with a feature that holds a transaction's obligation names how
+ * many transactions wait on it now, from Siren's `waitingSales`, and how long each
+ * waits: 24 hours, with the time the app is off left out, and never more
+ * than 7 days (Siren PR 1188, Alex's ruling of 2026-11-28). Any other app's
+ * calls wait to be sent again once it is on.
+ */
+export function offWords(app: Pick<App, 'name' | 'key' | 'features' | 'waitingSales'>): string {
+  const name = clean(app.name || app.key);
+  if (!app.features.some((item) => item.status === 'active' && SALE_HOLDING_KINDS.includes(item.kind))) {
+    return `Each call Siren skips waits as Needs attention, to send again once ${name} is on.`;
+  }
+  const waiting = typeof app.waitingSales === 'number' ? app.waitingSales : undefined;
+  // Review round 5, C5-6: with no transaction waiting, how long one would wait is said nowhere it matters, so it goes.
+  if (waiting === 0) return `No transaction waits on ${name} now.`;
+  const now = waiting === undefined ? '' : `${waiting === 1 ? '1 transaction waits' : `${waiting} transactions wait`} on ${name} now. `;
+  return `${now}A transaction waits 24 hours for its answer, not counting time off, and never more than 7 days.`;
+}
+
+/**
+ * Turns the app on or off and prints its new state. Turning off reads the
+ * app first, so it can say what waits on it, and on a live organization it
+ * asks, as the other live changes do: `--yes` skips the question, and with
+ * no terminal and no `--yes` nothing changes (review round 3, C3-7).
+ */
 async function setStatus(input: CommandInput, status: 'active' | 'inactive'): Promise<number> {
   const run = contextOf(input);
-  const key = appKeyArgument(input.args[0] ?? '');
-  await run.signedIn();
+  const { io, values } = input;
+  const key = await appKeyFor(run, input, status === 'active' ? 'apps on' : 'apps off');
+  const session = await run.signedIn();
+  const out = styleFor(io, 'stdout', values);
+  let words: string | undefined;
+  if (status === 'inactive') {
+    const before = await run.siren().apps.retrieve(key);
+    words = offWords(before);
+    if (before.status === 'active' && session.edition === 'production' && values.yes !== true) {
+      const again = run.command(`apps off ${key} --yes`);
+      if (!io.interactive) {
+        throw new CliRefusal('Nothing was turned off.', { why: `Turning off ${key} in ${orgNamed(session)} needs a yes, and there is no terminal to ask in. ${words}`, fix: again });
+      }
+      // Review round 4, C4-n15: the line before the question hangs no indent under an unmarked first line.
+      run.print(out.rich ? out.wrap('', words, '') : words);
+      const typed = (await io.prompt(`Turn off ${key} in ${orgNamed(session)}? [y/N] `)).trim().toLowerCase();
+      if (typed !== 'y' && typed !== 'yes') {
+        const err = styleFor(io, 'stderr', values);
+        io.stderr(err.rich ? `${err.dim('Nothing was turned off.')}\n` : 'siren: Nothing was turned off.\n');
+        return 1;
+      }
+      words = undefined;
+    }
+  }
   const app = await run.siren().apps.setStatus(key, status);
-  const out = styleFor(input.io, 'stdout', input.values);
   const shown = out.bold(clean(app.key));
-  run.print(
-    out.success(
-      app.status === 'active'
-        ? `${shown} is on. Siren sends it requests again.`
-        : `${shown} is off. Siren sends it nothing.`,
-    ),
-  );
+  if (app.status === 'active') {
+    // Review round 4, C4-3: Siren holds the requests it skipped while the app was off for a person, and turning
+    // the app on sends none of them, so the answer says how many wait, from Siren's needsAttention.
+    const held = attentionCount(app);
+    run.print(out.success(`${shown} is on. Siren sends it new requests.`));
+    if (held > 0) {
+      // Review round 5, C5-4: the command goes on its own line, whole, never inside wrapped words.
+      const line = `${held === 1 ? '1 request waits' : `${held} requests wait`} for you, and turning it on doesn't send ${held === 1 ? 'it' : 'them'}.`;
+      run.print(out.rich ? out.wrap('  ', line) : line);
+      run.aside(out, out.next(`${out.command(unbroken(run.command(`apps requests --app ${clean(app.key)} --attention`)))} lists ${held === 1 ? 'it' : 'them'}.`));
+    }
+    return 0;
+  }
+  run.print(out.success(`${shown} is off. Siren sends it nothing.`));
+  // Review round 4, C4-7: the waiting line is part of the answer, so through a pipe it goes to standard output with it.
+  if (words !== undefined) run.print(out.rich ? out.wrap('  ', words) : words);
   // Pass 3 re-check, should-fix 12: the command that undoes it goes on a tip, as other commands' do.
-  if (app.status !== 'active') run.print(out.next(`${out.command(run.command(`apps on ${clean(app.key)}`))} turns it back on.`));
+  run.aside(out, out.next(`${out.command(run.command(`apps on ${clean(app.key)}`))} turns it back on.`));
   return 0;
 }
 
 /**
- * The lines a delete that records or open asks still hold gets. When records
- * hold it, it reads the app with `GET /apps/{key}`: an app that is on is
- * told to turn off instead, and one already off is told to change the
- * records. When that read fails, both ways are named.
+ * The statuses of an ask that holds its app's delete, as Siren counts them
+ * (AppOpenRequests::OPEN_STATUSES on Siren PR 1188). A tell never holds it.
  */
-async function inUseRefusal(run: CommandContext, key: string, error: ConflictError): Promise<CliRefusal> {
-  const data = (typeof error.data === 'object' && error.data !== null ? error.data : {}) as { uses?: unknown; openRequests?: unknown };
-  const uses = typeof data.uses === 'object' && data.uses !== null && !Array.isArray(data.uses) ? Object.entries(data.uses as Record<string, unknown>) : [];
-  const open = typeof data.openRequests === 'number' ? data.openRequests : 0;
-  const why: string[] = [];
-  if (uses.length > 0) why.push(`Records still select its features: ${uses.map(([ref, count]) => `${ref} (${String(count)})`).join(', ')}.`);
-  if (open > 0) why.push(`It has ${open} open ${open === 1 ? 'ask' : 'asks'}, which ${run.command(`apps requests --app ${key}`)} lists.`);
-  if (why.length === 0) why.push(error.message);
-  const headline = `${key} is still in use, so Siren kept it.`;
-  if (uses.length === 0) {
-    return new CliRefusal(headline, { why: why.join(' '), fixLead: 'Answer its open asks, or wait for them to end, then run', fix: run.command(`apps delete ${key} --yes`) });
+const OPEN_ASK_STATUSES = ['pending', 'sent', 'answered', 'applying', 'needs_attention'] as const;
+
+/**
+ * The statuses a person may close an ask from (AppRequestCloser::CLOSABLE on
+ * Siren PR 1188), when it holds no answer and is no payout's.
+ */
+const CLOSABLE_STATUSES: readonly string[] = ['pending', 'sent', 'delivered', 'needs_attention'];
+
+/** The app's open asks, newest first, read once per open status, or undefined when a read fails. */
+async function openAsksOf(run: CommandContext, appId: number): Promise<AppRequestRecord[] | undefined> {
+  const siren = run.siren();
+  try {
+    const pages = await Promise.all(OPEN_ASK_STATUSES.map((status) => siren.apps.requests.list({ appId, status, limit: 100 })));
+    return pages
+      .flat()
+      .filter((row) => row.mode === 'ask')
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  } catch {
+    return undefined;
   }
-  // Review round 2, C2-4: the refusal names each record that still picks a feature, and the line that unpicks it where this build has one.
+}
+
+/**
+ * Every open request of the app that holds a removal back, asks and tells,
+ * oldest first, or undefined when a read fails (review round 11, R11-3).
+ */
+async function openRequestsOf(run: CommandContext, appId: number): Promise<AppRequestRecord[] | undefined> {
+  const siren = run.siren();
+  try {
+    const pages = await Promise.all(OPEN_ASK_STATUSES.map((status) => siren.apps.requests.list({ appId, status, limit: 100 })));
+    return pages
+      .flat()
+      .filter(holdsBack)
+      .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The app's tells Siren holds for a person, or none when the read fails
+ * (review round 9, C9-n2). A resend still sends one, whatever picks its
+ * feature now.
+ */
+async function heldTellsOf(run: CommandContext, appId: number): Promise<AppRequestRecord[]> {
+  try {
+    return (await run.siren().apps.requests.list({ appId, status: 'needs_attention', limit: 100 })).filter((row) => row.mode === 'tell');
+  } catch {
+    return [];
+  }
+}
+
+/** Most close lines a refusal prints. The rest are counted, with the list that shows them. */
+const CLOSE_LINES = 5;
+
+/**
+ * The lines that end the app's open asks (review round 7, C7-2): one
+ * `apps close` line for each ask a person may close, which runs as printed,
+ * and a line for each that waits on Siren, such as an answer being applied.
+ * Two or more close lines share one sentence above them (review round 8,
+ * C8-n1). `closing` lists the short ids the close lines end, for the
+ * delete's lead, and `rest` counts the closable asks past them.
+ */
+function openAskSteps(run: CommandContext, key: string, asks: readonly AppRequestRecord[]): { steps: string[]; closing: string[]; rest: number } {
+  const steps: string[] = [];
+  const closing: string[] = [];
+  const closable = asks.filter((ask) => CLOSABLE_STATUSES.includes(ask.status) && (ask.answeredBy === null || ask.answeredBy === undefined) && ask.kind !== 'payoutMethod' && ask.kind !== 'fulfillmentMethod');
+  const waiting = asks.filter((ask) => !closable.includes(ask));
+  const shown = closable.slice(0, CLOSE_LINES);
+  const transactions = shown.filter((ask) => awardTransaction(ask.subject) !== undefined).length;
+  if (shown.length === 1) {
+    const short = shortId(shown[0]!.id);
+    closing.push(short);
+    steps.push(`Close ${short} first${transactions === 1 ? ', and its transaction creates no obligation from the app' : ''}: ${unbroken(run.command(`apps close ${short} --yes`))}`);
+  } else if (shown.length > 1) {
+    const about = transactions === shown.length ? ', and their transactions earn nothing from the app' : transactions > 0 ? ', and the transactions they ask about earn nothing from the app' : '';
+    steps.push(`Close ${closable.length > CLOSE_LINES ? `these ${shown.length} asks` : 'these asks'} first${about}:`);
+    for (const ask of shown) {
+      const short = shortId(ask.id);
+      closing.push(short);
+      // Indented with no-break spaces, which print as spaces, so each command sits under the sentence whole.
+      steps.push(`\u00a0\u00a0${unbroken(run.command(`apps close ${short} --yes`))}`);
+    }
+  }
+  const rest = Math.max(0, closable.length - CLOSE_LINES);
+  if (rest > 0) {
+    steps.push(`${rest} more ${rest === 1 ? 'ask waits' : 'asks wait'} to be closed, which ${unbroken(run.command(`apps requests --app ${key}`))} lists.`);
+  }
+  for (const ask of waiting) {
+    const short = shortId(ask.id);
+    if (ask.status === 'answered' || ask.status === 'applying') steps.push(`Siren is applying the app's answer to ${short}, which ends it.`);
+    else if (ask.kind === 'payoutMethod' || ask.kind === 'fulfillmentMethod') steps.push(`Answer ${short} by hand with what the app did, which ${unbroken(run.command(`apps requests ${short}`))} shows.`);
+    else steps.push(`Send ${short} again to apply the answer it holds: ${unbroken(run.command(`apps resend ${short}`))}`);
+  }
+  return { steps, closing, rest };
+}
+
+/**
+ * The lines a delete that records or open asks still hold gets. Siren's
+ * 409 counts, for each feature, the records that select it and its open
+ * asks together in `uses`, and the app's open asks again in `openRequests`
+ * (AppService::uses and assertNotInUse on Siren PR 1188). So the tool reads
+ * the app with `GET /apps/{key}`, whose features hold `uses` and
+ * `openRequests` apart, and takes the records as the difference (review
+ * round 7, C7-2). It reads the open asks by status and prints the line that
+ * closes each one. An app that is on and has records is told it can turn
+ * off instead, and one already off is told to change the records. When the
+ * app read fails, both ways are named.
+ */
+export async function inUseRefusal(run: CommandContext, key: string, error: SirenError, again?: string): Promise<CliRefusal> {
+  const data = (typeof error.data === 'object' && error.data !== null ? error.data : {}) as { uses?: unknown; openRequests?: unknown };
+  const counted = typeof data.uses === 'object' && data.uses !== null && !Array.isArray(data.uses) ? Object.entries(data.uses as Record<string, unknown>) : [];
   const app = await run
     .siren()
     .apps.retrieve(key)
     .catch(() => undefined);
+  // Each feature's records, without its open asks, which Siren's uses also counts.
+  const recordsOf = (ref: string, count: unknown): number => {
+    const item = app?.features.find((feature) => feature.ref === ref);
+    if (item === undefined || typeof item.uses !== 'number') return typeof count === 'number' ? count : 0;
+    return Math.max(0, item.uses - (typeof item.openRequests === 'number' ? item.openRequests : 0));
+  };
+  const uses = counted.map(([ref, count]) => [ref, recordsOf(ref, count)] as const).filter(([, count]) => count > 0);
+  const listed = waitingOf(error);
+  const open = listed?.count ?? (typeof data.openRequests === 'number' ? data.openRequests : 0);
+  const asks = listed === undefined && open > 0 && app !== undefined ? await openAsksOf(run, app.id) : undefined;
+  // Review round 11: a Siren whose app_in_use lists the requests that wait gets each one's own clearing line, as
+  // app_requests_waiting does.
+  const ending =
+    listed !== undefined
+      ? { steps: clearingLines(await readWaiting(run, listed, app === undefined ? undefined : [app]), listed.count, (words) => run.command(words)), closing: listed.requests.slice(0, 5).map((one) => shortId(one.id)), rest: Math.max(0, listed.count - 5) }
+      : asks === undefined || asks.length === 0
+        ? { steps: [], closing: [], rest: 0 }
+        : openAskSteps(run, key, asks);
+  // Review round 8, C8-n1: with more asks than close lines, the delete waits for the rest too, so its lead says so.
+  // Review round 12, R12-n4: the requests Siren lists clear by an answer or a send as well as a close. An older
+  // Siren's asks get close lines only.
+  const thenRun = ending.rest === 0 ? 'Then run' : listed === undefined ? 'Once every open ask is closed, run' : 'Once every open request is cleared, run';
+  const why: string[] = [];
+  if (uses.length > 0) why.push(`Records still select its features: ${uses.map(([ref, count]) => `${ref} (${String(count)})`).join(', ')}.`);
+  if (open > 0) {
+    // The asks as read, when they were, since an ask may end or start between the 409 and the read.
+    const ids = listed !== undefined ? listed.requests.map((one) => one.id) : (asks ?? []).map((ask) => ask.id);
+    const count = listed !== undefined ? listed.count : asks !== undefined && asks.length > 0 ? asks.length : open;
+    const noun = listed !== undefined ? (count === 1 ? 'open request' : 'open requests') : count === 1 ? 'open ask' : 'open asks';
+    const named = ids.length > 0 && ids.length <= CLOSE_LINES && ids.length === count ? `: ${listedWords(ids.map(shortId))}` : '';
+    why.push(named === '' ? `It has ${count} ${noun}, which ${run.command(`apps requests --app ${key}`)} lists.` : `It has ${count} ${noun}${named}.`);
+  }
+  if (why.length === 0) why.push(error.message);
+  const headline = `${key} is still in use, so Siren kept it.`;
+  // Review round 12, R12-3: the raw `delete /apps/<key>` gives the same refusal, with its own command to run again.
+  const deleteAgain = again ?? run.command(`apps delete ${key} --yes`);
+  if (uses.length === 0) {
+    if (ending.steps.length > 0) return new CliRefusal(headline, { why: why.join(' '), steps: ending.steps, fixLead: thenRun, fix: deleteAgain });
+    return new CliRefusal(headline, { why: why.join(' '), fixLead: 'Answer its open asks, or wait for them to end, then run', fix: deleteAgain });
+  }
   const status = app?.status;
-  const picks = (app?.features ?? []).flatMap((item) => pickingRecords(item).map((use) => ({ use, ref: item.ref })));
+  // Review round 2, C2-4: the refusal names each record that still picks a feature, and the line that unpicks it where this build has one.
+  const picks = (app?.features ?? []).flatMap((item) => pickingRecords(item).map((use) => ({ use, ref: item.ref, kind: item.kind })));
+  const steps: string[] = [];
+  /** The programs that still pay through the app once their lines run. */
+  const paying: string[] = [];
   if (picks.length > 0) {
     const names = await namedPicks(run, picks.map(({ use }) => use));
-    const named = picks.map(({ use, ref }) => ({ use: names.get(`${use.record} ${String(use.id)}`) ?? use, ref }));
-    why.splice(0, 1, `Records still select its features: ${named.map(({ use, ref }) => `${ref} by ${clean(pickingWords(use))}`).join(', ')}.`);
+    // Review round 3, C3-3: one line per record, taking every feature of this app off it at once.
+    const records = new Map<string, { use: PickingRecord; features: Array<{ ref: string; kind: string }> }>();
+    for (const { use, ref, kind } of picks) {
+      const id = `${use.record} ${String(use.id)}`;
+      const entry = records.get(id) ?? { use: names.get(id) ?? use, features: [] };
+      entry.features.push({ ref, kind });
+      records.set(id, entry);
+    }
+    const groups = [...records.values()];
+    paying.push(...groups.filter(({ use, features }) => use.record === 'program' && features.some((feature) => feature.kind === 'incentiveType')).map(({ use }) => String(use.id)));
+    // A deleted program still holds its picks, so it says so.
+    why.splice(0, 1, ...groups.map(({ use, features }) => `${upperFirst(clean(pickingWords(use))).replace(/, deleted$/, ', though deleted,')} still selects ${listedWords(features.map((feature) => feature.ref))}.`));
     const http = createHttpTransport({ accessToken: new CallbackAccessTokenSource(() => run.accessToken(), () => run.refresh()), httpClient: run.io.httpClient, baseUrl: run.target.baseUrl });
     const read = (path: string, query: Record<string, string>) => http.requestData<unknown>({ method: 'GET', path, query, retriable: true });
-    const unpicks = (await Promise.all(named.map(({ use, ref }) => unpickLine(use, ref, (words) => run.command(words), read)))).filter((line): line is string => line !== undefined);
-    if (unpicks.length > 0) why.push(...unpicks);
+    for (const lines of await Promise.all(groups.map(({ use, features }) => unpickLines(use, features, (words) => unbroken(run.command(words)), read)))) if (lines !== undefined) steps.push(...lines);
+  }
+  if (steps.length > 0) {
+    // Review round 5, C5-4: a program that still pays through the app keeps it after the first line, so the delete
+    // waits until that program pays another way, and "then" is said only when the lines before it are enough.
+    // Each record's line on its own, and the lines that end its open asks (review round 7, C7-2), then the delete,
+    // with turning it off as the other way. The delete's lead names the asks the close lines end.
+    // Review round 8, C8-n1: with more open asks than close lines, the lead waits for every one, so the delete it prints runs.
+    // Review round 11: the requests come first, since Siren refuses to move a program off the app while one of its asks waits.
+    // Review round 12, R12-n4: the requests Siren lists clear by an answer or a send as well as a close. An older
+    // Siren's asks get close lines only, so they are closed.
+    const done = listed === undefined ? 'closed' : 'cleared';
+    const closed = ending.rest > 0 ? (listed === undefined ? ' and every open ask is closed' : ' and every open request is cleared') : ending.closing.length === 0 ? '' : ` and ${ending.closing.length === 1 ? `${ending.closing[0]!} is` : `${listedWords(ending.closing)} are`} ${done}`;
+    return new CliRefusal(headline, {
+      why: why.join(' '),
+      steps: listed === undefined ? [...steps, ...ending.steps] : [...ending.steps, ...steps],
+      ...(paying.length === 0
+        ? { fixLead: thenRun, fix: deleteAgain, fixWords: 'again' }
+        : { fixLead: `Once ${paying.length === 1 ? `program ${paying[0]} pays` : `programs ${listedWords(paying)} pay`} another way${closed}, run`, fix: deleteAgain }),
+      // Review round 5, C5-6: the other way in one short line.
+      ...(status === 'inactive' ? {} : { note: `${run.command(`apps off ${key}`)} turns it off and keeps what it did.` }),
+    });
   }
   const change = 'change each record that selects those features to another choice, then run';
+  const askSteps = ending.steps.length === 0 ? {} : { steps: ending.steps };
   if (status === 'active' || status === undefined) {
     return new CliRefusal(headline, {
       why: why.join(' '),
+      ...askSteps,
       ...(status === undefined ? { fixLead: 'If it is on, run' } : {}),
       fix: run.command(`apps off ${key}`),
-      fixWords: `to stop Siren calling it now and keep what it already did. To delete it, ${change} ${run.command(`apps delete ${key} --yes`)}`,
+      fixWords: `to stop Siren calling it now and keep what it already did. To delete it, ${change} ${deleteAgain}`,
     });
   }
   return new CliRefusal(headline, {
     why: [...why, 'It is already off, so Siren no longer calls it.'].join(' '),
+    ...askSteps,
     fixLead: `To delete it, ${change}`,
-    fix: run.command(`apps delete ${key} --yes`),
+    fix: deleteAgain,
   });
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+function listedWords(words: readonly string[]): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)!}`;
+}
+
+/** The text with its first letter in capitals. */
+function upperFirst(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** The secrets one answer showed once. An app with no address gets no signing secret. */

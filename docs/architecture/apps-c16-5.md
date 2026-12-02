@@ -2,7 +2,7 @@
 
 Siren's slice C16-5 lets an app join the program group sorter registry. A
 program group that picks the app's structure asks it the order to try the
-group's programs in for each sale or lead, and the group's award waits for
+group's programs in for each transaction or lead, and the group's award waits for
 the answer, 24 hours at most. The SDK learns the kind, its readable name and
 the typed shape of its ask and answer. No call or route changes.
 

@@ -46,14 +46,14 @@
       "answer": { "outcome": "paid", "reference": "acme-ledger-5521" }
     },
     "incentiveResolver": {
-      "feature": { "key": "split-the-reward", "id": "app:10" },
+      "feature": { "key": "split-the-obligation", "id": "app:10" },
       "request": {
         "version": 1,
         "id": "apr_9c60190a4501399d0ae55f041c237b39",
         "type": "app.request",
         "mode": "ask",
         "app": "acme-crm",
-        "feature": { "kind": "incentiveResolver", "key": "split-the-reward", "id": "app:10" },
+        "feature": { "kind": "incentiveResolver", "key": "split-the-obligation", "id": "app:10" },
         "createdAt": "2026-11-17T12:20:03+00:00",
         "answerBy": "2026-11-17T13:20:03+00:00",
         "answerUrl": "https://cloud.example.com/siren/v1/apps/requests/apr_9c60190a4501399d0ae55f041c237b39/answer",
@@ -260,7 +260,7 @@
           "cause": { "id": "4b7e0c9d2a1f3e58", "event": "referredSiteVisit", "occurredAt": "2026-11-17T12:20:00+00:00" }
         }
       },
-      "answer": { "outcome": "suppress", "reason": "The visitor works for the partner." }
+      "answer": { "outcome": "suppress", "reason": "The visitor works for the collaborator." }
     },
     "incentiveType": {
       "feature": { "key": "pay-on-closed-deals", "id": "app:16" },

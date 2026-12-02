@@ -68,8 +68,7 @@ describe('apps-sdk-container review fix 1: the command for a missing key fits th
     expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
     expect(h.printed()).not.toContain('to make a new key and save it there');
     expect(h.err().replace(/\n  /g, ' ')).toContain(
-      `.env.sandbox holds no key for ${KEY}, which is fine when your service has one. ` +
-        `siren apps rotate-key ${KEY} would save a new one here and revoke the one in use.`,
+      `.env.sandbox holds no key for ${KEY}. If this folder needs one, ` + `siren apps rotate-key ${KEY} saves a new one here and revokes the one in use.`,
     );
     expect(h.printed()).not.toContain('add-key');
   });
@@ -190,16 +189,16 @@ describe('apps-sdk-container review fix 4: a kind shows its readable name beside
     expect(await h.run(['apps', 'list']), h.err()).toBe(0);
     expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
     const out = h.out();
-    expect(out).toContain('\napp:11\tnotify-crm\tPost-conversion action (postConversionAction)\tTell the CRM\n');
-    expect(out).toContain('\napp:12\tacme-ledger\tPayout method (payoutMethod)\tAcme ledger\n');
-    expect(out).toContain('  + adds feature acme-ledger, Payout method (payoutMethod), named Acme ledger\n');
+    expect(out).toContain('\napp:11\tnotify-crm\tPost-conversion action (postConversionAction)\tactive\tTell the CRM\n');
+    expect(out).toContain('\napp:12\tacme-ledger\tPayout method (payoutMethod)\tactive\tAcme ledger\n');
+    expect(out).toContain('  + adds feature acme-ledger (payoutMethod)\n');
   });
 
   it("the app file's kind messages name each kind readably beside the word the file takes", () => {
     const file = (item: Record<string, unknown>) =>
       JSON.stringify({ version: 1, name: 'A', description: '', apps: { [KEY]: { name: 'A', url: 'https://acme.example', features: { pay: item } } } });
     expect(parseAppFile(file({ kind: 'metricCalc', name: 'Pay' }), {}).problems[0]?.message).toBe(
-      `apps.${KEY}.features.pay.kind metricCalc is not a kind. Did you mean metricCalculation, a Metric calculation?`,
+      `apps.${KEY}.features.pay.kind metricCalc is not a kind. Did you mean metricCalculation (Metric calculation)? siren apps kinds lists every kind and what it does.`,
     );
     expect(parseAppFile(file({ kind: 'payoutMethod', name: 'Pay' }), {}).problems[0]?.message).toBe(
       `apps.${KEY}.features.pay.currencies is required for a Payout method (payoutMethod): a list of the currency codes it pays.`,
@@ -255,7 +254,7 @@ describe('apps-sdk-container review fix 6: small command-line edges', () => {
         h.signedIn();
         expect(await h.run(['apps', command, word, ...(command === 'rotate-key' ? ['--yes'] : [])]), `${command} ${word}`).toBe(2);
         expect(h.http.requests, `${command} ${word}`).toHaveLength(0);
-        expect(h.err()).toContain('never requests, events, scopes or kinds');
+        expect(h.err()).toContain('never requests, events, scopes, kinds, new, award-waits or attention');
         expect(h.err()).not.toContain('apps.');
       }
       const init = harness([]);

@@ -119,13 +119,15 @@ describe('apps-sdk-container item 4: apply shows what it will change and asks', 
       ],
     });
     const h = harness(
-      [reply(200, changed), reply(200, appRecord())],
+      // Review round 11, R11-3: the plan drops a post-conversion action, so it reads the app's open requests, five
+      // statuses, to say whether Siren will refuse the removal. None is open here.
+      [reply(200, changed), ...Array.from({ length: 5 }, () => reply(200, { requests: [] })), reply(200, appRecord())],
       { env: URL_ENV, interactive: true, typed: ['yes'] },
     );
     h.signedIn();
     h.write('siren.app.json', exampleFile);
     expect(await h.run(['apps', 'apply']), h.err()).toBe(0);
-    expect(h.paths()).toEqual([`GET /apps/${KEY}`, `PUT /apps/${KEY}`]);
+    expect(h.paths()).toEqual([`GET /apps/${KEY}`, ...Array.from({ length: 5 }, () => 'GET /apps/requests'), `PUT /apps/${KEY}`]);
     const out = h.out();
     for (const line of [
       `Plan  ${KEY} → Acme (3), sandbox`,
@@ -134,10 +136,10 @@ describe('apps-sdk-container item 4: apply shows what it will change and asks', 
       '  ~ moves the address from elsewhere.example to acme.example, keeping its signing secret',
       '  ~ events: removes sale.created',
       '  ~ key scopes: removes event:sale',
-      '  ~ changes feature notify-crm, Post-conversion action (postConversionAction): name "Tell the CRM, renamed" becomes "Tell the CRM"',
-      '  ~ brings back the archived feature acme-ledger, Payout method (payoutMethod)',
-      '  - removes feature added-in-dashboard, Post-conversion action (postConversionAction): 2 records select it, so Siren archives it and never calls it',
-      '  - removes feature unused, Post-conversion action (postConversionAction): nothing selects it, so Siren deletes it',
+      '  ~ changes feature notify-crm (postConversionAction): name "Tell the CRM, renamed" becomes "Tell the CRM"',
+      '  ~ brings back the archived feature acme-ledger (payoutMethod)',
+      '  - archives feature added-in-dashboard (postConversionAction): 2 records select it, so Siren keeps it and never calls it',
+      '  - removes feature unused (postConversionAction): nothing selects it, so Siren deletes it',
     ]) {
       expect(out, line).toContain(`${line}\n`);
     }
@@ -163,7 +165,7 @@ describe('apps-sdk-container item 4: apply shows what it will change and asks', 
     expect(await script.run(['apps', 'apply'])).toBe(1);
     expect(script.paths()).toEqual([`GET /apps/${KEY}`]);
     expect(script.prompts).toEqual([]);
-    expect(script.err()).toContain('Nothing was sent. Run siren apps apply --yes to apply it without asking.');
+    expect(script.err()).toContain("Nothing was sent, since there's no terminal to ask in. Run siren apps apply --yes to apply the plan without asking.");
   });
 
   it('lists what a new app gets, and --yes skips the question', async () => {
@@ -175,8 +177,8 @@ describe('apps-sdk-container item 4: apply shows what it will change and asks', 
     expect(h.out()).toContain(
       `Plan  ${KEY} → Acme (3), sandbox\n\n` +
         '  + makes the app with a key, an address and 2 features\n' +
-        '  + adds feature notify-crm, Post-conversion action (postConversionAction), named Tell the CRM\n' +
-        '  + adds feature acme-ledger, Payout method (payoutMethod), named Acme ledger\n',
+        '  + adds feature notify-crm (postConversionAction)\n' +
+        '  + adds feature acme-ledger (payoutMethod)\n',
     );
     expect(h.paths()).toEqual([`GET /apps/${KEY}`, `PUT /apps/${KEY}`]);
   });
@@ -250,8 +252,8 @@ describe('apps-sdk-container item 6: plans in the output', () => {
     const h = harness([reply(200, onPlus)]);
     h.signedIn();
     expect(await h.run(['apps', 'show', KEY]), h.err()).toBe(0);
-    expect(h.out()).toMatch(/\napp:11\tnotify-crm\tPost-conversion action \(postConversionAction\)\tTell the CRM · requires Pro\n/);
-    expect(h.out()).toMatch(/\napp:12\tacme-split\tDistribution resolver \(distributionResolver\)\tAcme split\n/);
+    expect(h.out()).toMatch(/\napp:11\tnotify-crm\tPost-conversion action \(postConversionAction\)\tactive\tTell the CRM · requires Pro\n/);
+    expect(h.out()).toMatch(/\napp:12\tacme-split\tDistribution resolver \(distributionResolver\)\tactive\tAcme split\n/);
     expect(h.out()).toMatch(/\n  Events +obligation\.approved  requires Pro, so Siren does not send them\n/);
   });
 
@@ -270,8 +272,8 @@ describe('apps-sdk-container item 6: plans in the output', () => {
     expect(h.out()).toMatch(/\napp:12\t.*\tAcme ledger · your plan cannot use it\n/);
     expect(await h.run(['apps', 'show', KEY]), h.err()).toBe(0);
     expect(h.out().split('\n').slice(-3, -1)).toEqual([
-      'app:11\tnotify-crm\tPost-conversion action (postConversionAction)\tTell the CRM',
-      'app:12\tacme-ledger\tPayout method (payoutMethod)\tAcme ledger',
+      'app:11\tnotify-crm\tPost-conversion action (postConversionAction)\tactive\tTell the CRM',
+      'app:12\tacme-ledger\tPayout method (payoutMethod)\tactive\tAcme ledger',
     ]);
     expect(h.out()).not.toMatch(/requires Pro/);
   });

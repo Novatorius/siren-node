@@ -7,7 +7,7 @@ import { CliRefusal } from '../targets';
 import { appKeyArgument } from './apply';
 import type { NextStep } from '../style';
 import { withMoneyText } from '../money';
-import { TestActivityClient, activityBody, amountIn, amountText, activityNext, activityRows, askAndWait, assertSandbox, cleaned, confirmLiveAsk, eventName, openWaits, orgLabel, triggerAndWait, waitSeconds } from './trigger-client';
+import { TestActivityClient, withOwnMoney, activityBody, amountIn, amountText, activityNext, activityRows, askAndWait, assertSandbox, cleaned, confirmLiveAsk, eventName, openWaits, orgLabel, triggerAndWait, waitSeconds } from './trigger-client';
 import { idLabeller } from './requests';
 import { ASK_WAIT_SECONDS, TRIGGER_WAIT_SECONDS, featureKeyArgument } from './trigger';
 
@@ -49,11 +49,11 @@ export function parseFixtures(text: string, path: string): FixtureStep[] {
     const where = `fixtures.${at}`;
     if (step === null || typeof step !== 'object') throw new CliRefusal(`${where} is not an object.`, { why: 'Each step is an object with a name, a trigger and params.', fixText: `Make ${where} an object.` });
     if (typeof step.name !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(step.name)) {
-      throw new CliRefusal(`${where}.name is missing or not a name.`, { why: 'Each step needs a name of letters, digits, dashes and underscores, so later steps can read its answer.', fixText: `Give ${where} a name such as "first-sale".` });
+      throw new CliRefusal(`${where}.name is missing or not a name.`, { why: 'Each step needs a name of letters, digits, dashes and underscores, so later steps can read its answer.', fixText: `Give ${where} a name such as "first-transaction".` });
     }
     if (names.has(step.name)) throw new CliRefusal(`${where}.name repeats ${JSON.stringify(step.name)}.`, { why: 'Each step needs its own name.', fixText: 'Rename one of them.' });
     names.add(step.name);
-    if (typeof step.trigger !== 'string' || step.trigger === '') throw new CliRefusal(`${where}.trigger is missing.`, { why: 'Each step names what it sends: sale, refund, visit, ask or a custom event\'s slug.', fixText: `Add a trigger to ${where}.` });
+    if (typeof step.trigger !== 'string' || step.trigger === '') throw new CliRefusal(`${where}.trigger is missing.`, { why: 'Each step names what it sends: transaction, refund, visit, ask or a custom event\'s slug.', fixText: `Add a trigger to ${where}.` });
     const params = step.params ?? {};
     if (typeof params !== 'object' || Array.isArray(params)) throw new CliRefusal(`${where}.params is not an object.`, { why: "params holds the trigger's fields by name.", fixText: `Make ${where}.params an object, or leave it out.` });
     return { name: step.name, trigger: step.trigger, params: params as Record<string, unknown> };
@@ -163,7 +163,7 @@ export async function fixtures(input: CommandInput): Promise<number> {
         const amount = minor === undefined ? undefined : await amountText(client, minor, typeof params.currency === 'string' ? params.currency : undefined);
         const activity = await triggerAndWait(client, io, activityBody(step.trigger, params, amount), waitSeconds(params.wait, TRIGGER_WAIT_SECONDS), json);
         result = activity;
-        const shown = cleaned(activity);
+        const shown = await withOwnMoney(client, cleaned(activity));
         const waiting = openWaits(activity)[0]?.requestKey;
         next = activityNext(style, input, activity, json || waiting === undefined ? undefined : await labelFor(waiting));
         line = `${step.name}  ${eventName(shown.event).toLowerCase()} · ${activityRows(style, shown)
@@ -183,7 +183,7 @@ export async function fixtures(input: CommandInput): Promise<number> {
 
   if (json) io.stdout(`${JSON.stringify(withMoneyText({ steps: done }, await client.currencies()), null, 2)}\n`);
   else {
-    // The last step's next move, such as the refund of the sale it made.
+    // The last step's next move, such as the refund of the transaction it made.
     io.stdout(
       `\n${style.report({
         headline: `Ran ${steps.length} ${steps.length === 1 ? 'fixture' : 'fixtures'} in ${orgLabel(run)}`,

@@ -24,24 +24,31 @@ const list = (...rows: unknown[]) => reply(200, { requests: rows });
 /** What GET /apps/requests?idPrefix= answers from feat/apps 76d5bbdf83: the matches, two at most. */
 const found = (...rows: unknown[]) => reply(200, { requests: rows, total: rows.length });
 const apps = () => reply(200, [appRecord()]);
+/**
+ * The request read whole, with one send the app took. Review round 7: the list reads an open ask's sends, since only
+ * they say whether it is waiting on the app or still sending.
+ */
+const reached = (row: Record<string, unknown> = waiting) =>
+  reply(200, { ...row, data: {}, answer: null, answeredByUser: null, attempts: [{ send: 1, status: 'delivered', tries: 1, httpStatus: 200, error: null, queuedAt: '2026-11-17T09:14:03+00:00', lastTriedAt: '2026-11-17T09:14:04+00:00', nextTryAt: null, deliveredAt: '2026-11-17T09:14:04+00:00' }] });
 
 // Review round 2, C2-11 (Source 16956): through a pipe every time is ISO 8601 with its offset. The terminal keeps Nov 17 09:14 UTC.
 describe('siren apps requests: the list', () => {
   it('prints a count line, a table newest first, and a tip that names the newest by its short id, the table alone on stdout through a pipe (review round 1, C12 and C26)', async () => {
-    const h = harness([apps(), list(waiting, older), list(), found(waiting)], { env: UTC });
+    const h = harness([apps(), list(waiting, older), list(), found(waiting), reached()], { env: UTC });
     h.signedIn();
     expect(await h.run(['apps', 'requests']), h.err()).toBe(0);
     expect(h.out()).toBe(
       [
         'ID\tWHEN\tAPP\tFEATURE\tABOUT\tSENDS\tSTATE',
-        'b79943ff\t2026-11-17T09:14:03+00:00\tacme-payouts\tPayout method\tpayout 88\t1\twaiting',
-        '01234567\t2026-11-16T08:00:00+00:00\tacme-payouts\tPost-conversion\tconversion 29\t1\tdelivered',
+        'b79943ff\t2026-11-17T09:14:03+00:00\tacme-payouts\tacme-ledger\tpayout 88\t1\twaiting',
+        '01234567\t2026-11-16T08:00:00+00:00\tacme-payouts\tnotify-crm\tconversion 29\t1\tdelivered',
         '',
       ].join('\n'),
     );
     expect(h.err()).toBe(['2 requests in Acme (3), sandbox', 'siren apps requests b79943ff shows one.', ''].join('\n'));
-    // The latest, then every request that needs attention, then one idPrefix lookup that shows the short id finds the newest.
-    expect(h.paths()).toEqual(['GET /apps', 'GET /apps/requests', 'GET /apps/requests', 'GET /apps/requests']);
+    // The latest, then every request that needs attention, then one idPrefix lookup that shows the short id finds the
+    // newest, then the open ask read whole for its sends.
+    expect(h.paths()).toEqual(['GET /apps', 'GET /apps/requests', 'GET /apps/requests', 'GET /apps/requests', `GET /apps/requests/${APP_REQUEST_ID}`]);
     expect(Object.fromEntries(new URL(h.http.requests[3]!.url).searchParams)).toEqual({ idPrefix: 'apr_b79943ff' });
   });
 
@@ -49,12 +56,12 @@ describe('siren apps requests: the list', () => {
     const h = harness([apps(), list(stuck), found(stuck)], { env: UTC });
     h.signedIn();
     expect(await h.run(['apps', 'requests', '--attention']), h.err()).toBe(0);
-    expect(h.out()).toBe(['ID\tWHEN\tAPP\tFEATURE\tABOUT\tSENDS\tWHY', 'b79943ff\t2026-11-17T09:14:03+00:00\tacme-payouts\tPayout method\tpayout 88\t3\tHost not found', ''].join('\n'));
-    expect(h.err()).toBe(['1 request needs you in Acme (3), sandbox', 'siren apps requests b79943ff shows it, and siren apps resend b79943ff sends it again.', ''].join('\n'));
+    expect(h.out()).toBe(['ID\tWHEN\tAPP\tFEATURE\tABOUT\tSENDS\tWHY', 'b79943ff\t2026-11-17T09:14:03+00:00\tacme-payouts\tacme-ledger\tpayout 88\t3\tHost not found', ''].join('\n'));
+    expect(h.err()).toBe(['1 request needs you in Acme (3), sandbox', 'siren apps requests b79943ff shows it.', 'siren apps resend b79943ff sends it again.', ''].join('\n'));
   });
 
   it('with --app: only that app, and a short line with the command to watch when it has none', async () => {
-    const h = harness([apps(), list(waiting), list(), found(waiting), apps(), list(), list()], { env: UTC });
+    const h = harness([apps(), list(waiting), list(), found(waiting), reached(), apps(), list(), list()], { env: UTC });
     h.signedIn();
     expect(await h.run(['apps', 'requests', '--app', APP_KEY]), h.err()).toBe(0);
     expect(h.err()).toContain(`1 request for ${APP_KEY} in Acme (3), sandbox`);
@@ -65,7 +72,7 @@ describe('siren apps requests: the list', () => {
 
   it('in a terminal: a bold count, a dim id, colored states, and nothing past 80 columns', async () => {
     const long = requestRow({ id: 'apr_c0ffee0123456789abcdef0123456789', status: 'needs_attention', lastError: 'The handler answered 500 with a long message that runs past the edge' });
-    const h = harness([apps(), list(waiting, older, long), list(), found(long)], { env: UTC });
+    const h = harness([apps(), list(waiting, older, long), list(), found(long), reached()], { env: UTC });
     h.signedIn();
     expect(await runCli(['apps', 'requests'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } })).toBe(0);
     const text = h.out();
@@ -185,10 +192,10 @@ describe('short request ids', () => {
   });
 
   it('prints whole ids in the list and its tip when Siren ignores idPrefix, since a short one could not be found', async () => {
-    const h = harness([apps(), list(waiting, older), list(), list(waiting, older)], { env: UTC });
+    const h = harness([apps(), list(waiting, older), list(), list(waiting, older), reached()], { env: UTC });
     h.signedIn();
     expect(await h.run(['apps', 'requests']), h.err()).toBe(0);
-    expect(h.paths()).toEqual(['GET /apps', 'GET /apps/requests', 'GET /apps/requests', 'GET /apps/requests']);
+    expect(h.paths()).toEqual(['GET /apps', 'GET /apps/requests', 'GET /apps/requests', 'GET /apps/requests', `GET /apps/requests/${APP_REQUEST_ID}`]);
     expect(queryOf(h, 3)).toEqual({ idPrefix: 'apr_b79943ff' });
     expect(h.out()).toContain(`${OTHER_ID}\t2026-11-16T08:00:00+00:00`);
     expect(h.err()).toContain(`siren apps requests ${APP_REQUEST_ID} shows one.`);
@@ -242,10 +249,10 @@ describe('siren apps requests <id>: one request', () => {
         '  App       acme-payouts · acme-ledger (app:12)',
         '  About     payout 88',
         '  Created   2026-11-17T09:14:03+00:00',
-        '  Answer    none yet, due 2026-11-18T09:14:03+00:00',
+        '  Answer    none yet. Siren sends it again if none comes by 2026-11-18T09:14:03+00:00',
         '',
         'SENDS',
-        '#\tSTATUS\tHTTP\tTHE APP SAID',
+        '#\tSTATUS\tHTTP\tRESULT',
         '1\tfailed\t500\tupstream timeout',
         '2\tdelivered\t200\t{"received":true}',
         '',
@@ -273,7 +280,9 @@ describe('siren apps requests <id>: one request', () => {
     stuck.signedIn();
     expect(await stuck.run(['apps', 'requests', APP_REQUEST_ID]), stuck.err()).toBe(0);
     expect(stuck.out()).toContain('  State     needs attention: Host not found');
-    expect(stuck.out()).toContain(`siren apps answer b79943ff --body '{"outcome":"…"}' answers it.\nsiren apps resend b79943ff sends it again.\n`);
+    // Review round 5, C5-4: a payout's ask has no answer the tool could fill in, so it prints no placeholder, only the resend.
+    expect(stuck.out()).toContain(`\nsiren apps resend b79943ff sends it again.\n`);
+    expect(stuck.out()).not.toContain('apps answer');
   });
 
   it('in a terminal: a dim id, a colored state, dim data keys, and nothing past 80 columns', async () => {
@@ -308,7 +317,8 @@ describe('siren apps answer and resend: the success output', () => {
     h.signedIn();
     expect(await h.run(['apps', 'resend', APP_REQUEST_ID]), h.err()).toBe(0);
     // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
-    expect(h.out()).toBe(['Sent b79943ff again', '', '  State   waiting', '  Sends   2', ''].join('\n'));
+    // Review round 6 fix walk: the new send hasn't reached the app yet, so the ask reads "sending", not "waiting".
+    expect(h.out()).toBe(['Sent b79943ff again', '', '  State   sending', '  Sends   2', ''].join('\n'));
     expect(h.err()).toContain('siren apps requests b79943ff shows each send.\n');
   });
 });
@@ -358,7 +368,10 @@ describe("CLI pass 3, should-fix 7: in an app's folder, the list is that app's",
     h.signedIn();
     h.write('siren.app.json', appFile);
     expect(await h.run(['apps', 'requests'])).toBe(1);
-    expect(h.err()).toContain(`siren: Acme has no app ${APP_KEY}. siren.app.json names it, and it isn't made yet. Run siren apps apply to make it.`);
+    // Review round 8, C8-n7: a deleted app reads the same, so the line names both, and the list that still holds its requests.
+    expect(h.err()).toContain(
+      `siren: Acme has no app ${APP_KEY}. siren.app.json names it, and Siren holds no app by that key. It isn't made yet, or it was deleted. Run siren apps apply to make it.\nsiren apps requests --all lists every app's requests, a deleted app's too.\n`,
+    );
   });
 
   it('names the app while following', async () => {

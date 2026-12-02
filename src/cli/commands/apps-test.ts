@@ -40,8 +40,10 @@ export async function appsTest(input: CommandInput): Promise<number> {
       .catch(() => undefined);
     throw new CliRefusal(`Siren could not reach ${key}${address === undefined ? '' : ` at ${address}`} in ${orgLabel(run)}.`, {
       why: `${result.httpStatus === null ? 'No answer' : `HTTP ${result.httpStatus}`}${result.error === null ? '' : `: ${clean(result.error).replace(/\.+$/, '')}`}.`,
-      fix: input.command(`apps show ${key}`),
-      fixWords: 'to check its address',
+      // Review round 3, C3-12: with the address printed above, the fix says what to check, not a command that prints it again.
+      ...(address === undefined
+        ? { fix: input.command(`apps show ${key}`), fixWords: 'to check its address' }
+        : { fixText: 'Check that address, and that your handler is running there.' }),
     });
   }
   const style = styleFor(io, 'stdout', {});

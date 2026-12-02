@@ -16,6 +16,7 @@ APPS
   apps show           Show one app and its features
   apps scopes         List the scopes an app's key may hold
   apps events         List the events Siren can send an app
+  apps kinds          List the kinds of feature an app can have
   apps rotate-key     Replace the app's key and revoke the old one
   apps rotate-secret  Replace the address's signing secret
   apps add-key        Make a key for an app that has none
@@ -27,6 +28,7 @@ REQUESTS
   apps requests       List what Siren sent, or show one request
   apps answer         Answer an ask by hand
   apps resend         Send a request again
+  apps close          Close a request without an answer
 
 DEVELOPER TOOLS
   listen              Send the app's requests to this machine
@@ -36,29 +38,27 @@ DEVELOPER TOOLS
   simulate            Show what a scenario would make, writing nothing
   fixtures            Run a file of trigger steps
   apps test           Send the app's address a test delivery
-  explain             Say why a sale paid what it did
+  explain             Say why a transaction had its outcome
 
-  listen, trigger, fixtures and logs tail need Siren's developer tools, which
-  come in a later Siren release.
+  listen, trigger, fixtures, logs tail and simulate need Siren's developer
+  tools, which come in a later Siren release.
 
 SANDBOX
   sandbox create      Copy a live setup into a sandbox
   sandbox list        List your sandbox organizations
   sandbox reset       Clear activity, keep setup
   sandbox inbox       Read the sandbox's caught emails
-  seed                Fill a sandbox with sample sales
+  seed                Fill a sandbox with sample transactions
 
   sandbox create, sandbox reset and seed need them too.
 
-RECIPES
-  recipes preview     Show what a recipe would make
-  recipes apply       Preview, ask, then apply a recipe
-  recipes status      Show one recipe import
-  recipes imports     List recent recipe imports
-  recipes export      Print this organization's setup as a recipe
-  recipes catalog     List ready-made recipes
-  recipes show        Print one ready-made recipe
-  recipes fetch       Print the recipe a Beacon handoff carries
+RECIPE
+  recipe check         Show what a recipe would make
+  recipe apply         Preview, ask, then apply a recipe
+  recipe imports get   Show one recipe import
+  recipe imports list  List recent recipe imports
+  recipe export        Print this organization's setup as a recipe
+  recipe catalog       List or print ready-made recipes
 
 CONDITION SETS
   condition-sets list        List the condition sets
@@ -68,11 +68,13 @@ CONDITION SETS
   condition-sets conditions  List the conditions a set can use
 
 ENROLLERS
-  enrollers list      List the enrollers
-  enrollers get       Show one enroller
-  enrollers log       Show what an enroller did
-  enrollers run       Run an enroller now
-  enrollers create    Make an enroller from JSON
+  enrollers list        List the enrollers
+  enrollers get         Show one enroller
+  enrollers log         Show what an enroller did
+  enrollers run         Run an enroller now
+  enrollers create      Make an enroller from JSON
+  enrollers activate    Turn an enroller on
+  enrollers deactivate  Turn an enroller off
 
 RECORDS
   <resource> <op>     List, get, create, update or delete a record
@@ -88,7 +90,7 @@ ACCOUNT
 
 FLAGS
   --sandbox           Use Siren's sandbox, whatever you logged in to last
-  --live              Log in to or change a live organization
+  --live              Change a live organization. Every change there needs it
   --base-url <url>    Use another Siren, such as siren.example.com
   --org <slug>        The organization to act in, when you have several
   -q, --quiet         Skip the logo animation
@@ -108,6 +110,7 @@ EXAMPLES
   $ siren login
   $ siren apps init
   $ siren apps apply
+  $ siren apps apply --live
 
 LEARN MORE
   Run siren <command> --help for a command's flags and examples.

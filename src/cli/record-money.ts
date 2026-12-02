@@ -1,4 +1,4 @@
-import { FORMATTED_SUFFIX, moneyFields, moneyText } from './money';
+import { moneyFields, moneyText } from './money';
 import type { CurrencyDefinitions } from './money';
 
 /*
@@ -10,7 +10,7 @@ import type { CurrencyDefinitions } from './money';
  * so --json adds `currency` beside an amount whose record names it another
  * way. A program's fixed payouts sit in incentiveTypeArgs, in the program's
  * units, so --json adds a `payouts` object at the top, each payout as
- * {amount, currency, formatted}, and leaves incentiveTypeArgs as Siren sent
+ * {amount, currency, display}, and leaves incentiveTypeArgs as Siren sent
  * it, apart from writing a whole-number string as the number, so it can be
  * sent back unchanged.
  */
@@ -29,7 +29,7 @@ function whole(value: unknown): number | undefined {
   return undefined;
 }
 
-/** A program's payouts, each as {amount, currency, formatted}, or undefined when it has none. */
+/** A program's payouts, each as {amount, currency, display}, or undefined when it has none. */
 function payoutsOf(record: Record<string, unknown>, definitions: CurrencyDefinitions): Record<string, unknown> | undefined {
   const args = record.incentiveTypeArgs;
   if (!isObject(args) || typeof record.units !== 'string') return undefined;
@@ -37,7 +37,7 @@ function payoutsOf(record: Record<string, unknown>, definitions: CurrencyDefinit
   for (const key of PAYOUT_KEYS) {
     const amount = whole(args[key]);
     if (amount === undefined) continue;
-    found[key] = { amount, currency: record.units, formatted: moneyText(amount, record.units, definitions) ?? null };
+    found[key] = { amount, currency: record.units, display: moneyText(amount, record.units, definitions) ?? null };
   }
   return Object.keys(found).length === 0 ? undefined : found;
 }
@@ -54,10 +54,8 @@ export function pairedForJson<T>(value: T, definitions: CurrencyDefinitions): T 
       out[key] = Object.keys(member).length === 0 ? null : Object.fromEntries(Object.entries(member).map(([name, one]) => [name, PAYOUT_KEYS.includes(name) ? (whole(one) ?? one) : pairedForJson(one, definitions)]));
     } else out[key] = pairedForJson(member, definitions);
     const currencyKey = currencyOf.get(key);
-    // The currency right after the amount and its text, where the record names it by another key.
+    // The currency beside an amount where the record names it by another key.
     if (currencyKey !== undefined && currencyKey !== 'currency' && !('currency' in value)) {
-      const formatted = `${key}${FORMATTED_SUFFIX}`;
-      if (formatted in value) out[formatted] = value[formatted];
       out.currency = value[currencyKey];
     }
   }
@@ -73,7 +71,7 @@ export function payoutsAsMoney<T>(value: T, definitions: CurrencyDefinitions): T
   const payouts = payoutsOf(value, definitions);
   if (payouts === undefined) return value;
   const args = { ...(value.incentiveTypeArgs as Record<string, unknown>) };
-  for (const [key, one] of Object.entries(payouts)) args[key] = (one as { formatted: string | null }).formatted ?? args[key];
+  for (const [key, one] of Object.entries(payouts)) args[key] = (one as { display: string | null }).display ?? args[key];
   return { ...value, incentiveTypeArgs: args };
 }
 
