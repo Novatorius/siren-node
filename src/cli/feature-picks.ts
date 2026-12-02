@@ -99,7 +99,7 @@ export interface PickingRecord {
  * True when `program`, as `GET /programs/{id}` answers it, pays through an
  * app's incentive structure (`app:{id}`) and its
  * `incentiveTypeArgs.activeConversionTypes` is empty or unset. Siren's
- * conversion check then passes no sale, lead or renewal, so it never asks
+ * conversion check then passes no transaction, lead or renewal, so it never asks
  * the app (review round 4, C4-1). Siren's dashboard fills the list when a
  * program is set up, and `POST /programs` does not.
  */
@@ -265,7 +265,7 @@ export function pickingRecords(item: AppFeature | undefined): PickingRecord[] {
  * couldn't read stands undefined.
  *
  * A program in a program group that is in the trash or off stands
- * `grouped`. Siren's award queue pays a group's sale at the program its
+ * `grouped`. Siren's award queue pays a group's transaction at the program its
  * group order reaches, which may be another program in the group, and only
  * the refusal of an answer or a send names it, in `context.program`
  * (PR 1188, bc8adf3bd3). So the tool names no steps for the ask's own

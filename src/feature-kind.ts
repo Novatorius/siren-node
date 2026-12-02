@@ -103,8 +103,9 @@ export const FeatureKind = {
   /**
    * Attribution model. Siren's code calls it the incentive resolver.
    *
-   * Siren asks the app how to split a program's reward among the collaborators
-   * a sale or lead converted, when the program picks this resolver.
+   * Siren asks the app how to split a program's obligation among the
+   * collaborators a transaction or lead converted, when the program picks this
+   * resolver.
    *
    * An ask: Siren waits for the app to answer.
    */
@@ -112,8 +113,8 @@ export const FeatureKind = {
   /**
    * Transaction filter. Siren's code calls it the transaction compiler.
    *
-   * Siren asks the app which of a sale's lines count, once per sale for each
-   * program or distributor that picks this filter.
+   * Siren asks the app which of a transaction's lines count, once per
+   * transaction for each program or distributor that picks this filter.
    *
    * An ask: Siren waits for the app to answer.
    */
@@ -121,8 +122,9 @@ export const FeatureKind = {
   /**
    * Incentive structure. Siren's code calls it the incentive type.
    *
-   * Siren asks the app which engagements a sale, lead or renewal converts on a
-   * program that picks this structure, and the reward pool they share.
+   * Siren asks the app which engagements a transaction, lead or renewal
+   * converts on a program that picks this structure, and the obligation pool
+   * they share.
    *
    * An ask: Siren waits for the app to answer.
    */
@@ -148,8 +150,8 @@ export const FeatureKind = {
   /**
    * Program group structure. Siren's code calls it the group sorter.
    *
-   * Siren asks the app which program of a program group a sale or lead tries
-   * first, when the group picks this structure.
+   * Siren asks the app which program of a program group a transaction or lead
+   * tries first, when the group picks this structure.
    *
    * An ask: Siren waits for the app to answer.
    */

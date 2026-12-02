@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { awardSale, subjectWords } from '../src/cli/commands/requests';
+import { awardTransaction, subjectWords } from '../src/cli/commands/requests';
 import { harness } from './cli-fakes';
 
 /*
@@ -10,7 +10,7 @@ import { harness } from './cli-fakes';
 describe('B35: an ask about an obligation names its transaction', () => {
   it('reads the obligation subject PR 1250 sends as the transaction it is for', () => {
     expect(subjectWords({ type: 'reward', id: '236:97:t234' })).toBe('transaction 234');
-    expect(awardSale({ type: 'reward', id: '236:97:t234' })).toEqual({ opportunity: 236, program: 97, sale: 234 });
+    expect(awardTransaction({ type: 'reward', id: '236:97:t234' })).toEqual({ opportunity: 236, program: 97, transaction: 234 });
   });
 
   it('keeps the older award subject', () => {

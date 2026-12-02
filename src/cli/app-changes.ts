@@ -326,7 +326,7 @@ const RECORD_WORDS: Readonly<Record<string, string>> = {
   distribution: 'distribution',
 };
 
-/** A record in a plan line, as `program 26 · Spring partners, in the trash`, then its page. */
+/** A record in a plan line, as `program 26 · Spring collaborators, in the trash`, then its page. */
 export function droppedRecordWords(use: DroppedRecord): string {
   const named = use.name === undefined || use.name === '' ? '' : ` · ${use.name}`;
   const trashed = use.trashed === true ? ', in the trash' : '';

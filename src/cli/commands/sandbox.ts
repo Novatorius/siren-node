@@ -669,7 +669,7 @@ export async function inbox(input: CommandInput): Promise<number> {
     emails.map((email) => [`#${clean(String(email.id))}`, sent(email.createdAt), recipientsOf(email.recipients), clean(email.subject)]),
     76,
   );
-  const tip = emails.length === 0 ? 'The sandbox keeps each email it sends here. Seeded test sales send none.' : `${input.command(`sandbox inbox${org.flag} ${clean(String(emails[0]!.id))}`)} shows one.`;
+  const tip = emails.length === 0 ? 'The sandbox keeps each email it sends here. Seeded test transactions send none.' : `${input.command(`sandbox inbox${org.flag} ${clean(String(emails[0]!.id))}`)} shows one.`;
   const headline = style.success(`${counted(page.total ?? emails.length, 'email', 'emails')} in ${style.bold(clean(slug))}'s sandbox inbox`);
   if (!style.rich) {
     if (emails.length > 0) input.io.stdout(`${lines.join('\n')}\n`);

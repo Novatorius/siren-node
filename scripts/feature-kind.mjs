@@ -46,6 +46,19 @@ function wrap(text, prefix) {
   return lines;
 }
 
+/** The terms Siren shows people for record concepts in generated descriptions. */
+function glossary(text) {
+  return text
+    .replace(/\bSales\b/g, 'Transactions')
+    .replace(/\bsales\b/g, 'transactions')
+    .replace(/\bSale\b/g, 'Transaction')
+    .replace(/\bsale\b/g, 'transaction')
+    .replace(/\bRewards\b/g, 'Obligations')
+    .replace(/\brewards\b/g, 'obligations')
+    .replace(/\bReward\b/g, 'Obligation')
+    .replace(/\breward\b/g, 'obligation');
+}
+
 /** `incentiveResolver` as `IncentiveResolver`. */
 export function pascal(kind) {
   return kind.charAt(0).toUpperCase() + kind.slice(1);
@@ -83,7 +96,7 @@ export function render(entries) {
     out.push('  /**');
     out.push(`   * ${entry.name}.${termDiffers ? ` Siren's code calls it the ${entry.term}.` : ''}`);
     out.push('   *');
-    out.push(...wrap(entry.description, '   * '));
+    out.push(...wrap(glossary(entry.description), '   * '));
     out.push('   *');
     out.push(...wrap(MODES[entry.mode], '   * '));
     out.push('   */');

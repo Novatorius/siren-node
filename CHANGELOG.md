@@ -767,9 +767,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   receives. A retry after a lost reply would record the visit twice.
 - `events.ingest` is sent once for every slug, built-in slugs such as `sale` included, because
   Siren has no key to match a resent custom event. Custom events are no longer retried.
-- A sale with no `externalId`, or a `null` one, is sent once, whatever `test` holds. Siren gives a
+- A transaction with no `externalId`, or a `null` one, is sent once, whatever `test` holds. Siren gives a
   test sale with no id a random one, so a resent copy would record a second test, and it refuses a
-  real sale with no id. A sale that carries an `externalId`, an empty one included, and a refund
+  real transaction with no id. A transaction that carries an `externalId`, an empty one included, and a refund
   are still retried.
 
 ## [0.3.0] - 2026-10-19
@@ -849,7 +849,7 @@ Siren already enforces.
 - `ApiKey.createdAt` and `WebhookSubscription.createdAt` are deprecated. Siren sends `dateCreated`.
 - `CreateApiKeyParams.label` is optional, as it is in Siren, and is left out of the request when
   not given.
-- `LineItem.name` is optional, because Siren needs only `amount`. `externalId` on a sale, a refund
+- `LineItem.name` is optional, because Siren needs only `amount`. `externalId` on a transaction, a refund
   and a line item, and a line item's `name`, take a number too, which Siren stores as text.
 
 ### Fixed

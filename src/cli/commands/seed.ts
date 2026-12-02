@@ -7,11 +7,11 @@ import { clean, styleFor } from '../style';
 import { SirenError } from '../../errors';
 import { CliRefusal, CliUsageError } from '../targets';
 
-/** A beginner's recipe on every plan in Beacon's catalog: one affiliate program. */
+/** A beginner's recipe on every plan in Beacon's catalog: one collaborator program. */
 export const STARTER_RECIPE = 'basic-affiliate-program';
 
 /*
- * `siren seed`: fills a sandbox organization with sample sales spread back
+ * `siren seed`: fills a sandbox organization with sample transactions spread back
  * over past months, through `POST /sandbox/seed`, and waits on its job.
  * Contract: contract/devtools-sandbox.md in the run folder.
  */
@@ -69,7 +69,7 @@ export async function seed(input: CommandInput): Promise<number> {
   };
   if (input.values.seed !== undefined) {
     const raw = String(input.values.seed).trim();
-    if (!/^\d{1,15}$/.test(raw)) throw new CliUsageError('--seed takes a whole number, such as 7, so the same seed makes the same sales.');
+    if (!/^\d{1,15}$/.test(raw)) throw new CliUsageError('--seed takes a whole number, such as 7, so the same seed makes the same transactions.');
     body.seed = Number(raw);
   }
   const run = contextOf(input);
@@ -99,7 +99,7 @@ export async function seed(input: CommandInput): Promise<number> {
     else
       input.io.stdout(
         style.report({
-          // Every-command run, round 2, B34: one sale in the singular.
+          // Every-command run, round 2, B34: one transaction in the singular.
           headline: `Queued ${counted(transactions, 'sample transaction', 'sample transactions')} for ${style.bold(slug)}`,
           rows: [['Job', clean(queued.jobId)], ['Months', String(queued.months)]],
           tips: [`Siren answers GET /jobs/${clean(queued.jobId)} with its progress.`],

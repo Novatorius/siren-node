@@ -7,7 +7,7 @@ const answers = siren.apps.requestHandler()
 
 answers.on('metricCalculation', 'visit-score', ({ data }) => ({
   outcome: 'scores',
-  // Score the collaborator who triggered it, more for a sale.
+  // Score the collaborator who triggered it, more for a transaction.
   results: [{ collaboratorId: data.triggeringCollaborator.id, score: data.metricType === 'awardedSale' ? 10 : 1 }],
 }))
 

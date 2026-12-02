@@ -6,7 +6,7 @@ import { FetchHttpClient, HttpClientError, SANDBOX_BASE_URL } from '../src/http'
 import { CommandContext } from '../src/cli/context';
 import { resolveTarget } from '../src/cli/targets';
 import { keyProblem } from '../src/cli/commands/apply';
-import { awardSale, subjectWords } from '../src/cli/commands/requests';
+import { awardTransaction, subjectWords } from '../src/cli/commands/requests';
 
 /* Review round 3 (Source 17073), the small findings fixed on feat/apps. */
 
@@ -88,8 +88,8 @@ describe('review round 3, the small findings on feat/apps', () => {
     expect(h.out()).toContain('\tacme-payouts\tnotify-crm\ttransaction 7605\t');
     expect(h.out()).toContain('\tacme-payouts\tacme-ledger\tpayout 88\t');
     expect(subjectWords({ type: 'award', id: '39771:31:t7605' })).toBe('transaction 7605');
-    expect(awardSale({ type: 'award', id: '39771:31:t7605' })).toEqual({ opportunity: 39771, program: 31, sale: 7605 });
-    expect(awardSale({ type: 'payout', id: '88' })).toBeUndefined();
+    expect(awardTransaction({ type: 'award', id: '39771:31:t7605' })).toEqual({ opportunity: 39771, program: 31, transaction: 7605 });
+    expect(awardTransaction({ type: 'payout', id: '88' })).toBeUndefined();
   });
 
   it('C3-n16: pull asks for SIREN_APP_URL only when neither the shell nor .env sets it', async () => {

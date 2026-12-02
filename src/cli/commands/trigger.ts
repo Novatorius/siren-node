@@ -13,7 +13,7 @@ import { withMoneyText } from '../money';
 import { TestActivityClient, withOwnMoney, activityBody, amountIn, amountText, activityReport, askAndWait, askReport, assertSandbox, confirmLiveAsk, openWaits, requestLabel, triggerAndWait, waitSeconds } from './trigger-client';
 
 /*
- * `siren trigger <sale|refund|visit|event-slug>` and `siren trigger ask
+ * `siren trigger <transaction|refund|visit|event-slug>` and `siren trigger ask
  * <app> <feature>`. Contract: contract/devtools-trigger.md in the run
  * folder, section 4.
  */
@@ -36,10 +36,10 @@ export function featureKeyArgument(key: string): string {
 }
 
 /**
- * `siren trigger <event>`: makes one sale, refund, visit or custom event in
+ * `siren trigger <event>`: makes one transaction, refund, visit or custom event in
  * a sandbox organization through Siren's own event ingestion, and prints
- * the conversion, the rewards and who earns them. While a reward waits on
- * an app it reads the sale again every 2 seconds, up to `--wait`. A live
+ * the conversion, the obligations and who earns them. While an obligation waits on
+ * an app it reads the transaction again every 2 seconds, up to `--wait`. A live
  * target is refused before the session is sent.
  */
 export async function trigger(input: CommandInput): Promise<number> {
@@ -65,7 +65,7 @@ export async function trigger(input: CommandInput): Promise<number> {
   } catch (error) {
     throw (await emptyOrgRefusal(input, run, error, body)) ?? error;
   }
-  // --approve approves each conversion the sale made, so Siren runs its post-conversion actions and tells the apps (review round 1, C3).
+  // --approve approves each conversion the transaction made, so Siren runs its post-conversion actions and tells the apps (review round 1, C3).
   if (approve) result = await approveAll(client, result);
 
   if (json) {
@@ -116,14 +116,14 @@ export async function emptyOrgRefusal(input: Pick<CommandInput, 'command'>, run:
   return undefined;
 }
 
-/** Approves each conversion the result left unapproved, then reads the sale again. A failed read keeps the result, with the statuses marked. */
+/** Approves each conversion the result left unapproved, then reads the transaction again. A failed read keeps the result, with the statuses marked. */
 async function approveAll(client: TestActivityClient, result: ActivityResult): Promise<ActivityResult> {
   const waiting = result.conversions.filter((one) => !isApproved(one));
   if (waiting.length === 0) return result;
   for (const conversion of waiting) await client.approve(conversion.id);
   if (result.transactionId !== null) {
     try {
-      const read = await client.sale(result.transactionId);
+      const read = await client.transaction(result.transactionId);
       return { ...read, event: result.event, status: result.status, message: result.message, collaborator: result.collaborator };
     } catch {
       // The approvals stand. The report marks them below.

@@ -12,7 +12,7 @@ import { isoTime } from '../times';
 import { CliRefusal, CliUsageError } from '../targets';
 import { gated } from './condition-sets';
 import { recordArgs } from './open';
-import { awardSale, needsSends, requestStateWord, sendReach, shortId, subjectWords } from './requests';
+import { awardTransaction, needsSends, requestStateWord, sendReach, shortId, subjectWords } from './requests';
 import type { SendReach } from './requests';
 import { askStanding, cantPay, groupedWhere, holdsHeldAnswer, nextFor, nextSays, nextSteps } from '../feature-picks';
 import type { GroupedWhere } from '../feature-picks';
@@ -33,7 +33,7 @@ export const EXPLAIN_TYPES = ['transaction', 'conversion', 'obligation', 'engage
 type RewardState = 'paid' | 'inPayout' | 'owed' | 'draft' | 'rejected';
 
 /**
- * A obligation's state in words, for its step, with the payout it sits in. The
+ * An obligation's state in words, for its step, with the payout it sits in. The
  * summary says what each state means, so the step only names it (review
  * round 4, C4-7).
  */
@@ -859,7 +859,7 @@ export interface RuleReward {
  * it stands now, so the line never works out an amount that contradicts the
  * obligation (review round 4, C4-4). "18% of €109.00 is €19.62" shows only when
  * it is the obligation this transaction earned. When the program pays another amount
- * now, the line says what it pays now and names the obligation. A obligation an
+ * now, the line says what it pays now and names the obligation. An obligation an
  * app's ask decided names the app and the request, whatever the program
  * pays today.
  */
@@ -993,10 +993,10 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
   const listed = requestsIn(requests);
   const awardOf = (request: Row) => {
     const subject = object(request.subject);
-    return subject === undefined ? undefined : awardSale({ type: text(subject.type), id: text(subject.id) });
+    return subject === undefined ? undefined : awardTransaction({ type: text(subject.type), id: text(subject.id) });
   };
   // Review round 4, C4-3: a transaction with no ask of its own about a program an app decides shares the ask of a transaction on the same visit, which this lists.
-  const own = new Set((listed ?? []).map(awardOf).filter((award) => award !== undefined && award.sale === saleId).map((award) => award!.program));
+  const own = new Set((listed ?? []).map(awardOf).filter((award) => award !== undefined && award.transaction === saleId).map((award) => award!.program));
   const found: ExplainRequest[] | null =
     listed === null
       ? null
@@ -1006,7 +1006,7 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
             if (subject === undefined) return false;
             // Review round 3, C3-1: an ask about a transaction's obligation names it as award <opportunity>:<program>:t<transaction>.
             const award = awardOf(request);
-            if (award !== undefined) return saleId !== undefined && (award.sale === saleId || (opportunities.has(award.opportunity) && decidedBy.has(award.program) && !own.has(award.program)));
+            if (award !== undefined) return saleId !== undefined && (award.transaction === saleId || (opportunities.has(award.opportunity) && decidedBy.has(award.program) && !own.has(award.program)));
             return about.has(`${text(subject.type)} ${text(subject.id)}`);
           })
           .map((request) => {
@@ -1028,7 +1028,7 @@ async function extrasFor(http: Http, chain: unknown, explained: Explanation, def
               // failed only from the sends themselves, read below, never from lastError alone.
               state: requestStateWord({ status: text(request.status) as never, mode: text(request.mode) as never, ...(typeof request.sendCount === 'number' ? { sendCount: request.sendCount } : {}) }),
               about: { type: text(subject.type), id: text(subject.id) },
-              saleId: award?.sale ?? null,
+              saleId: award?.transaction ?? null,
               programId: award?.program ?? null,
               answeredBy: typeof request.answeredBy === 'string' && request.answeredBy !== '' ? request.answeredBy : null,
               lastError: typeof request.lastError === 'string' && request.lastError !== '' ? request.lastError : null,

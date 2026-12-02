@@ -39,7 +39,7 @@ describe('finding 5: the README leads with answering Siren', () => {
     expect(at.every((index) => index >= 0), String(at)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(at[3]! - at[2]!).toBe(1);
-    for (const later of ['## Quickstart: record a sale', '## Quickstart: verify a webhook']) {
+    for (const later of ['## Quickstart: record a transaction', '## Quickstart: verify a webhook']) {
       expect(headings.indexOf(later), later).toBeGreaterThan(at[3]!);
     }
   });

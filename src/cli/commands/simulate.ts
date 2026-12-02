@@ -19,12 +19,12 @@ import { TestActivityClient, orgLabel, simulationReport } from './trigger-client
  * standard input, or writes one from flags. Design:
  * review/cli-dx/simulate-redesign.md in the run folder.
  *
- * The tool never picks a participant. A sale needs --referred-by, a
+ * The tool never picks a participant. A transaction needs --referred-by, a
  * --coupon, or --direct for a visit nobody referred, because any default
  * reads as "this person always earns".
  *
  * A Siren without the scenario route gets the older POST /simulations/sale
- * for a referred sale written from flags, and a clear refusal for anything
+ * for a referred transaction written from flags, and a clear refusal for anything
  * else.
  */
 
@@ -161,8 +161,8 @@ async function collaboratorKey(given: string, signIn: () => Promise<Transport>):
 /**
  * The one currency every active program `collaboratorId` is enrolled in pays,
  * or undefined when they pay several, none is found, or a read fails. A line
- * that names no currency takes it, so a sale is in the currency the programs
- * pay and Siren doesn't hold its reward as foreign currency (review round 2,
+ * that names no currency takes it, so a transaction is in the currency the programs
+ * pay and Siren doesn't hold its obligation as foreign currency (review round 2,
  * C2-7). Reads GET /collaborator-programs and GET /programs once each.
  */
 async function reachedCurrency(transport: Transport, collaboratorId: string): Promise<string | undefined> {
@@ -179,11 +179,11 @@ async function reachedCurrency(transport: Transport, collaboratorId: string): Pr
   }
 }
 
-/** What the flags wrote, and whether the older sale route could run it. */
+/** What the flags wrote, and whether the older transaction route could run it. */
 interface Written {
   document: { actions: Action[] };
-  /** The collaborator id and total of a plain referred sale, which the older route can run. */
-  plainSale?: { collaboratorId: number; total: number; definition: CurrencyDefinition | undefined };
+  /** The collaborator id and total of a plain referred transaction, which the older route can run. */
+  plainTransaction?: { collaboratorId: number; total: number; definition: CurrencyDefinition | undefined };
 }
 
 /** The scenario the flags describe, or `CliRefusal` when they name nobody. */
@@ -239,7 +239,7 @@ async function writeScenario(input: CommandInput, signIn: () => Promise<Transpor
   const plain = collaborator !== undefined && coupon === undefined && close === undefined;
   return {
     document: { actions },
-    ...(plain ? { plainSale: { collaboratorId: Number(collaborator!.slice('collaborator_'.length)), total: items.reduce((sum, item) => sum + item.value * item.quantity, 0), definition } } : {}),
+    ...(plain ? { plainTransaction: { collaboratorId: Number(collaborator!.slice('collaborator_'.length)), total: items.reduce((sum, item) => sum + item.value * item.quantity, 0), definition } } : {}),
   };
 }
 
@@ -289,10 +289,10 @@ export async function simulate(input: CommandInput): Promise<number> {
     result = (await parseJsonBody(await http.request({ method: 'POST', path: '/simulations/scenario', body: document, retriable: false, answers: [422] }))) as Record<string, unknown>;
   } catch (error) {
     const missing = error instanceof NotFoundError && /^(?:siren: )?not found\.?$/i.test(error.message.trim());
-    if (missing && written?.plainSale !== undefined) return olderSale(input, run, written.plainSale, async () => resolveCurrencyDefinition(null, await registry()));
+    if (missing && written?.plainTransaction !== undefined) return olderTransaction(input, run, written.plainTransaction, async () => resolveCurrencyDefinition(null, await registry()));
     if (missing) {
       // Review round 3, C3-8: the tool can't tell from here whether the older route is there, so it promises neither.
-      // Review round 4, C4-n12: the older sale simulation already had its turn above, so the refusal sends no one to it.
+      // Review round 4, C4-n12: the older transaction simulation already had its turn above, so the refusal sends no one to it.
       throw new CliRefusal("This Siren can't simulate transactions.", {
         why: 'It answers no /simulations/scenario route, so nothing ran.',
         fixText: SIMULATE_FIX,
@@ -331,15 +331,15 @@ export async function simulate(input: CommandInput): Promise<number> {
   return failed ? 1 : 0;
 }
 
-/** A referred sale on a Siren with only the older route: one total, through POST /simulations/sale. */
-async function olderSale(input: CommandInput, run: CommandContext, sale: NonNullable<Written['plainSale']>, currencyOf: () => Promise<CurrencyDefinition | undefined>): Promise<number> {
+/** A referred transaction on a Siren with only the older route: one total, through POST /simulations/sale. */
+async function olderTransaction(input: CommandInput, run: CommandContext, transaction: NonNullable<Written['plainTransaction']>, currencyOf: () => Promise<CurrencyDefinition | undefined>): Promise<number> {
   // The older route takes the total as decimal text, so the tool shifts the smallest unit by the currency's scale.
-  const definition = sale.definition ?? (await currencyOf());
+  const definition = transaction.definition ?? (await currencyOf());
   if (definition === undefined) throw unreadCurrencies('the total');
-  const amount = toShownAmount(sale.total, definition).toFixed(currencyScale(definition));
+  const amount = toShownAmount(transaction.total, definition).toFixed(currencyScale(definition));
   let answer: Awaited<ReturnType<TestActivityClient['simulate']>>;
   try {
-    answer = await new TestActivityClient(run).simulate({ collaboratorId: sale.collaboratorId, amount });
+    answer = await new TestActivityClient(run).simulate({ collaboratorId: transaction.collaboratorId, amount });
   } catch (error) {
     // Review round 3, C3-8: Siren PR 1188's preview has neither route, as no Siren on main does yet, so the refusal says so in one line.
     if (error instanceof NotFoundError) {
@@ -421,7 +421,7 @@ function detailsOf(result: Record<string, unknown>): Map<string, Record<string, 
  * Siren sent as `{}` takes its amount from records.transactionDetails, or
  * loses the field when Siren kept none, so no amount is an empty object.
  * Each program's baseAmount and each counted line's lineTotal gets the
- * sale's currency and its money text, and a distribution's amounts get
+ * transaction's currency and its money text, and a distribution's amounts get
  * theirs, so no amount stands without its currency. Every other field is
  * Siren's own.
  */
@@ -523,9 +523,9 @@ export function scenarioReport(org: string, result: Record<string, unknown>, def
     const known = totals.every((total) => total !== undefined);
     const total = totals.reduce<number>((sum, one) => sum + (one ?? 0), 0);
     const amount = known ? money(total, units) : 'transaction';
-    const sale = transactions.length === 1 ? (known ? `A ${amount} transaction` : 'A transaction') : `${transactions.length} transactions${known ? ` of ${amount} in all` : ''}`;
+    const transaction = transactions.length === 1 ? (known ? `A ${amount} transaction` : 'A transaction') : `${transactions.length} transactions${known ? ` of ${amount} in all` : ''}`;
     const made = and([plural(transactions.length, 'transaction'), plural(conversions.length, 'conversion'), plural(obligations.length, 'obligation')]);
-    lines.push(...wrapped(`${sale} in ${org}, would make ${made}.`, ''));
+    lines.push(...wrapped(`${transaction} in ${org}, would make ${made}.`, ''));
   } else if (distributions.length === 0) {
     lines.push(...wrapped(`The scenario would make nothing in ${org}.`, ''));
   }
@@ -568,18 +568,18 @@ export function scenarioReport(org: string, result: Record<string, unknown>, def
         obligations.map((obligation) => {
           const state = capital(words(obligation.status));
           const hold = obligation.holdReason ? `, held: ${words(obligation.holdReason)}` : '';
-          // Only an approved reward is owed. A draft is a reward for someone, not yet owed (review round 2, C2-7).
+          // Only an approved obligation is owed. A draft is an obligation for someone, not yet owed (review round 2, C2-7).
           const whom = named(obligation.collaboratorName ?? 'nobody', 'collaborator', obligation.collaboratorId);
           return [clean(String(obligation.id ?? '')), money(obligation.value, obligation.awardType ?? obligation.units), obligation.status === 'approved' ? `owed to ${whom}` : `for ${whom}`, `${state}${hold}`];
         }),
       ),
     );
-    // Review round 2, C2-7: Siren holds a reward whose program pays another currency than the sale, and doesn't convert.
-    const saleUnits = unitsOf(transactions.flatMap((transaction) => list(transaction.lineItems)));
+    // Review round 2, C2-7: Siren holds an obligation whose program pays another currency than the transaction, and doesn't convert.
+    const transactionUnits = unitsOf(transactions.flatMap((transaction) => list(transaction.lineItems)));
     for (const obligation of obligations.filter((one) => one.holdReason === 'foreign_currency')) {
       const pays = String(obligation.units ?? obligation.awardType ?? '');
-      const sale = typeof saleUnits === 'string' && saleUnits !== '' ? `the transaction is in ${clean(saleUnits)}` : 'the transaction is in another currency';
-      lines.push(...wrapped(`Siren holds the obligation for ${named(obligation.collaboratorName, 'collaborator', obligation.collaboratorId)}, because ${sale} and ${named(obligation.programName, 'program', obligation.programId)} pays ${clean(pays)}, and Siren doesn't convert currencies. Add currency=${clean(pays)} to each --line to simulate a transaction in ${clean(pays)}.`));
+      const transaction = typeof transactionUnits === 'string' && transactionUnits !== '' ? `the transaction is in ${clean(transactionUnits)}` : 'the transaction is in another currency';
+      lines.push(...wrapped(`Siren holds the obligation for ${named(obligation.collaboratorName, 'collaborator', obligation.collaboratorId)}, because ${transaction} and ${named(obligation.programName, 'program', obligation.programId)} pays ${clean(pays)}, and Siren doesn't convert currencies. Add currency=${clean(pays)} to each --line to simulate a transaction in ${clean(pays)}.`));
     }
   }
 

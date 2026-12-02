@@ -6,9 +6,9 @@ const siren = new Siren()
 const answers = siren.apps.requestHandler()
 
 answers.on('engagementFilter', 'staff-check', ({ data }) => {
-  // Suppress a visit from someone who works for the partner. Allow everything else.
+  // Suppress a visit from someone who works for the collaborator. Allow everything else.
   if (isStaff(data.collaborator.id, data.opportunity.customerId)) {
-    return { outcome: 'suppress', reason: 'The visitor works for the partner.' }
+    return { outcome: 'suppress', reason: 'The visitor works for the collaborator.' }
   }
   return { outcome: 'allow' }
 })

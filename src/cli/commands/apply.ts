@@ -16,7 +16,7 @@ import type { OpenRequest } from '../app-waits';
 import { recordLink } from '../links';
 import { APP_KINDS, kindLabel, kindName } from '../app-kinds';
 import { contextOf } from '../context';
-import { askProgramId, askProgramsOf, awardSale, shortId } from './requests';
+import { askProgramId, askProgramsOf, awardTransaction, shortId } from './requests';
 import { askOrg, findOrg, membershipsOf, orgList } from '../org';
 import { askStanding, paysNoConversionType, pickingRecords, pickingWords, recordsPicking, unpickLines, unpickedSummary } from '../feature-picks';
 import type { PickingRecord } from '../feature-picks';
@@ -1875,7 +1875,7 @@ function openAskSteps(run: CommandContext, key: string, asks: readonly AppReques
   const closable = asks.filter((ask) => CLOSABLE_STATUSES.includes(ask.status) && (ask.answeredBy === null || ask.answeredBy === undefined) && ask.kind !== 'payoutMethod' && ask.kind !== 'fulfillmentMethod');
   const waiting = asks.filter((ask) => !closable.includes(ask));
   const shown = closable.slice(0, CLOSE_LINES);
-  const transactions = shown.filter((ask) => awardSale(ask.subject) !== undefined).length;
+  const transactions = shown.filter((ask) => awardTransaction(ask.subject) !== undefined).length;
   if (shown.length === 1) {
     const short = shortId(shown[0]!.id);
     closing.push(short);

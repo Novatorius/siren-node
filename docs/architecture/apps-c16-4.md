@@ -4,7 +4,7 @@ Siren's slice C16-4 lets an app join the engagement calculation and
 engagement filter registries. A program whose engagement type picks the
 app's calculation asks the app who earns each engagement, and a program that
 picks the app's filter asks whether each engagement may be made. Siren makes
-no engagement until the answer, and sales on that program and opportunity
+no engagement until the answer, and transactions on that program and opportunity
 wait for it, 24 hours at most. The SDK learns the two kinds, their readable
 names and the typed shapes of their asks and answers. No call or route
 changes.

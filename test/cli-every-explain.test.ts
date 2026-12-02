@@ -5,7 +5,7 @@ import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
 
 /*
- * Every-command run against the PR previews, 2026-12-01. A obligation made by
+ * Every-command run against the PR previews, 2026-12-01. An obligation made by
  * hand has no transaction, and Siren answers its chain with none, recorded from
  * PR 1250's sandbox for obligation 1629. explain said "This transaction earned no
  * obligation, since no engagement won it." of a $25.00 obligation (B20). And the

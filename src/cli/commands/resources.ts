@@ -26,7 +26,7 @@ import { withIsoTimes } from '../times';
 import { appIncentiveRef, conversionTypesOf, holdsHeldAnswer, nextFor, nextSays, nextSteps, programSteps } from '../feature-picks';
 import { waitingOf, waitingRefusal } from '../app-waits';
 import { inUseRefusal } from './apply';
-import { awardSale, shortId } from './requests';
+import { awardTransaction, shortId } from './requests';
 import { unknownCodeFields } from '../refusal-fields';
 
 /*
@@ -718,7 +718,7 @@ async function sendRaw(input: CommandInput, method: HttpMethod): Promise<number>
 /**
  * The DELETE routes Siren finds a record by its query, and the keys each
  * requires, from openapi.json (every-command run, B23). DELETE /test-sales
- * is left out, since it clears every test sale, and the tool never sends it.
+ * is left out, since it clears every test transaction, and the tool never sends it.
  */
 const KEYED_DELETES: Readonly<Record<string, readonly string[]>> = {
   '/collaborator-aliases': ['code', 'type'],
@@ -1173,7 +1173,7 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     // Review round 6, C6-n5: the warning follows the ✓ in a terminal, with its command on a › line of its own.
     const asideOut = styleFor(input.io, 'stdout', {});
     for (const line of after) run.aside(asideOut, asideOut.rich ? line.rich : line.plain);
-    if (plan.words === 'test-sales create' && !plan.json) await realSaleLine(input, run, outgoing.body, body, readBack, definitions);
+    if (plan.words === 'test-sales create' && !plan.json) await realTransactionLine(input, run, outgoing.body, body, readBack, definitions);
     const held = outgoing.method === 'DELETE' && !plan.json ? await deletedProgramAsks(input, run, outgoing.path, body, readBack) : false;
     // Review round 13, R13-1: a record a delete moved to the trash is removed for good by the same delete again, which
     // Siren refuses while a program's asks wait, so the lines above come first then.
@@ -1660,7 +1660,7 @@ function registryRows(record: Record<string, unknown>): Array<Record<string, unk
 
 /**
  * After a program's delete, the open asks Siren still holds about its
- * sales (review round 9, C9-n6). Siren answers a program's first delete
+ * transactions (review round 9, C9-n6). Siren answers a program's first delete
  * with the program, now in the trash, and from PR 1188's 4ceacdc60d holds
  * its asks until a restore, and takes no answer for them (review round
  * 10, C10-2). So that delete names the steps Siren's next code gives for
@@ -1683,11 +1683,11 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
   const pages = await Promise.all(['pending', 'sent', 'needs_attention'].map((status) => read('/apps/requests', { status, limit: '100' }).catch(() => undefined)));
   const asks = pages
     .flatMap((page) => (isObject(page) && Array.isArray(page.requests) ? page.requests.filter(isObject) : []))
-    .filter((row) => row.kind === 'incentiveType' && isObject(row.subject) && awardSale({ type: String(row.subject.type), id: String(row.subject.id) })?.program === Number(id));
+    .filter((row) => row.kind === 'incentiveType' && isObject(row.subject) && awardTransaction({ type: String(row.subject.type), id: String(row.subject.id) })?.program === Number(id));
   if (asks.length === 0) return false;
   const style = styleFor(input.io, 'stdout', {});
   const step = (one: { command?: string; words: string }) => style.next(one.command === undefined ? one.words : `${style.command(unbroken(one.command))} ${one.words}`);
-  // A program in a group may not be the one that pays its asks' sales: the award queue goes on at the program its group
+  // A program in a group may not be the one that pays its asks' transactions: the award queue goes on at the program its group
   // order reaches, which only the refusal of an answer or a send names (PR 1188, bc8adf3bd3). So no steps for this one.
   const group = await read(`/programs/${id}`, { fields: 'programGroupId' }).then((row) => (isObject(row) && typeof row.programGroupId === 'number' && row.programGroupId > 0 ? row.programGroupId : undefined)).catch(() => undefined);
   if (group !== undefined) {
@@ -1699,11 +1699,11 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
   if (asks.length === 1) {
     const short = shortId(String(asks[0]!.id));
     const subject = asks[0]!.subject as Record<string, unknown>;
-    const sale = awardSale({ type: String(subject.type), id: String(subject.id) })?.sale;
+    const transaction = awardTransaction({ type: String(subject.type), id: String(subject.id) })?.transaction;
     // Review round 14, R14-1: an ask that holds an answer Siren kept is sent again, never answered again.
     const held = heldRow(asks[0]!);
     const next = nextFor('trashed', String(asks[0]!.status), held);
-    const holds = held ? `keeps the answer its ask ${short} about transaction ${String(sale)} holds and doesn't apply it` : `holds its ask ${short} about transaction ${String(sale)} and takes no answer for it`;
+    const holds = held ? `keeps the answer its ask ${short} about transaction ${String(transaction)} holds and doesn't apply it` : `holds its ask ${short} about transaction ${String(transaction)} and takes no answer for it`;
     run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. ${nextSays(next, held)}`, ''));
     for (const one of nextSteps(next, Number(id), short, (words) => run.command(words), undefined, held)) run.aside(style, step(one));
     run.aside(style, style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`));
@@ -1744,12 +1744,12 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
  * takes it. When either can't be read, no line prints, so nothing holds a
  * placeholder.
  */
-async function realSaleLine(input: CommandInput, run: CommandContext, sent: unknown, answer: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>, definitions: () => Promise<CurrencyDefinitions>): Promise<void> {
+async function realTransactionLine(input: CommandInput, run: CommandContext, sent: unknown, answer: unknown, read: (path: string, query: Record<string, string>) => Promise<unknown>, definitions: () => Promise<CurrencyDefinitions>): Promise<void> {
   if (!isObject(answer) || answer.reason !== 'test_sale_asks_no_app' || !/^\d+$/.test(String(answer.transactionId ?? ''))) return;
   const id = Number(answer.transactionId);
   const chain = await read('/notes/chain', { recordType: 'sale', recordId: String(id) }).catch(() => undefined);
-  const sales = (isObject(chain) && Array.isArray(chain.chains) ? chain.chains : []).filter(isObject).flatMap((one) => (Array.isArray(one.transactions) ? one.transactions.filter(isObject) : []));
-  const opportunity = sales.find((one) => Number(one.id) === id)?.opportunityId;
+  const transactions = (isObject(chain) && Array.isArray(chain.chains) ? chain.chains : []).filter(isObject).flatMap((one) => (Array.isArray(one.transactions) ? one.transactions.filter(isObject) : []));
+  const opportunity = transactions.find((one) => Number(one.id) === id)?.opportunityId;
   if (typeof opportunity !== 'number' && !/^\d+$/.test(String(opportunity ?? ''))) return;
   const value = isObject(sent) ? Number(sent.value) : NaN;
   const code = isObject(sent) && typeof sent.currency === 'string' && sent.currency !== '' ? sent.currency : undefined;

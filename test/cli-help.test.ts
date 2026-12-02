@@ -83,7 +83,8 @@ describe('help: siren --help', () => {
     expect(apps).not.toContain('  login');
     const recipe = await helpOf(['recipe']);
     expect(sections(recipe)).toEqual(['USAGE', 'RECIPE', 'LEARN MORE']);
-    expect(recipe).toContain("an API key can't use recipes yet");
+    expect(recipe).toContain('recipes:read');
+    expect(recipe).toContain('recipes:apply');
   });
 });
 

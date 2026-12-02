@@ -108,7 +108,7 @@ const CASES: StateCase[] = [
   // As ask 1bb31eb7 was in round 7 (C7-1): its send failed, then the app was turned off and Siren held it for a person.
   { name: 'held while the app is off', app: 'inactive', request: { status: 'needs_attention', sendCount: 1, lastError: r7.turnedOff, attempts: [failedOnce] } },
   { name: 'answered by the app', request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'app:31', answeredAt: '2026-11-29T06:54:30+00:00', attempts: [d1] } },
-  { name: 'answered by hand, with a obligation', request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', lastError: r7.turnedOff, attempts: [failedOnce] } },
+  { name: 'answered by hand, with an obligation', request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', lastError: r7.turnedOff, attempts: [failedOnce] } },
   { name: 'answered by hand, with no obligation', request: { status: 'applied', sendCount: 1, answer: { outcome: 'none' }, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', attempts: [failedOnce] } },
   { name: 'closed by a person', request: { status: 'dropped', sendCount: 1, lastError: r7.closedNote, attempts: [failedOnce] } },
   { name: 'set aside or timed out', request: { status: 'dropped', sendCount: 2, lastError: "Dropped: the app didn't answer within 24 hours.", attempts: [f2, d1] } },
@@ -194,7 +194,7 @@ const MATRIX: Record<string, [list: string, view: string, explain: string]> = {
     '  State     applied',
     '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about transaction 7658',
   ],
-  'answered by hand, with a obligation': [
+  'answered by hand, with an obligation': [
     '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tapplied',
     '  State     applied',
     '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about transaction 7658',
@@ -383,7 +383,7 @@ describe('the request state matrix: every state, in the list, the request view a
 });
 
 /*
- * Review round 8, C8-2: explain's rule line for a obligation an answer named,
+ * Review round 8, C8-2: explain's rule line for an obligation an answer named,
  * one cell for each way the answered amount and the obligation can stand. The
  * transaction is 7661 from explain-r6.json, a $5.00 transaction whose ask d30112d0 was
  * answered with a pool of 250. Each cell is the exact line explain prints.

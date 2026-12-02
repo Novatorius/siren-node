@@ -531,16 +531,16 @@ export async function askProgramsOf(run: Pick<CommandContext, 'siren'>, ids: Ite
 /** The program an incentive ask is about, from its `award` subject, else from the data Siren sent with it. */
 export function askProgramId(request: Pick<AppRequestRecord, 'kind' | 'subject'> & { data?: unknown }): number | undefined {
   if (request.kind !== 'incentiveType') return undefined;
-  const fromSubject = awardSale(request.subject)?.program;
+  const fromSubject = awardTransaction(request.subject)?.program;
   if (fromSubject !== undefined) return fromSubject;
   const id = Number((request.data as { program?: { id?: unknown } } | undefined)?.program?.id);
   return Number.isInteger(id) && id > 0 ? id : undefined;
 }
 
 /** The transaction an ask about an obligation is for, from its `award` or `obligation` subject, or undefined for any other request. */
-export function awardSale(subject: { type: string; id: string | number } | null | undefined): { opportunity: number; program: number; sale: number } | undefined {
+export function awardTransaction(subject: { type: string; id: string | number } | null | undefined): { opportunity: number; program: number; transaction: number } | undefined {
   const match = subject?.type === 'award' || subject?.type === 'reward' || subject?.type === 'obligation' ? /^(\d+):(\d+):t(\d+)$/.exec(String(subject.id)) : null;
-  return match === null || match === undefined ? undefined : { opportunity: Number(match[1]), program: Number(match[2]), sale: Number(match[3]) };
+  return match === null || match === undefined ? undefined : { opportunity: Number(match[1]), program: Number(match[2]), transaction: Number(match[3]) };
 }
 
 /**

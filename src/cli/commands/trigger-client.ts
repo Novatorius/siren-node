@@ -55,7 +55,7 @@ export interface ActivityObligation {
   holdReason: string | null;
 }
 
-/** An app request a reward waits on. */
+/** An app request an obligation waits on. */
 export interface ActivityWait {
   requestKey: string;
   app: string | null;
@@ -132,7 +132,7 @@ export class TestActivityClient {
     return this.http.requestData<ActivityResult>({ method: 'POST', path: '/test-activity', body, retriable: false });
   }
 
-  sale(transactionId: number): Promise<ActivityResult> {
+  transaction(transactionId: number): Promise<ActivityResult> {
     return this.http.requestData<ActivityResult>({ method: 'GET', path: `/test-activity/sales/${transactionId}`, retriable: true });
   }
 
@@ -417,7 +417,7 @@ function programNames(result: ActivityResult): Map<number, string> {
 }
 
 /**
- * One line per reward: who, how much, its status, and its program when the
+ * One line per obligation: who, how much, its status, and its program when the
  * result names more than one. `label` labels only the first.
  */
 function earnRows(result: ActivityResult, label: string | null): Array<readonly [string, string]> {
@@ -447,12 +447,12 @@ function waitRows(result: ActivityResult): Array<readonly [string, string]> {
 
 const EVENT_NAMES: Record<string, string> = { sale: 'Transaction', refund: 'Refund', visit: 'Visit' };
 
-/** "Sale", "Refund", "Visit", or "Event signup" for a custom event. */
+/** "Transaction", "Refund", "Visit", or "Event signup" for a custom event. */
 export function eventName(event: string): string {
   return EVENT_NAMES[event] ?? `Event ${event}`;
 }
 
-/** The rows of a result: the sale, who it went to, its conversions, rewards and waits. */
+/** The rows of a result: the transaction, who it went to, its conversions, obligations and waits. */
 export function activityRows(style: Style, result: ActivityResult): Array<readonly [string, string]> {
   const rows: Array<readonly [string, string]> = [];
   if (result.transactionId !== null) rows.push(['Transaction', `${result.transactionId}${result.total === null ? '' : ` · ${money(result.total)}`}`]);
@@ -472,7 +472,7 @@ export function orgLabel(run: CommandContext): string {
   return `${clean(session.orgName)} (${session.orgSlug === undefined ? session.orgId : clean(session.orgSlug)}), ${session.edition === 'production' ? 'live' : 'sandbox'}`;
 }
 
-/** What to run after a result: the ask a reward waits on, what an app needs, a refund of a sale, or a sale on a visit. */
+/** What to run after a result: the ask an obligation waits on, what an app needs, a refund of a transaction, or a transaction on a visit. */
 export function activityNext(style: Style, input: Pick<CommandInput, 'command'>, raw: ActivityResult, label: IdLabel = whole, apps: NextStep[] = []): NextStep[] {
   const result = cleaned(raw);
   const next: NextStep[] = [];
@@ -496,7 +496,7 @@ export function activityReport(style: Style, input: CommandInput, run: CommandCo
   return style.report({ headline: `${eventName(result.event)} recorded in ${orgLabel(run)}`, rows: [...activityRows(style, result), ...apps.rows], next, tips });
 }
 
-/** The report `siren simulate` prints on a Siren with only the older sale route: who would earn what, and no ids, since none of them exist. Every value from Siren is cleaned first. */
+/** The report `siren simulate` prints on a Siren with only the older transaction route: who would earn what, and no ids, since none of them exist. Every value from Siren is cleaned first. */
 export function simulationReport(style: Style, run: CommandContext, raw: ActivityResult): string {
   const result = cleaned(raw);
   const programs = [...programNames(result).values()];
@@ -530,7 +530,7 @@ export async function pollFor(io: CliIo, seconds: number, step: () => Promise<bo
 }
 
 /**
- * Makes one event and, while a reward waits on an app, reads the sale
+ * Makes one event and, while an obligation waits on an app, reads the transaction
  * again every 2 seconds for up to `seconds`, with one line on standard
  * error. Answers the last result.
  */
@@ -542,7 +542,7 @@ export async function triggerAndWait(client: TestActivityClient, io: CliIo, body
   const spinner = json ? null : styleFor(io, 'stderr', {}).spinner(`Waiting on ${clean(waitName(openWaits(first)[0]!))}`, (line) => io.stderr(line));
   await pollFor(io, seconds, async () => {
     // A read answers no status or message, so the first answer keeps them.
-    result = { ...(await client.sale(transactionId)), event: first.event, status: first.status, message: first.message, collaborator: first.collaborator };
+    result = { ...(await client.transaction(transactionId)), event: first.event, status: first.status, message: first.message, collaborator: first.collaborator };
     return openWaits(result).length === 0;
   });
   const still = openWaits(result).length;

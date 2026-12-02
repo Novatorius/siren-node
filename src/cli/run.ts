@@ -720,7 +720,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'recipe check': {
     usage: 'recipe check <json|file|-> [flags]',
-    summary: "Check what a recipe would make in this organization, and write nothing. Give inline JSON, a file path, or - for standard input. Needs siren login: an API key can't use recipes yet.",
+    summary: 'Check what a recipe would make in this organization, and write nothing. Give inline JSON, a file path, or - for standard input. An API key needs recipes:read to check, export or browse the catalog.',
     group: 'Recipe',
     short: 'Show what a recipe would make',
     options: { 'configuration-only': { type: 'boolean' }, paused: { type: 'boolean' }, json: { type: 'boolean' } },
@@ -737,7 +737,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'recipe apply': {
     usage: 'recipe apply <json|file|-> [flags]',
-    summary: "Preview a recipe, ask, apply it, and follow the import to its end, then list each record it made by id. Siren applies the same recipe once, so a retry never imports it twice. Siren makes a recipe's programs, groups and distributors anew on each apply, so it stops before it would copy one this organization has, unless --copy. Needs siren login: an API key can't apply recipes yet.",
+    summary: "Preview a recipe, ask, apply it, and follow the import to its end, then list each record it made by id. Siren applies the same recipe once, so a retry never imports it twice. Siren makes a recipe's programs, groups and distributors anew on each apply, so it stops before it would copy one this organization has, unless --copy. An API key needs recipes:apply to apply.",
     group: 'Recipe',
     short: 'Preview, ask, then apply a recipe',
     options: {
@@ -1139,7 +1139,7 @@ const GROUP_WORDS = ['apps', 'logs', 'sandbox', 'recipe', 'condition-sets', 'enr
 /** The text `siren recipe` prints: what recipes are for, and the commands. */
 function recipesHelpText(style: Style): string {
   return [
-    ...wrap("Preview and apply a recipe, a file that sets up programs, groups and people at once, follow its import, and export this organization's setup as one. Needs siren login: an API key can't use recipes yet.", style.width),
+    ...wrap("Preview and apply a recipe, a file that sets up programs, groups and people at once, follow its import, and export this organization's setup as one. An API key needs recipes:read to check, export or browse the catalog, and recipes:apply to apply.", style.width),
     '',
     ...section(style, 'Usage', ['  siren recipe <command> [flags]']),
     ...section(style, 'Recipe', commandRows(style, COMMANDS.filter((command) => command.startsWith('recipe ')))),
