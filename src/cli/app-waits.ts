@@ -21,7 +21,7 @@ import { CliRefusal } from './targets';
 
 /**
  * One request a refusal lists: its id, `ask` or `tell`, its feature's
- * `app:{id}`, the sale it waits on, and from PR 1188's b01ac33a3c `next`,
+ * `app:{id}`, the transaction it waits on, and from PR 1188's b01ac33a3c `next`,
  * Siren's code for how a person clears it (review round 12, S12-1).
  */
 export interface WaitingRequest {
@@ -107,7 +107,7 @@ export interface OpenRequest extends WaitingRequest {
   app?: { key: string; off: boolean };
 }
 
-/** The sale an ask about a reward is for, from its `award` subject `<opportunity>:<program>:t<sale>`. */
+/** The transaction an ask about an obligation is for, from its `award` subject `<opportunity>:<program>:t<transaction>`. */
 function saleOf(subject: unknown): number | null {
   const match = isObject(subject) && subject.type === 'award' ? /^\d+:\d+:t(\d+)$/.exec(String(subject.id)) : null;
   return match === null ? null : Number(match[1]);
@@ -180,9 +180,9 @@ export function holdsBack(row: Pick<AppRequestRecord, 'mode' | 'kind' | 'status'
   return row.mode === 'tell' || !SIREN_FINISHES.includes(row.kind);
 }
 
-/** ` about sale 7794`, or nothing for a request that names no sale. */
+/** ` about transaction 7794`, or nothing for a request that names no transaction. */
 function about(one: OpenRequest): string {
-  return one.saleId === null ? '' : ` about sale ${one.saleId}`;
+  return one.saleId === null ? '' : ` about transaction ${one.saleId}`;
 }
 
 /**
@@ -195,26 +195,26 @@ function about(one: OpenRequest): string {
  */
 /**
  * The lines for an ask that holds an answer Siren hasn't applied (review round 16, R16-1). Siren applies it within a
- * few minutes only while the program that pays the sale is on. Siren's row names that program with its status, so one
+ * few minutes only while the program that pays the transaction is on. Siren's row names that program with its status, so one
  * that is off or in the trash gets its steps first. A grouped ask with no program named gets the views' words, which
  * say Siren applies it once the group's paying program is on. Siren's `resend` code says the paying program can apply
  * it now, so with `resend` true a grouped ask gets the words of one whose own program is on (review round 17, R17-n1).
  */
-function heldSendLines(one: OpenRequest, short: string, sale: string, run: (words: string, build?: boolean) => string, command: (words: string) => string, resend = false): string[] {
+function heldSendLines(one: OpenRequest, short: string, transaction: string, run: (words: string, build?: boolean) => string, command: (words: string) => string, resend = false): string[] {
   const payer = one.nextProgram;
   if (payer?.status !== undefined && payer.status !== 'active') {
     const trashed = payer.status === 'trashed' || payer.status === 'deleted';
     const next = trashed ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend;
     const named = `program ${payer.id}${payer.name === undefined ? '' : ` · ${clean(payer.name)}`}`;
-    const lines = [`Ask ${short}${sale} holds an answer, and Siren pays the sale at ${named}, which ${trashed ? 'is in the trash' : 'is off'}, so Siren doesn't apply it until that program is on. ${nextSays(next, true).replace(/^Restore the program/, `Restore program ${payer.id}`).replace(/^Turn the program on/, `Turn program ${payer.id} on`).replace(/\.$/, ':')}`];
+    const lines = [`Ask ${short}${transaction} holds an answer, and Siren pays the transaction at ${named}, which ${trashed ? 'is in the trash' : 'is off'}, so Siren doesn't apply it until that program is on. ${nextSays(next, true).replace(/^Restore the program/, `Restore program ${payer.id}`).replace(/^Turn the program on/, `Turn program ${payer.id} on`).replace(/\.$/, ':')}`];
     for (const step of nextSteps(next, payer.id, short, command, one.app?.key, true)) lines.push(step.command === undefined ? `\u00a0\u00a0${step.words}` : run(step.command, false));
     return lines;
   }
-  if (!resend && payer === undefined && one.program?.standing === 'grouped') return [`Ask ${short}${sale}: ${groupedHeldAnswerWords(one.program.id, one.program.where).replace(/\.$/, ':')}`, run(`apps resend ${short}`)];
-  return [`Ask ${short}${sale} holds an answer, which Siren applies within a few minutes. Send it again to apply it now:`, run(`apps resend ${short}`)];
+  if (!resend && payer === undefined && one.program?.standing === 'grouped') return [`Ask ${short}${transaction}: ${groupedHeldAnswerWords(one.program.id, one.program.where).replace(/\.$/, ':')}`, run(`apps resend ${short}`)];
+  return [`Ask ${short}${transaction} holds an answer, which Siren applies within a few minutes. Send it again to apply it now:`, run(`apps resend ${short}`)];
 }
 
-function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, short: string, sale: string, aside: string, close: string, run: (words: string, build?: boolean) => string, command: (words: string) => string): string[] | undefined {
+function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, short: string, transaction: string, aside: string, close: string, run: (words: string, build?: boolean) => string, command: (words: string) => string): string[] | undefined {
   // Review round 13, R13-n1: from PR 1188's f58dc03348 Siren says whether its close takes the request, so a close is
   // offered only where it does.
   const closes = one.closable !== false;
@@ -236,22 +236,22 @@ function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, 
       const ownWhy = one.program?.where === undefined ? (standing === 'trashed' ? 'is in the trash' : 'is off') : one.program.where.own === 'trashed' ? 'is in the trash' : 'is off';
       const group = one.program?.where === undefined ? 'its program group' : `program group ${one.program.where.group}`;
       const head = own
-        ? `Ask ${short}${sale} waits on ${named}, which ${why}, so Siren ${holding}.`
-        : `Ask ${short}${sale} waits on program ${one.program!.id}, which ${ownWhy}, so Siren pays the sale at ${named}, the fallback in ${group}, which ${why} too. Siren ${held ? "keeps the answer it holds and doesn't apply it" : 'takes no answer for it'} until that program is on.`;
+        ? `Ask ${short}${transaction} waits on ${named}, which ${why}, so Siren ${holding}.`
+        : `Ask ${short}${transaction} waits on program ${one.program!.id}, which ${ownWhy}, so Siren pays the transaction at ${named}, the fallback in ${group}, which ${why} too. Siren ${held ? "keeps the answer it holds and doesn't apply it" : 'takes no answer for it'} until that program is on.`;
       const lines = [`${head} ${nextSays(next, held).replace(/^Restore the program/, `Restore program ${target.id}`).replace(/^Turn the program on/, `Turn program ${target.id} on`).replace(/\.$/, ':')}`];
       for (const step of nextSteps(next, target.id, short, command, one.app?.key, held)) lines.push(step.command === undefined ? `\u00a0\u00a0${step.words}` : run(step.command, false));
       return [...lines, ...orClose];
     }
     if (one.program !== undefined && (standing === 'trashed' || standing === 'inactive')) {
-      const lines = [`Ask ${short}${sale} waits on program ${one.program.id}, which ${standing === 'trashed' ? 'is in the trash' : 'is off'}, so Siren ${holding}. ${nextSays(next, held).replace(/\.$/, ':')}`];
+      const lines = [`Ask ${short}${transaction} waits on program ${one.program.id}, which ${standing === 'trashed' ? 'is in the trash' : 'is off'}, so Siren ${holding}. ${nextSays(next, held).replace(/\.$/, ':')}`];
       for (const step of nextSteps(next, one.program.id, short, command, one.app?.key, held)) lines.push(step.command === undefined ? `\u00a0\u00a0${step.words}` : run(step.command, false));
       return [...lines, ...orClose];
     }
-    // The program that holds the sale up is another in the ask's group, or one the tool couldn't read, and an older
+    // The program that holds the transaction up is another in the ask's group, or one the tool couldn't read, and an older
     // guard doesn't name it. The refusal of an answer does.
     // Review round 16, R16-1: an ask that holds an answer says so, and the send, whose refusal names the program.
-    const said = one.program !== undefined && standing === 'grouped' ? groupedHeldWords(one.program.id, one.program.where, next, held) : held ? `Siren says the program this sale waits on ${why}, so it keeps the answer the ask holds and doesn't apply it yet, and a send it refuses names that program.` : `Siren says the program this sale waits on ${why}, so it takes no answer for it yet, and an answer it refuses names that program.`;
-    const send = held ? [`Ask ${short}${sale}: ${said.replace(/\.$/, ':')}`, run(`apps resend ${short}`)] : [`Ask ${short}${sale}: ${said}`];
+    const said = one.program !== undefined && standing === 'grouped' ? groupedHeldWords(one.program.id, one.program.where, next, held) : held ? `Siren says the program this transaction waits on ${why}, so it keeps the answer the ask holds and doesn't apply it yet, and a send it refuses names that program.` : `Siren says the program this transaction waits on ${why}, so it takes no answer for it yet, and an answer it refuses names that program.`;
+    const send = held ? [`Ask ${short}${transaction}: ${said.replace(/\.$/, ':')}`, run(`apps resend ${short}`)] : [`Ask ${short}${transaction}: ${said}`];
     return closes ? [`${send[0]!.replace(/:$/, '.')} Close it to clear it now, which can't be undone and ${aside.replace(/^which /, '')}:`, close] : send;
   }
   const orCloseIt = closes ? `, or close it, ${aside}` : '';
@@ -259,14 +259,14 @@ function codeLines(one: OpenRequest, code: AppRequestNext | AppRequestClearing, 
     case AppRequestClearing.Answer:
       // Only an incentive ask takes an answer that needs no values of its own (review round 5, C5-4).
       return one.kind === 'incentiveType'
-        ? [`Ask ${short}${sale} needs you. Answer it, here with no reward${orCloseIt}:`, run(`apps answer ${short} --body '{"outcome":"none"}'`), ...(closes ? [close] : [])]
-        : [`Ask ${short}${sale} needs you. Answer it by hand, as this shows${orCloseIt}:`, run(`apps requests ${short}`), ...(closes ? [close] : [])];
+        ? [`Ask ${short}${transaction} needs you. Answer it, here with no obligation${orCloseIt}:`, run(`apps answer ${short} --body '{"outcome":"none"}'`), ...(closes ? [close] : [])]
+        : [`Ask ${short}${transaction} needs you. Answer it by hand, as this shows${orCloseIt}:`, run(`apps requests ${short}`), ...(closes ? [close] : [])];
     case AppRequestClearing.AwaitApp:
-      return closes ? [`Ask ${short}${sale} waits for the app's answer. Close it, ${aside}, or wait for the app:`, close] : [`Ask ${short}${sale} waits for the app's answer, and Siren takes no close for it. Wait for the app.`];
+      return closes ? [`Ask ${short}${transaction} waits for the app's answer. Close it, ${aside}, or wait for the app:`, close] : [`Ask ${short}${transaction} waits for the app's answer, and Siren takes no close for it. Wait for the app.`];
     case AppRequestClearing.AwaitApply:
-      return [`Siren is applying the answer to ask ${short}${sale}, which ends it.`];
+      return [`Siren is applying the answer to ask ${short}${transaction}, which ends it.`];
     case AppRequestClearing.Resend:
-      return heldSendLines(one, short, sale, run, command, true);
+      return heldSendLines(one, short, transaction, run, command, true);
     default:
       return undefined;
   }
@@ -308,20 +308,20 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
       else lines.push(`Tell ${short}${where} hasn't reached the app. Send it again${tellClose}:`, run(`apps resend ${short}`), ...tellCloses);
       continue;
     }
-    const sale = about(one);
-    const aside = one.saleId === null ? 'which sets aside what waits on it' : 'which sets the sale aside';
+    const transaction = about(one);
+    const aside = one.saleId === null ? 'which sets aside what waits on it' : 'which sets the transaction aside';
     const standing = one.program?.standing;
     // A program that pays another way, or a row gone some other way than a purge, makes Siren drop the ask on its own.
     if (one.program !== undefined && (standing === 'moved' || standing === 'deleted')) {
       const why = standing === 'moved' ? 'pays another way now' : 'is deleted';
-      if (one.closable === false) lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren drops it within five minutes.`);
-      else lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren drops it within five minutes. Close it now, ${aside}:`, close);
+      if (one.closable === false) lines.push(`Ask ${short}${transaction} waits on program ${one.program.id}, which ${why}, so Siren drops it within five minutes.`);
+      else lines.push(`Ask ${short}${transaction} waits on program ${one.program.id}, which ${why}, so Siren drops it within five minutes. Close it now, ${aside}:`, close);
       continue;
     }
     // Review round 12: from PR 1188's b01ac33a3c each listed request carries `next`, Siren's code for how a person clears
     // it, so the lines follow that code and the guard, the request's refusal and Siren's message agree. Without a code,
     // from an older Siren, the lines below read it from the request and its program.
-    const fromCode = one.next === undefined || (one.kind !== undefined && ANSWER_ONLY.includes(one.kind)) ? undefined : codeLines(one, one.next, short, sale, aside, close, run, command);
+    const fromCode = one.next === undefined || (one.kind !== undefined && ANSWER_ONLY.includes(one.kind)) ? undefined : codeLines(one, one.next, short, transaction, aside, close, run, command);
     if (fromCode !== undefined) {
       lines.push(...fromCode);
       continue;
@@ -334,44 +334,44 @@ export function clearingLines(requests: readonly OpenRequest[], count: number, c
     }
     if (one.program !== undefined && (standing === 'trashed' || standing === 'inactive')) {
       // Review round 12, R12-2: the program's steps come first, as every view gives them, and the close, which gives up
-      // the sale, is the other way.
+      // the transaction, is the other way.
       const why = standing === 'trashed' ? 'is in the trash' : 'is off';
       // The code its refusal would give, from the ask's status. An ask that holds an answer is sent again to apply it.
       const next = one.holdsAnswer === true ? (standing === 'trashed' ? AppRequestNext.RestoreTurnOnResend : AppRequestNext.TurnOnResend) : nextFor(standing, one.status ?? 'needs_attention');
-      lines.push(`Ask ${short}${sale} waits on program ${one.program.id}, which ${why}, so Siren ${one.holdsAnswer === true ? "keeps the answer it holds and doesn't apply it yet" : 'takes no answer for it yet'}. ${nextSays(next, one.holdsAnswer === true).replace(/\.$/, ':')}`);
+      lines.push(`Ask ${short}${transaction} waits on program ${one.program.id}, which ${why}, so Siren ${one.holdsAnswer === true ? "keeps the answer it holds and doesn't apply it yet" : 'takes no answer for it yet'}. ${nextSays(next, one.holdsAnswer === true).replace(/\.$/, ':')}`);
       for (const step of nextSteps(next, one.program.id, short, command, one.app?.key, one.holdsAnswer === true)) lines.push(step.command === undefined ? `  ${step.words}` : run(step.command, false));
       lines.push(`Or close it, which can't be undone and ${aside.replace(/^which /, '')}:`, close);
       continue;
     }
     if (one.holdsAnswer === true && (one.status === 'answered' || one.status === 'applying')) {
-      lines.push(`Siren is applying the answer to ask ${short}${sale}, which ends it.`);
+      lines.push(`Siren is applying the answer to ask ${short}${transaction}, which ends it.`);
       continue;
     }
     if (one.holdsAnswer === true) {
-      lines.push(...heldSendLines(one, short, sale, run, command));
+      lines.push(...heldSendLines(one, short, transaction, run, command));
       continue;
     }
     if (one.kind !== undefined && ANSWER_ONLY.includes(one.kind)) {
       lines.push(`Ask ${short} is a payout's, which Siren can't close. Answer it by hand with what the app did, as this shows:`, run(`apps requests ${short}`));
       continue;
     }
-    // Review round 12, R12-n1: Siren may pay a grouped program's sale at another program in the group, and refuses every
+    // Review round 12, R12-n1: Siren may pay a grouped program's transaction at another program in the group, and refuses every
     // answer while that one is off. Without Siren's code the tool can't tell whether it is, so it offers the close alone.
     if (one.program !== undefined && standing === 'grouped') {
-      lines.push(`Ask ${short}${sale}: ${groupedWords(one.program.id, one.program.where).replace('this sale', 'the sale').replace('this ask', 'it')} Close it to clear it now, which can't be undone and ${aside.replace(/^which /, '')}:`, close);
+      lines.push(`Ask ${short}${transaction}: ${groupedWords(one.program.id, one.program.where).replace('this transaction', 'the transaction').replace('this ask', 'it')} Close it to clear it now, which can't be undone and ${aside.replace(/^which /, '')}:`, close);
       continue;
     }
     if (one.status === 'needs_attention') {
       // Only an incentive ask takes an answer that needs no values of its own (review round 5, C5-4).
-      if (one.kind === 'incentiveType') lines.push(`Ask ${short}${sale} needs you. Answer it, here with no reward, or close it, ${aside}:`, run(`apps answer ${short} --body '{"outcome":"none"}'`), close);
-      else lines.push(`Ask ${short}${sale} needs you. Answer it by hand, as this shows, or close it, ${aside}:`, run(`apps requests ${short}`), close);
+      if (one.kind === 'incentiveType') lines.push(`Ask ${short}${transaction} needs you. Answer it, here with no obligation, or close it, ${aside}:`, run(`apps answer ${short} --body '{"outcome":"none"}'`), close);
+      else lines.push(`Ask ${short}${transaction} needs you. Answer it by hand, as this shows, or close it, ${aside}:`, run(`apps requests ${short}`), close);
       continue;
     }
     if (one.status === undefined) {
-      lines.push(`Ask ${short}${sale} is open. Answer it if it needs you, as this shows, or close it, ${aside}:`, run(`apps requests ${short}`), close);
+      lines.push(`Ask ${short}${transaction} is open. Answer it if it needs you, as this shows, or close it, ${aside}:`, run(`apps requests ${short}`), close);
       continue;
     }
-    lines.push(`Ask ${short}${sale} waits for the app's answer. Close it, ${aside}, or wait for the app:`, close);
+    lines.push(`Ask ${short}${transaction} waits for the app's answer. Close it, ${aside}, or wait for the app:`, close);
   }
   const rest = Math.max(0, count - Math.min(requests.length, SHOWN_REQUESTS));
   // Review round 13, R13-n3: the list of the one app the requests are to finds the rest faster than every app's list.

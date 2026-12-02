@@ -10,7 +10,7 @@ import { reply } from './http-fakes';
  * Review round 16 (Source 17185), the apps findings:
  *
  * - R16-1. Siren applies a held answer within a few minutes only while the
- *   program that pays the sale is on. A grouped program's sale is paid at
+ *   program that pays the transaction is on. A grouped program's transaction is paid at
  *   another program in its group, so the second answer's refusal, the
  *   guard and the views say Siren applies it once that program is on,
  *   and where Siren's row names the program, decide from its status.
@@ -65,7 +65,7 @@ const SENT_TELL = { ...r10.tell788ff2c9, status: 'sent', sendCount: 1 };
 const SENT_ASK = { ...r10.ask15872cf0, status: 'sent', sendCount: 1 };
 
 /** Ask 15872cf0 holding an answer the job parked while program 77 was off, as PR 1188's f58dc03348 shows it. */
-const HELD = { ...r10.ask15872cf0, status: 'needs_attention', sendCount: 0, answeredBy: 'user:1', answeredAt: '2026-11-30T07:14:58+00:00', answer: { outcome: 'none' }, lastError: "The program this sale waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, then send this again." };
+const HELD = { ...r10.ask15872cf0, status: 'needs_attention', sendCount: 0, answeredBy: 'user:1', answeredAt: '2026-11-30T07:14:58+00:00', answer: { outcome: 'none' }, lastError: "The program this transaction waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, then send this again." };
 const OFF_APP = { ...r10.app43WithNotify, status: 'inactive' };
 const flat = (text: string) => text.replace(/\n {2,}/g, ' ');
 const ASK_ROW = { id: r10.ask15872cf0.id, mode: 'ask', feature: 'app:95', saleId: 7794 };
@@ -74,16 +74,16 @@ const archive = (rows: Array<Record<string, unknown>>, count = rows.length) => (
   request.method === 'PUT' && path === `/apps/${KEY}` ? reply(409, { error: { message: 'Open app requests wait on this feature.', code: 'app_requests_waiting', context: { reason: 'archive_feature', count, requests: rows } } }) : undefined;
 const all = (h: { out: () => string; err: () => string }) => flat(`${h.out()}${h.err()}`);
 const GROUPED_TRASHED = { '/programs/77': { ...r10.program77Trashed, programGroupId: 10 } };
-const GROUPED_HELD = { ...HELD, lastError: "\"CLI review r10 d\" is in the trash, so this sale goes on to \"Fallback\" in its group, and that program is off. Siren didn't apply this answer, which would pay nothing." };
+const GROUPED_HELD = { ...HELD, lastError: "\"CLI review r10 d\" is in the trash, so this transaction goes on to \"Fallback\" in its group, and that program is off. Siren didn't apply this answer, which would pay nothing." };
 const duplicate = (request: HttpRequest, path: string) => (request.method === 'POST' && path === `/apps/requests/${HELD.id}/answer` ? reply(200, { status: 'accepted', duplicate: true }) : undefined);
 
-describe('review round 16, R16-1: a held answer whose sale a group pays elsewhere', () => {
+describe('review round 16, R16-1: a held answer whose transaction a group pays elsewhere', () => {
   it('a second answer says Siren applies it once the program the group pays at is on, not within a few minutes', async () => {
     const h = live(siren(ON_APP, [GROUPED_HELD], GROUPED_TRASHED, duplicate));
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
     const err = flat(h.err());
     expect(err).toContain("Siren already holds an answer for 15872cf0 and hasn't applied it, so this answer changed nothing.");
-    expect(err).toContain('Program 77 is in the trash, and it sits in program group 10, so Siren may pay this sale at another program in that group. Siren applies the answer once that program is on. A send applies it now, or its refusal names the program to turn on.');
+    expect(err).toContain('Program 77 is in the trash, and it sits in program group 10, so Siren may pay this transaction at another program in that group. Siren applies the answer once that program is on. A send applies it now, or its refusal names the program to turn on.');
     expect(err).toContain(`Run siren apps resend 15872cf0${LIVE} to send it.`);
     expect(err).not.toContain('within a few minutes');
   });
@@ -99,7 +99,7 @@ describe('review round 16, R16-1: a held answer whose sale a group pays elsewher
     h.write('siren.app.json', NO_PAYS);
     expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
     const err = flat(h.err());
-    expect(err).toContain("holds an answer, and Siren pays the sale at program 108 · Fallback, which is off, so Siren doesn't apply it until that program is on. Turn program 108 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:");
+    expect(err).toContain("holds an answer, and Siren pays the transaction at program 108 · Fallback, which is off, so Siren doesn't apply it until that program is on. Turn program 108 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:");
     // The turn-on is the dashboard's on a build without the programs command, and the command with it.
     expect(err).toMatch(/(Turn program 108 on in the dashboard\.|siren programs update 108 -d status=active --base-url \S+ --live) siren apps resend 15872cf0 /);
     expect(err).not.toContain('holds an answer, which Siren applies within a few minutes');
@@ -167,7 +167,7 @@ describe("review round 17, R17-n1: Siren's resend code for a grouped held ask", 
     h.write('siren.app.json', NO_PAYS);
     expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
     const err = flat(h.err());
-    expect(err).toContain('Ask 15872cf0 about sale 7794 holds an answer, which Siren applies within a few minutes. Send it again to apply it now:');
+    expect(err).toContain('Ask 15872cf0 about transaction 7794 holds an answer, which Siren applies within a few minutes. Send it again to apply it now:');
     expect(err).toContain(`siren apps resend 15872cf0${LIVE}`);
     expect(err).not.toContain('once that program is on');
   });

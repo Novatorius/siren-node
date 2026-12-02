@@ -56,7 +56,7 @@ describe("the map of record pages in Siren's app", () => {
     const typed = RESOURCE_COMMANDS.filter((resource) => resource.ops.get !== undefined && resourceTypeOf(resource.name) !== undefined).map((resource) => resource.name);
     expect(typed.sort()).toEqual(['applications', 'collaborator-groups', 'collaborators', 'conversions', 'customers', 'distributors', 'engagements', 'fulfillments', 'obligations', 'payouts', 'program-groups', 'programs', 'transactions']);
     expect(recordTypeOf('collaborator-groups')).toBe('collaborator_group');
-    expect(recordTypeOf('sale')).toBe('transaction');
+    expect(recordTypeOf('transaction')).toBe('transaction');
     expect(recordTypeOf('webhook')).toBeUndefined();
   });
 
@@ -156,7 +156,7 @@ describe("a record view's page", () => {
     expect(h.out().trimEnd().split('\n').at(-1)).toBe(`${APP}/fulfillments/39?org=uat-org`);
     const json = signedIn([reply(200, payout), reply(200, [])]);
     expect(await json.run(['payouts', 'get', '613', '--json']), json.err()).toBe(0);
-    expect(JSON.parse(json.out())).toEqual({ ...payout, valueFormatted: '€218.70 EUR', url: `${APP}/fulfillments/39?org=uat-org` });
+    expect(JSON.parse(json.out())).toEqual({ ...payout, value: { amount: 21870, currency: 'EUR', display: '€218.70' }, url: `${APP}/fulfillments/39?org=uat-org` });
   });
 
   it('adds no page to a record the app has none for, such as a webhook', async () => {

@@ -66,7 +66,7 @@ const SENT_TELL = { ...r10.tell788ff2c9, status: 'sent', sendCount: 1 };
 const SENT_ASK = { ...r10.ask15872cf0, status: 'sent', sendCount: 1 };
 
 /** Ask 15872cf0 holding an answer the job parked while program 77 was off, as PR 1188's f58dc03348 shows it. */
-const HELD = { ...r10.ask15872cf0, status: 'needs_attention', sendCount: 0, answeredBy: 'user:1', answeredAt: '2026-11-30T07:14:58+00:00', answer: { outcome: 'none' }, lastError: "The program this sale waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, then send this again." };
+const HELD = { ...r10.ask15872cf0, status: 'needs_attention', sendCount: 0, answeredBy: 'user:1', answeredAt: '2026-11-30T07:14:58+00:00', answer: { outcome: 'none' }, lastError: "The program this transaction waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, then send this again." };
 const OFF_APP = { ...r10.app43WithNotify, status: 'inactive' };
 const flat = (text: string) => text.replace(/\n {2,}/g, ' ');
 const ASK_ROW = { id: r10.ask15872cf0.id, mode: 'ask', feature: 'app:95', saleId: 7794 };
@@ -75,26 +75,26 @@ const archive = (rows: Array<Record<string, unknown>>, count = rows.length) => (
   request.method === 'PUT' && path === `/apps/${KEY}` ? reply(409, { error: { message: 'Open app requests wait on this feature.', code: 'app_requests_waiting', context: { reason: 'archive_feature', count, requests: rows } } }) : undefined;
 const all = (h: { out: () => string; err: () => string }) => flat(`${h.out()}${h.err()}`);
 const resendRefused = (code: string, next: string) => (request: HttpRequest, path: string) =>
-  request.method === 'POST' && path.endsWith('/resend') ? reply(409, { error: { message: 'Siren: The program this sale waits on is off.', code, context: { next, status: 'needs_attention', reason: code } } }) : undefined;
+  request.method === 'POST' && path.endsWith('/resend') ? reply(409, { error: { message: 'Siren: The program this transaction waits on is off.', code, context: { next, status: 'needs_attention', reason: code } } }) : undefined;
 
 
 /*
  * Every-command run against the PR previews, 2026-12-01, B38. Siren
- * refused to apply an answer, since the reward pool changed after it asked,
+ * refused to apply an answer, since the obligation pool changed after it asked,
  * and wrote why in lastError. The view said Siren would apply the answer
  * within a few minutes and never showed Siren's reason.
  */
 describe('an answer Siren refused to apply shows Siren\'s reason', () => {
   const REFUSED = {
     ...HELD,
-    lastError: 'The reward pool changed since Siren asked: the question offered 500 USD, and the pool is now 400 USD, so this answer was not applied. Resend the request, and answer the new question.',
+    lastError: 'The obligation pool changed since Siren asked: the question offered 500 USD, and the pool is now 400 USD, so this answer was not applied. Resend the request, and answer the new question.',
   };
 
   it('the view leads with why Siren did not apply it', async () => {
     const h = live(siren(ON_APP, [REFUSED], ACTIVE));
     expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT])).toBe(0);
     const out = all(h);
-    expect(out).toContain('needs attention: The reward pool changed since Siren asked');
+    expect(out).toContain('needs attention: The obligation pool changed since Siren asked');
     expect(out).not.toContain('Siren applies it within a few minutes');
   });
 
@@ -102,7 +102,7 @@ describe('an answer Siren refused to apply shows Siren\'s reason', () => {
     const h = live(siren(ON_APP, [REFUSED], ACTIVE));
     expect(await h.run(['apps', 'requests', '--attention', '--base-url', UAT])).toBe(0);
     const out = all(h);
-    expect(out).toContain('The reward pool changed since Siren asked');
+    expect(out).toContain('The obligation pool changed since Siren asked');
     expect(out).not.toContain("Siren hasn't applied yet");
   });
 

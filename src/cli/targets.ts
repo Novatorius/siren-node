@@ -152,7 +152,7 @@ export const LIVE_WRITES = [
   'sandbox reset',
   'sandbox inbox',
   'seed',
-  'recipes apply',
+  'recipe apply',
   // A set or an enroller decides who moves, and a run moves people in and out of programs, distributors and groups.
   'condition-sets create',
   'enrollers create',

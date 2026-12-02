@@ -18,10 +18,10 @@ const KWD: CurrencyDefinition = { code: 'KWD', name: 'Kuwaiti Dinar', symbol: 'K
 const REGISTRY = [USD, EUR, JPY, PTS, KWD];
 
 describe('money, as Siren draws it', () => {
-  it('reads USD in hundredths, with the code after so $ is never ambiguous', () => {
-    expect(moneyText(1840, 'USD', REGISTRY)).toBe('$18.40 USD');
-    expect(moneyText(-1840, 'usd', REGISTRY)).toBe('-$18.40 USD');
-    expect(moneyText(123456789, 'USD', REGISTRY)).toBe('$1,234,567.89 USD');
+  it('reads USD in hundredths with its own symbol', () => {
+    expect(moneyText(1840, 'USD', REGISTRY)).toBe('$18.40');
+    expect(moneyText(-1840, 'usd', REGISTRY)).toBe('-$18.40');
+    expect(moneyText(123456789, 'USD', REGISTRY)).toBe('$1,234,567.89');
   });
 
   it('reads a scale-0 currency whole, as points', () => {
@@ -30,19 +30,19 @@ describe('money, as Siren draws it', () => {
   });
 
   it('reads a 3-digit currency in thousandths', () => {
-    expect(moneyText(12345, 'KWD', REGISTRY)).toBe('KD12.345 KWD');
+    expect(moneyText(12345, 'KWD', REGISTRY)).toBe('KD12.345');
     expect(toShownAmount(12345, KWD)).toBe(12.345);
   });
 
   it('shows no more digits than the currency shows, and shifts on decimal text', () => {
-    expect(moneyText(500, 'JPY', REGISTRY)).toBe('¥5 JPY');
+    expect(moneyText(500, 'JPY', REGISTRY)).toBe('¥5');
     expect(toShownAmount(1999, USD)).toBe(19.99);
     expect(toShownAmount(1, USD)).toBe(0.01);
   });
 
   it('reads a missing code in the default currency, and an unregistered one in hundredths after the number', () => {
-    expect(moneyText(500, null, REGISTRY)).toBe('$5.00 USD');
-    expect(moneyText(500, 'currency', REGISTRY)).toBe('$5.00 USD');
+    expect(moneyText(500, null, REGISTRY)).toBe('$5.00');
+    expect(moneyText(500, 'currency', REGISTRY)).toBe('$5.00');
     expect(moneyText(500, 'FZ', REGISTRY)).toBe('5.00 FZ');
     expect(formatMoney(500, 'USD', { definitions: [] })).toBe('—');
     expect(formatMoney('x', 'USD', { definitions: REGISTRY })).toBe('—');
@@ -65,7 +65,7 @@ describe('money in record commands', () => {
   it('prints amounts in a list as currency, reading the registry once an organization', async () => {
     const h = signedIn([reply(200, envelope(payouts)), reply(200, REGISTRY), reply(200, envelope(payouts))]);
     expect(await h.run(['payouts', 'list']), h.err()).toBe(0);
-    expect(h.out()).toContain('€124.31 EUR');
+    expect(h.out()).toContain('€124.31');
     expect(h.out()).toContain('120 pts');
     expect(h.out()).not.toContain('12431');
     expect(await h.run(['payouts', 'list'])).toBe(0);
@@ -73,17 +73,17 @@ describe('money in record commands', () => {
     expect(paths(h)).toEqual(['GET /payouts', 'GET /registries/currencies', 'GET /payouts']);
   });
 
-  it('keeps the stored integer in --json and adds its text beside it (review round 1, C4)', async () => {
+  it('prints formatted JSON as amount, currency and display', async () => {
     const h = signedIn([reply(200, envelope(payouts)), reply(200, REGISTRY)]);
     expect(await h.run(['payouts', 'list', '--json'])).toBe(0);
-    expect(JSON.parse(h.out()).items[0]).toMatchObject({ value: 12431, currency: 'EUR', valueFormatted: '€124.31 EUR' });
+    expect(JSON.parse(h.out()).items[0]).toMatchObject({ value: { amount: 12431, currency: 'EUR', display: '€124.31' }, currency: 'EUR' });
     expect(paths(h)).toEqual(['GET /payouts', 'GET /registries/currencies']);
   });
 
-  it('keeps a money field\'s text when --fields names the field', async () => {
+  it('keeps a formatted money object when --fields names the field', async () => {
     const h = signedIn([reply(200, envelope(payouts)), reply(200, REGISTRY)]);
     expect(await h.run(['payouts', 'list', '--json', '--fields', 'id,value,currency'])).toBe(0);
-    expect(Object.keys(JSON.parse(h.out()).items[0])).toEqual(['id', 'value', 'valueFormatted', 'currency']);
+    expect(JSON.parse(h.out()).items[0]).toEqual({ id: 623, value: { amount: 12431, currency: 'EUR', display: '€124.31' }, currency: 'EUR' });
   });
 
   it('prints ids alone with --ids and reads no registry', async () => {
@@ -95,13 +95,13 @@ describe('money in record commands', () => {
   it('prints a record view amount as currency', async () => {
     const h = signedIn([reply(200, payouts[0]), reply(200, REGISTRY)]);
     expect(await h.run(['payouts', 'get', '623']), h.err()).toBe(0);
-    expect(h.out()).toMatch(/value\s+€124\.31 EUR/);
+    expect(h.out()).toMatch(/value\s+€124\.31/);
   });
 
   it('prints an ISO currency as money even when Siren answers no registry (review round 1, C4)', async () => {
     const h = signedIn([reply(200, envelope(payouts)), reply(404, { message: 'Not found.' })]);
     expect(await h.run(['payouts', 'list']), h.err()).toBe(0);
-    expect(h.out()).toContain('€124.31 EUR');
+    expect(h.out()).toContain('€124.31');
     expect(h.out()).not.toMatch(/\b12431\b/);
   });
 });

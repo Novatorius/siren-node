@@ -7,7 +7,7 @@ import { reply } from './http-fakes';
 /*
  * Review round 9 (Source 17132) on the branch with the record commands.
  * C9-n5: the delete refusal told a deleted program "Program 61 still pays
- * through app:89", which is true of no sale. C9-n6: `programs delete` on a
+ * through app:89", which is true of no transaction. C9-n6: `programs delete` on a
  * program with a held ask said only "Deleted program 65 · CLI review r9
  * f.", and C9-2 started there.
  */
@@ -50,7 +50,7 @@ describe('review round 9, C9-n5: the delete refusal for a deleted program that s
   });
 });
 
-describe('review round 9, C9-n6: a program delete names the ask Siren drops about its sales', () => {
+describe('review round 9, C9-n6: a program delete names the ask Siren drops about its transactions', () => {
   const held = { ...r9.held068b2570, id: r9.request2f353273.id, subject: r9.request2f353273.subject, sendCount: 1 };
   // Review round 10, C10-2: from PR 1188's 4ceacdc60d only the purge, the second delete, which Siren answers 204 with
   // no body, drops the asks, so round 9's words stand for it. The first delete holds them, as the round 10 test pins.

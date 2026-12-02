@@ -116,7 +116,7 @@ async function signupHeld(input: CommandInput): Promise<number> {
       edition === 'production'
         ? []
         : [
-            `A new sandbox has no program yet. ${run.commandAfterSignIn('recipes catalog')} lists ready-made setups. Save one with ${run.commandAfterSignIn('recipes show basic-affiliate-program')} > recipe.json, then make it with ${run.commandAfterSignIn('recipes apply recipe.json')}.`,
+            `A new sandbox has no program yet. ${run.commandAfterSignIn('recipe catalog')} lists ready-made setups. Save one with ${run.commandAfterSignIn('recipe catalog basic-affiliate-program')} > recipe.json, then make it with ${run.commandAfterSignIn('recipe apply recipe.json')}.`,
           ],
   });
   const pending = confirmationLine(registered.emailConfirmation ?? registered.tokens.emailConfirmation, io.now());

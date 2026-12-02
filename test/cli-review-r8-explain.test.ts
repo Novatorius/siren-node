@@ -6,16 +6,16 @@ import { reply } from './http-fakes';
 
 /*
  * Review round 8 (Source 17113), the explain findings. C8-2: ask 0444827d
- * about sale 7712 was answered by hand with a pool of 250 after program 58
- * moved to 10% of each sale, and Siren made a reward of 50 by the program's
- * rule. explain said the person "set $0.50 USD by hand". C8-n3: an ask held
+ * about transaction 7712 was answered by hand with a pool of 250 after program 58
+ * moved to 10% of each transaction, and Siren made an obligation of 50 by the program's
+ * rule. explain said the person "set $0.50 by hand". C8-n3: an ask held
  * because its feature is archived offered a resend Siren refuses.
  *
- * Sale 7661 from explain-r6.json stands in for 7712: the same shape, a $5.00
- * sale whose ask d30112d0 admin@siren-uat.local answered by hand with a pool
- * of 250. Program 48 here pays 10% of each sale, as program 58 did, and the
- * reward is the $0.50 Siren made by that rule. The amounts are read from
- * the answer's pool and units and from the reward, never from the words.
+ * Transaction 7661 from explain-r6.json stands in for 7712: the same shape, a $5.00
+ * transaction whose ask d30112d0 admin@siren-uat.local answered by hand with a pool
+ * of 250. Program 48 here pays 10% of each transaction, as program 58 did, and the
+ * obligation is the $0.50 Siren made by that rule. The amounts are read from
+ * the answer's pool and units and from the obligation, never from the words.
  */
 const r6 = JSON.parse(readFileSync(new URL('./fixtures/records/explain-r6.json', import.meta.url), 'utf8')) as Record<string, any>;
 const UAT = 'https://uat.example.com/siren/v1';
@@ -24,7 +24,7 @@ const flat = (text: string) => text.replace(/\s+/g, ' ');
 const PERCENT = { ...r6.program48, incentiveType: { id: 'saleTransactionPercentage', name: 'Percentage of Transaction' }, incentiveTypeArgs: { activeConversionTypes: '["sale"]', transactionPercent: '10' } };
 const ID = r6.request7661.id as string;
 
-/** chain7661 with its one reward at `value`, in USD. */
+/** chain7661 with its one obligation at `value`, in USD. */
 const chainWith = (value: number) => {
   const chain = structuredClone(r6.chain7661);
   chain.chains[0].paths[0].obligations[0] = { ...chain.chains[0].paths[0].obligations[0], value, valueFormatted: `$${(value / 100).toFixed(2)} USD` };
@@ -53,7 +53,7 @@ function explain(options: { chain?: unknown; program?: unknown; request?: Record
       h.http.requests.push(req);
       return route(req);
     };
-    expect(await h.run(['explain', 'sale', '7661', '--base-url', UAT, ...flags]), h.err()).toBe(0);
+    expect(await h.run(['explain', 'transaction', '7661', '--base-url', UAT, ...flags]), h.err()).toBe(0);
     return h;
   })();
 }
@@ -63,39 +63,39 @@ describe('review round 8, C8-2: explain says what Siren did, not what was typed'
     const h = await explain({});
     const out = flat(h.out());
     expect(out).toContain(
-      'admin@siren-uat.local answered $2.50 USD by hand in request d30112d0. Siren gave $0.50 USD, since CLI review r6 (program 48) pays 10% of each sale now and no longer pays through the app.',
+      'admin@siren-uat.local answered $2.50 by hand in request d30112d0. Siren gave $0.50, since CLI review r6 (program 48) pays 10% of each transaction now and no longer pays through the app.',
     );
-    expect(out).not.toContain('set $0.50 USD by hand');
+    expect(out).not.toContain('set $0.50 by hand');
   });
 
   it('--json keeps the answered amount on the request and the same rule line', async () => {
     const json = JSON.parse((await explain({}, '--json')).out());
     expect(json.requests[0]).toMatchObject({ person: 'admin@siren-uat.local', answered: { amount: 250, currency: 'USD' } });
-    expect(json.rules[0].text).toContain('Siren gave $0.50 USD, since CLI review r6 (program 48) pays 10% of each sale now');
-    expect(json.earned[0]).toMatchObject({ amount: 50, currency: 'USD' });
+    expect(json.rules[0].text).toContain('Siren gave $0.50, since CLI review r6 (program 48) pays 10% of each transaction now');
+    expect(json.earned[0]).toMatchObject({ amount: { amount: 50, currency: 'USD', display: '$0.50' } });
   });
 
   it("the app's own answer reads the same way, naming the app", async () => {
     const h = await explain({ request: { answeredBy: 'app:31', answeredByUser: null }, list: { answeredBy: 'app:31' } });
-    expect(flat(h.out())).toContain('CLI review r6 answered $2.50 USD in request d30112d0. Siren gave $0.50 USD, since CLI review r6 (program 48) pays 10% of each sale now');
+    expect(flat(h.out())).toContain('CLI review r6 answered $2.50 in request d30112d0. Siren gave $0.50, since CLI review r6 (program 48) pays 10% of each transaction now');
     expect(h.out()).not.toContain('decided $0.50');
   });
 
   it('a program that still pays through the app, with another amount applied, says both and blames no rate', async () => {
     const h = await explain({ program: r6.program48 });
     const out = flat(h.out());
-    expect(out).toContain("admin@siren-uat.local answered $2.50 USD by hand in request d30112d0. Siren's reward for CLI review r6 (program 48) is $0.50 USD.");
+    expect(out).toContain("admin@siren-uat.local answered $2.50 by hand in request d30112d0. Siren's obligation for CLI review r6 (program 48) is $0.50.");
     expect(out).not.toContain('no longer pays');
   });
 
   it('a hand answer Siren applied as typed still names the person, even after the program moved on (C4-4)', async () => {
     const h = await explain({ chain: chainWith(250) });
-    expect(flat(h.out())).toContain('admin@siren-uat.local set $2.50 USD by hand for CLI review r6 (program 48) in request d30112d0.');
+    expect(flat(h.out())).toContain('admin@siren-uat.local set $2.50 by hand for CLI review r6 (program 48) in request d30112d0.');
   });
 
   it("an answer that names no pool, such as one the read couldn't fetch, keeps the old line", async () => {
     const h = await explain({ chain: chainWith(250), request: { answer: null } });
-    expect(flat(h.out())).toContain('admin@siren-uat.local set $2.50 USD by hand for CLI review r6 (program 48) in request d30112d0.');
+    expect(flat(h.out())).toContain('admin@siren-uat.local set $2.50 by hand for CLI review r6 (program 48) in request d30112d0.');
   });
 });
 
@@ -123,9 +123,9 @@ describe('review round 8, C8-n3: explain on an ask held because its feature is a
       h.http.requests.push(req);
       return route(req);
     };
-    expect(await h.run(['explain', 'sale', '7658', '--base-url', UAT]), h.err()).toBe(0);
+    expect(await h.run(['explain', 'transaction', '7658', '--base-url', UAT]), h.err()).toBe(0);
     const out = flat(h.out());
-    expect(out).toContain("CLI review r6 decides this sale's reward, but its feature is archived, so Siren holds the request for you. Bring the feature back, then send the request again.");
+    expect(out).toContain("CLI review r6 decides this transaction's obligation, but its feature is archived, so Siren holds the request for you. Bring the feature back, then send the request again.");
     expect(out).not.toContain('until you send it');
     expect(out).toContain(`Name the feature in siren.app.json again and apply it, then send the request: siren apps apply --base-url ${UAT}`);
     expect(out).toContain(`siren apps resend 488bcfb6 --base-url ${UAT}`);

@@ -80,14 +80,14 @@ describe('review round 3, the small findings on feat/apps', () => {
     expect(h.out()).toContain('\tarchived\tTell the CRM\n');
   });
 
-  it('C3-n10: the request list names the feature by its key, and an ask about a reward by its sale', async () => {
+  it('C3-n10: the request list names the feature by its key, and an ask about an obligation by its transaction', async () => {
     const award = requestRow({ id: 'apr_0123456789abcdef0123456789abcdef', feature: 'app:11', kind: 'incentiveType', subject: { type: 'award', id: '39771:31:t7605' } });
     const h = harness([reply(200, [appRecord()]), reply(200, { requests: [award, requestRow()] })]);
     h.signedIn();
     expect(await h.run(['apps', 'requests']), h.err()).toBe(0);
-    expect(h.out()).toContain('\tacme-payouts\tnotify-crm\tsale 7605\t');
+    expect(h.out()).toContain('\tacme-payouts\tnotify-crm\ttransaction 7605\t');
     expect(h.out()).toContain('\tacme-payouts\tacme-ledger\tpayout 88\t');
-    expect(subjectWords({ type: 'award', id: '39771:31:t7605' })).toBe('sale 7605');
+    expect(subjectWords({ type: 'award', id: '39771:31:t7605' })).toBe('transaction 7605');
     expect(awardSale({ type: 'award', id: '39771:31:t7605' })).toEqual({ opportunity: 39771, program: 31, sale: 7605 });
     expect(awardSale({ type: 'payout', id: '88' })).toBeUndefined();
   });

@@ -43,18 +43,19 @@ export function featureKeyArgument(key: string): string {
  * target is refused before the session is sent.
  */
 export async function trigger(input: CommandInput): Promise<number> {
-  const event = input.args[0]!;
-  if (!EVENT.test(event)) throw new CliUsageError(`siren trigger takes sale, refund, visit or a custom event's slug, and ${JSON.stringify(event)} is not one.`);
+  const typedEvent = input.args[0]!;
+  if (!EVENT.test(typedEvent)) throw new CliUsageError(`siren trigger takes transaction, refund, visit or a custom event's slug, and ${JSON.stringify(typedEvent)} is not one.`);
+  const event = typedEvent === 'transaction' ? 'sale' : typedEvent;
   const { values, io } = input;
   const minor = amountIn(values.amount);
   activityBody(event, values);
   const seconds = waitSeconds(values.wait, TRIGGER_WAIT_SECONDS);
   const json = values.json === true;
   const approve = values.approve === true;
-  if (approve && event !== 'sale') throw new CliUsageError('--approve takes a sale, since only a sale makes a conversion to approve.');
+  if (approve && event !== 'sale') throw new CliUsageError('--approve takes a transaction, since only a transaction makes a conversion to approve.');
 
   const run = contextOf(input);
-  await assertSandbox(run, `trigger ${event}`);
+  await assertSandbox(run, `trigger ${typedEvent}`);
   await run.signedIn();
   const client = new TestActivityClient(run);
   const body = activityBody(event, values, minor === undefined ? undefined : await amountText(client, minor, typeof values.currency === 'string' ? values.currency : undefined));
@@ -100,17 +101,17 @@ export async function emptyOrgRefusal(input: Pick<CommandInput, 'command'>, run:
       someone = undefined;
     }
     if (someone !== undefined) {
-      return new CliRefusal(said, { why: `Nobody active is in program ${program}, so the sale has no one to credit. Nothing was made.`, fixLead: 'Enroll someone with', fix: input.command(`collaborator-programs create -d collaboratorId=${someone} -d programId=${program}`), fixWords: 'and run this again' });
+    return new CliRefusal(said, { why: `Nobody active is in program ${program}, so the transaction has no one to credit. Nothing was made.`, fixLead: 'Enroll someone with', fix: input.command(`collaborator-programs create -d collaboratorId=${someone} -d programId=${program}`), fixWords: 'and run this again' });
     }
   }
   if (error.code === 'no_collaborator') {
-    return new CliRefusal(said, { why: 'The sale has no one to credit, so nothing was made.', fixLead: 'Make sample collaborators in every active program with', fix: input.command('seed'), fixWords: 'and run this again' });
+    return new CliRefusal(said, { why: 'The transaction has no one to credit, so nothing was made.', fixLead: 'Make sample collaborators in every active program with', fix: input.command('seed'), fixWords: 'and run this again' });
   }
   if (error.code === 'collaborator_not_enrolled' && body.collaboratorId !== undefined && Number.isInteger(program)) {
     return new CliRefusal(said, { why: 'Only someone in the program can earn in it. Nothing was made.', fixLead: 'Enroll them with', fix: input.command(`collaborator-programs create -d collaboratorId=${body.collaboratorId} -d programId=${program}`), fixWords: 'and run this again' });
   }
   if (error.code === 'no_sale') {
-    return new CliRefusal(said, { why: 'A refund undoes a sale, and there is none to undo. Nothing was made.', fixLead: 'Make one with', fix: input.command('trigger sale'), fixWords: 'first' });
+    return new CliRefusal(said, { why: 'A refund undoes a transaction, and there is none to undo. Nothing was made.', fixLead: 'Make one with', fix: input.command('trigger transaction'), fixWords: 'first' });
   }
   return undefined;
 }

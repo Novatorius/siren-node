@@ -7,7 +7,7 @@ import { reply } from './http-fakes';
 /*
  * Review round 7 (Source 17098), C7-n1: explain read a tell whose sends
  * failed as "sending", where the request list read "send failed", since
- * explain read the sends of the sale's own ask alone. The sale is 7661
+ * explain read the sends of the transaction's own ask alone. The transaction is 7661
  * from explain-r6.json, answered by hand, and the tell is about its
  * conversion 5689, with the failed send round 7's tell 349ed86d had.
  */
@@ -42,7 +42,7 @@ const explain = async (tellAttempts: unknown[]) => {
     h.http.requests.push(request);
     return answer(request);
   };
-  expect(await h.run(['explain', 'sale', '7661', '--base-url', UAT]), h.err()).toBe(0);
+  expect(await h.run(['explain', 'transaction', '7661', '--base-url', UAT]), h.err()).toBe(0);
   return h;
 };
 
@@ -62,7 +62,7 @@ describe('review round 7, C7-n1: explain reads a tell by its sends, as the list 
       again.http.requests.push(request);
       return new URL(request.url).pathname.endsWith('/apps/requests') ? reply(200, { requests: [r6.list7661, delivered] }) : base(request);
     };
-    expect(await again.run(['explain', 'sale', '7661', '--base-url', UAT]), again.err()).toBe(0);
+    expect(await again.run(['explain', 'transaction', '7661', '--base-url', UAT]), again.err()).toBe(0);
     expect(again.paths()).not.toContain(`GET /apps/requests/${TELL}`);
     expect(again.out()).toContain('349ed86d  cli-review-r6 · notify (app:73) · tell · delivered · about conversion 5689');
   });

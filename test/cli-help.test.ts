@@ -35,7 +35,7 @@ describe('help: siren --help', () => {
       'REQUESTS',
       'DEVELOPER TOOLS',
       'SANDBOX',
-      'RECIPES',
+      'RECIPE',
       'CONDITION SETS',
       'ENROLLERS',
       'RECORDS',
@@ -67,7 +67,7 @@ describe('help: siren --help', () => {
 
   it('lists every command once, on one line, with its name and a short summary aligned', async () => {
     const text = await helpOf(['--help']);
-    const listed = text.split('\n').filter((line) => /^ {2}((apps|logs|trigger|sandbox|recipes|condition-sets|enrollers) )?[a-z-]+ {2,}\S/.test(line) && !line.trimStart().startsWith('-'));
+    const listed = text.split('\n').filter((line) => /^ {2}((apps|logs|trigger|sandbox|recipe|condition-sets|enrollers) )?[a-z-]+(?: [a-z-]+)? {2,}\S/.test(line) && !line.trimStart().startsWith('-'));
     const names = listed.map((line) => line.trim().split(/ {2,}/)[0]);
     // RECORDS adds `resources` beside its lines with arguments, which the pattern skips.
     expect([...names].sort()).toEqual([...COMMANDS, 'resources'].sort());
@@ -81,9 +81,9 @@ describe('help: siren --help', () => {
     expect(sections(apps)).toEqual(['USAGE', 'APPS', 'REQUESTS']);
     expect(apps).toContain("siren apps <command> --help shows a command's flags and examples.");
     expect(apps).not.toContain('  login');
-    const recipes = await helpOf(['recipes']);
-    expect(sections(recipes)).toEqual(['USAGE', 'RECIPES', 'LEARN MORE']);
-    expect(recipes).toContain("an API key can't use recipes yet");
+    const recipe = await helpOf(['recipe']);
+    expect(sections(recipe)).toEqual(['USAGE', 'RECIPE', 'LEARN MORE']);
+    expect(recipe).toContain("an API key can't use recipes yet");
   });
 });
 

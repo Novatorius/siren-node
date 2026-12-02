@@ -66,7 +66,7 @@ const SENT_TELL = { ...r10.tell788ff2c9, status: 'sent', sendCount: 1 };
 const SENT_ASK = { ...r10.ask15872cf0, status: 'sent', sendCount: 1 };
 
 /** Ask 15872cf0 holding an answer the job parked while program 77 was off, as PR 1188's f58dc03348 shows it. */
-const HELD = { ...r10.ask15872cf0, status: 'needs_attention', sendCount: 0, answeredBy: 'user:1', answeredAt: '2026-11-30T07:14:58+00:00', answer: { outcome: 'none' }, lastError: "The program this sale waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, then send this again." };
+const HELD = { ...r10.ask15872cf0, status: 'needs_attention', sendCount: 0, answeredBy: 'user:1', answeredAt: '2026-11-30T07:14:58+00:00', answer: { outcome: 'none' }, lastError: "The program this transaction waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, then send this again." };
 const OFF_APP = { ...r10.app43WithNotify, status: 'inactive' };
 const flat = (text: string) => text.replace(/\n {2,}/g, ' ');
 const ASK_ROW = { id: r10.ask15872cf0.id, mode: 'ask', feature: 'app:95', saleId: 7794 };
@@ -75,7 +75,7 @@ const archive = (rows: Array<Record<string, unknown>>, count = rows.length) => (
   request.method === 'PUT' && path === `/apps/${KEY}` ? reply(409, { error: { message: 'Open app requests wait on this feature.', code: 'app_requests_waiting', context: { reason: 'archive_feature', count, requests: rows } } }) : undefined;
 const all = (h: { out: () => string; err: () => string }) => flat(`${h.out()}${h.err()}`);
 const resendRefused = (code: string, next: string) => (request: HttpRequest, path: string) =>
-  request.method === 'POST' && path.endsWith('/resend') ? reply(409, { error: { message: 'Siren: The program this sale waits on is off.', code, context: { next, status: 'needs_attention', reason: code } } }) : undefined;
+  request.method === 'POST' && path.endsWith('/resend') ? reply(409, { error: { message: 'Siren: The program this transaction waits on is off.', code, context: { next, status: 'needs_attention', reason: code } } }) : undefined;
 
 describe("review round 15, R15-1: the held words only for an ask that holds an answer", () => {
   for (const [code, next, programs, plain] of [
@@ -108,7 +108,7 @@ describe("review round 15, R15-1: the held words only for an ask that holds an a
 });
 
 describe('review round 15, R15-n1: a held answer whose program is on leads with where it stands', () => {
-  const STALE = { ...HELD, lastError: "The program this sale waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, and Siren applies it within a few minutes, or send this again to apply it at once." };
+  const STALE = { ...HELD, lastError: "The program this transaction waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, and Siren applies it within a few minutes, or send this again to apply it at once." };
 
   it('the view says it holds an answer Siren applies soon, not that the program is off', async () => {
     const h = live(siren(ON_APP, [STALE], ACTIVE));

@@ -135,7 +135,7 @@ describe('review round 3, C3-12: the lean cuts', () => {
   it("recipes catalog with Beacon down says the two sentences that carry it", async () => {
     const h = harness([reply(502, { error: { message: 'Could not load recipes from Beacon.', context: { type: 'BEACON_UNAVAILABLE' } } })]);
     h.signedIn();
-    expect(await h.run(['recipes', 'catalog'])).toBe(1);
+    expect(await h.run(['recipe', 'catalog'])).toBe(1);
     expect(h.err()).toContain('Only the catalog needs Beacon.');
     expect(h.err()).toContain('Try the catalog again in a few minutes.');
     expect(h.err()).not.toContain('work as before');
@@ -188,7 +188,7 @@ describe('review round 3, the small findings on pkt/cli-lean', () => {
     expect(h.out()).toBe('conversion 5679 updated in Acme (3), sandbox.\n');
   });
 
-  it('C3-n24: obligations list asks for the program of each reward', async () => {
+  it('C3-n24: obligations list asks for the program of each obligation', async () => {
     const h = harness([reply(200, { items: [], total: 0, page: 1, perPage: 50, totalPages: 1 })]);
     h.signedIn();
     expect(await h.run(['obligations', 'list'])).toBe(0);

@@ -458,7 +458,7 @@ export async function create(input: CommandInput): Promise<number> {
     headline: '',
     rows,
     next: [
-      { text: style.command(input.command(`seed --org ${slug} --sales 50`)), aside: 'sample sales' },
+      { text: style.command(input.command(`seed --org ${slug} --transactions 50`)), aside: 'sample transactions' },
       ...(copiedApps.length === 0
         ? []
         : [{ text: style.command(input.command(`listen --org ${slug}${copiedApps.length === 1 ? ` --app ${clean(copiedApps[0]!.key)}` : ''}`)), aside: 'asks, here' }]),
@@ -579,7 +579,7 @@ export async function reset(input: CommandInput): Promise<number> {
         ...(rest > 0 ? [['Also', `${counted(rest, 'row', 'rows')} ${style.dim('of balances, opportunities, holds, mappings')}`] as const] : []),
         ['Kept', 'programs, apps, collaborators, groups, settings'],
       ],
-      next: [{ text: style.command(input.command(`seed${org.flag} --sales 50`)), aside: 'sample sales' }],
+      next: [{ text: style.command(input.command(`seed${org.flag} --transactions 50`)), aside: 'sample transactions' }],
     });
   return 0;
 }

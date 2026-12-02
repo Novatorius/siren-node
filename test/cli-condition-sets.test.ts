@@ -116,10 +116,10 @@ describe('siren condition-sets matches', () => {
     const usd = { code: 'USD', symbol: '$', symbolPosition: 'before', scale: 2, decimalPlaces: 2, type: 'monetary', isDefault: true };
     const h = signedIn([reply(200, { count: 15, more: false }), reply(200, recorded.conditions), reply(200, [usd])], { stdin: JSON.stringify({ name: 'Owed', conditions }) });
     expect(await h.run(['condition-sets', 'matches', '-']), h.err()).toBe(0);
-    expect(h.out()).toBe('15 people would match this condition now:\n  Has at least $50.00 USD unpaid\n');
+    expect(h.out()).toBe('15 people would match this condition now:\n  Has at least $50.00 unpaid\n');
     const json = signedIn([reply(200, { count: 15, more: false }), reply(200, recorded.conditions), reply(200, [usd])], { stdin: JSON.stringify({ name: 'Owed', conditions }) });
     expect(await json.run(['condition-sets', 'matches', '-', '--json']), json.err()).toBe(0);
-    expect(JSON.parse(json.out())).toEqual({ count: 15, more: false, conditions: [{ id: 'unpaid_balance', args: { amount: 5000, currency: 'USD' }, text: 'Has at least $50.00 USD unpaid' }] });
+    expect(JSON.parse(json.out())).toEqual({ count: 15, more: false, conditions: [{ id: 'unpaid_balance', args: { amount: 5000, currency: 'USD' }, text: 'Has at least $50.00 unpaid' }] });
   });
 
   it('prints the count and the people as JSON with --json', async () => {

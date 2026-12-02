@@ -59,7 +59,7 @@
         "kind": "incentiveResolver",
         "term": "incentive resolver",
         "name": "Attribution model",
-        "description": "Siren asks the app how to split a program's reward among the collaborators a sale or lead converted, when the program picks this resolver.",
+        "description": "Siren asks the app how to split a program's obligation among the collaborators a transaction or lead converted, when the program picks this resolver.",
         "mode": "ask",
         "direction": "in"
     },
@@ -67,7 +67,7 @@
         "kind": "transactionFilter",
         "term": "transaction compiler",
         "name": "Transaction filter",
-        "description": "Siren asks the app which of a sale's lines count, once per sale for each program or distributor that picks this filter.",
+        "description": "Siren asks the app which of a transaction's lines count, once per transaction for each program or distributor that picks this filter.",
         "mode": "ask",
         "direction": "in"
     },
@@ -75,7 +75,7 @@
         "kind": "incentiveType",
         "term": "incentive type",
         "name": "Incentive structure",
-        "description": "Siren asks the app which engagements a sale, lead or renewal converts on a program that picks this structure, and the reward pool they share.",
+        "description": "Siren asks the app which engagements a transaction, lead or renewal converts on a program that picks this structure, and the obligation pool they share.",
         "mode": "ask",
         "direction": "in"
     },
@@ -99,7 +99,7 @@
         "kind": "programGroupSorter",
         "term": "group sorter",
         "name": "Program group structure",
-        "description": "Siren asks the app which program of a program group a sale or lead tries first, when the group picks this structure.",
+        "description": "Siren asks the app which program of a program group a transaction or lead tries first, when the group picks this structure.",
         "mode": "ask",
         "direction": "in"
     },

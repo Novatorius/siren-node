@@ -23,13 +23,13 @@ import { reply } from './http-fakes';
  * in what Siren's next code names for its status. Every request
  * state runs through the three views that name it, `siren apps requests`
  * (the list), `siren apps requests <id>` (the request view) and `siren
- * explain sale` (its Apps row), and each cell is the exact line that view
+ * explain transaction` (its Apps row), and each cell is the exact line that view
  * prints. Each fix round so far made the next round's rough finding by
  * changing one view's word for one state: C6-2's fix made C7-1. A change
  * that moves any cell has to change this table on purpose, and the test
  * also checks that the three views say the same word for each state.
  *
- * The requests are ask 488bcfb6 about sale 7658 (explain-r6.json, as round
+ * The requests are ask 488bcfb6 about transaction 7658 (explain-r6.json, as round
  * 6's review saved it from PR 1188's preview), in each state Siren writes.
  * The sends are the ones r7-work/cases.py merged through relay2.py in round
  * 7 (review-r7.json): f1, a send whose five tries failed on a host that
@@ -67,7 +67,7 @@ interface StateCase {
   feature?: 'active' | 'archived';
   /** Program 48 as Siren answers it, when it pays another way than through the app (review round 8, C8-2). */
   program?: Record<string, unknown>;
-  /** The sale's chain, when it isn't the one with Siren still deciding (review round 9). */
+  /** The transaction's chain, when it isn't the one with Siren still deciding (review round 9). */
   chain?: Record<string, unknown>;
   /** Program 48 purged, so Siren answers 404 for it (review round 10, C10-2). */
   purged?: boolean;
@@ -75,20 +75,20 @@ interface StateCase {
   deletedFeature?: string;
 }
 
-/** Program 48 after it left the app for 10% of each sale, as program 58 did in round 8. */
+/** Program 48 after it left the app for 10% of each transaction, as program 58 did in round 8. */
 const PERCENT = { ...r6.program48, incentiveType: { id: 'saleTransactionPercentage', name: 'Percentage of Transaction' }, incentiveTypeArgs: { activeConversionTypes: '["sale"]', transactionPercent: '10' } };
 const ARCHIVED_NOTE = 'CLI review r6 pays is archived, so Siren stopped asking. Put it back in siren.app.json and run apps apply, then send this again.';
 /** Program 48 once it is deleted, as Siren keeps a deleted program (review round 9, C9-2). */
 const DELETED = { ...r6.program48, status: 'deleted' };
-/** Sale 7658's chain once Siren set the sale aside after a hand answer (review round 9, C9-2, as sale 7753 read). */
+/** Transaction 7658's chain once Siren set the transaction aside after a hand answer (review round 9, C9-2, as transaction 7753 read). */
 const SET_ASIDE = structuredClone(r6.chain7658Deciding);
 SET_ASIDE.chains[0].paths[0].notCredited = 'app_set_aside';
 SET_ASIDE.chains[0].outcome = 'none';
-/** Sale 7658's chain with conversion 5697 approved, the conversion round 9's held tell 529036fb was about. */
+/** Transaction 7658's chain with conversion 5697 approved, the conversion round 9's held tell 529036fb was about. */
 const CONVERTED = structuredClone(r6.chain7658Deciding);
 CONVERTED.chains[0].paths[0].conversions = [{ id: 5697, status: 'approved', type: 'sale', dateCreated: '2026-11-29T06:54:00+00:00' }];
 /** A tell to notify (app:73) about conversion 5697, held for a person while the app was off (review round 9, C9-n2). */
-/** Sale 7658's chain once a hand answer was applied on a restored, inactive program, as sale 7794 read: the engagement lost. */
+/** Transaction 7658's chain once a hand answer was applied on a restored, inactive program, as transaction 7794 read: the engagement lost. */
 const LOST = structuredClone(r6.chain7658Deciding);
 delete LOST.chains[0].paths[0].notCredited;
 LOST.chains[0].paths[0].state = 'lost';
@@ -108,8 +108,8 @@ const CASES: StateCase[] = [
   // As ask 1bb31eb7 was in round 7 (C7-1): its send failed, then the app was turned off and Siren held it for a person.
   { name: 'held while the app is off', app: 'inactive', request: { status: 'needs_attention', sendCount: 1, lastError: r7.turnedOff, attempts: [failedOnce] } },
   { name: 'answered by the app', request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'app:31', answeredAt: '2026-11-29T06:54:30+00:00', attempts: [d1] } },
-  { name: 'answered by hand, with a reward', request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', lastError: r7.turnedOff, attempts: [failedOnce] } },
-  { name: 'answered by hand, with no reward', request: { status: 'applied', sendCount: 1, answer: { outcome: 'none' }, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', attempts: [failedOnce] } },
+  { name: 'answered by hand, with a obligation', request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', lastError: r7.turnedOff, attempts: [failedOnce] } },
+  { name: 'answered by hand, with no obligation', request: { status: 'applied', sendCount: 1, answer: { outcome: 'none' }, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', attempts: [failedOnce] } },
   { name: 'closed by a person', request: { status: 'dropped', sendCount: 1, lastError: r7.closedNote, attempts: [failedOnce] } },
   { name: 'set aside or timed out', request: { status: 'dropped', sendCount: 2, lastError: "Dropped: the app didn't answer within 24 hours.", attempts: [f2, d1] } },
   { name: "the app's feature archived", feature: 'archived', request: { status: 'needs_attention', sendCount: 1, lastError: ARCHIVED_NOTE, attempts: [d1] } },
@@ -117,13 +117,13 @@ const CASES: StateCase[] = [
   // Review round 8, C8-2: ask 0444827d, answered by hand after its program left the app, which Siren applied by the program's rule.
   { name: 'answered by hand, after the program left the app', program: PERCENT, request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', attempts: [failedOnce] } },
   // Review round 8, C8-2: the same ask once Siren refuses that answer, from PR 1188's 289fa1603d: it drops the ask with
-  // AppWaitLimits' note and sets the sale aside.
+  // AppWaitLimits' note and sets the transaction aside.
   { name: 'an answer refused after the program left the app', feature: 'archived', program: PERCENT, request: { status: 'dropped', sendCount: 1, lastError: 'Dropped: its program no longer pays through the app, so Siren stopped waiting.', attempts: [failedOnce] } },
   // Review round 9, C9-1: asks d5308966 and 068b2570, held while the app was off, in the minutes after program 63 moved
-  // to 10% of each sale and before Siren's pass dropped them.
+  // to 10% of each transaction and before Siren's pass dropped them.
   { name: 'held for a person after the program left the app', app: 'inactive', program: PERCENT, request: { status: 'needs_attention', sendCount: 0, lastError: r7.turnedOff, attempts: [] } },
-  // Review round 9, C9-2: ask 2f353273, answered by hand after program 65 was deleted, which Siren took and then set the sale aside.
-  { name: 'answered by hand after the program was deleted, the sale set aside', app: 'inactive', program: DELETED, chain: SET_ASIDE, request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', lastError: r7.turnedOff, attempts: [failedOnce] } },
+  // Review round 9, C9-2: ask 2f353273, answered by hand after program 65 was deleted, which Siren took and then set the transaction aside.
+  { name: 'answered by hand after the program was deleted, the transaction set aside', app: 'inactive', program: DELETED, chain: SET_ASIDE, request: { status: 'applied', sendCount: 1, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', lastError: r7.turnedOff, attempts: [failedOnce] } },
   // Review round 9, C9-n3: ask 6c8170c9 in the second between a hand answer and Siren applying it, with the app off.
   { name: 'answered by hand while the app is off, not applied yet', app: 'inactive', request: { status: 'answered', sendCount: 1, answer: AWARD, answeredBy: 'user:1', answeredByUser: ADMIN, answeredAt: '2026-11-29T07:00:00+00:00', lastError: r7.turnedOff, attempts: [failedOnce] } },
   // Review round 9, C9-n1: ask 02e1c2f1, held while the app was off, then pays archived.
@@ -155,104 +155,104 @@ const CASES: StateCase[] = [
  */
 const MATRIX: Record<string, [list: string, view: string, explain: string]> = {
   waiting: [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\twaiting',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\twaiting',
     '  State     waiting',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · waiting · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · waiting · about transaction 7658',
   ],
   sending: [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tsending',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tsending',
     '  State     sending',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · sending · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · sending · about transaction 7658',
   ],
   'send failed': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tsend failed',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tsend failed',
     `  State     send failed: ${DNS}`,
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · send failed · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · send failed · about transaction 7658',
   ],
   'failed then delivered': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t2\twaiting',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t2\twaiting',
     '  State     waiting',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · waiting · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · waiting · about transaction 7658',
   ],
   'delivered then failed': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t2\twaiting',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t2\twaiting',
     '  State     waiting',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · waiting · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · waiting · about transaction 7658',
   ],
   'all tries spent': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tsend failed',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tsend failed',
     `  State     send failed: ${DNS}`,
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · send failed · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · send failed · about transaction 7658',
   ],
   'held while the app is off': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tneeds attention',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tneeds attention',
     `  State     needs attention: ${r7.turnedOff}`,
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about transaction 7658',
   ],
   'answered by the app': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tapplied',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tapplied',
     '  State     applied',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about transaction 7658',
   ],
-  'answered by hand, with a reward': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tapplied',
+  'answered by hand, with a obligation': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tapplied',
     '  State     applied',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about transaction 7658',
   ],
-  'answered by hand, with no reward': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tapplied',
+  'answered by hand, with no obligation': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tapplied',
     '  State     applied',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about transaction 7658',
   ],
   'closed by a person': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tdropped',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tdropped',
     '  State     dropped',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropped · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropped · about transaction 7658',
   ],
   'set aside or timed out': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t2\tdropped',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t2\tdropped',
     '  State     dropped',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropped · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropped · about transaction 7658',
   ],
   "the app's feature archived": [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tneeds attention',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tneeds attention',
     '  State     needs attention: CLI review r6 pays is archived, so Siren stopped asking. Put it back in siren.app.json and run apps apply, then send this again.',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about transaction 7658',
   ],
   'the app deleted': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tapp 31\tapp:74\tsale 7658\t1\tapplied',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tapp 31\tapp:74\ttransaction 7658\t1\tapplied',
     '  State     applied',
-    '  488bcfb6  a deleted app · app:74 · ask · applied · about sale 7658',
+    '  488bcfb6  a deleted app · app:74 · ask · applied · about transaction 7658',
   ],
   'answered by hand, after the program left the app': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tapplied',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tapplied',
     '  State     applied',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about transaction 7658',
   ],
   'an answer refused after the program left the app': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tdropped',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tdropped',
     '  State     dropped',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropped · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropped · about transaction 7658',
   ],
   'held for a person after the program left the app': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tdropping',
-    '  State     dropping: Program 48 pays another way now, so Siren drops this ask, and its sale earns nothing from the app.',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropping · about sale 7658',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t0\tdropping',
+    '  State     dropping: Program 48 pays another way now, so Siren drops this ask, and its transaction creates no obligation from the app.',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropping · about transaction 7658',
   ],
-  'answered by hand after the program was deleted, the sale set aside': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tapplied',
+  'answered by hand after the program was deleted, the transaction set aside': [
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tapplied',
     '  State     applied',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about transaction 7658',
   ],
   'answered by hand while the app is off, not applied yet': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\tanswered',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\tanswered',
     '  State     answered',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · answered · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · answered · about transaction 7658',
   ],
   'held while the app is off and its feature archived': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tneeds attention',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t0\tneeds attention',
     `  State     needs attention: ${r7.turnedOff}`,
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about transaction 7658',
   ],
   'a held tell whose feature no record picks': [
     '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tnotify\tconversion 5697\t0\tneeds attention',
@@ -260,19 +260,19 @@ const MATRIX: Record<string, [list: string, view: string, explain: string]> = {
     '  488bcfb6  cli-review-r6 · notify (app:73) · tell · needs attention · about conversion 5697',
   ],
   'held while its program is in the trash': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tneeds attention',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t0\tneeds attention',
     '  State     needs attention: Program 48 is in the trash, so Siren holds this ask and takes no answer for it. Restore the program and turn it on, then answer it.',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about transaction 7658',
   ],
   'held after its program was purged': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tdropping',
-    '  State     dropping: Program 48 is deleted, so Siren drops this ask, and its sale earns nothing from the app.',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropping · about sale 7658',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t0\tdropping',
+    '  State     dropping: Program 48 is deleted, so Siren drops this ask, and its transaction creates no obligation from the app.',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropping · about transaction 7658',
   ],
   'dropped after its program was purged': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tdropped',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t0\tdropped',
     '  State     dropped',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropped · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · dropped · about transaction 7658',
   ],
   'a held tell whose feature Siren deleted': [
     '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tapp:73\tconversion 5697\t0\tneeds attention',
@@ -280,30 +280,30 @@ const MATRIX: Record<string, [list: string, view: string, explain: string]> = {
     '  488bcfb6  cli-review-r6 · app:73 · tell · needs attention · about conversion 5697',
   ],
   'answered by hand on a restored, inactive program': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tapplied',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t0\tapplied',
     '  State     applied',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · applied · about transaction 7658',
   ],
   'sent while its program is in the trash': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\twaiting',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\twaiting',
     "  State     waiting: Program 48 is in the trash, so Siren holds this ask and takes no answer for it. Restore the program and turn it on. Siren then waits for the app's answer.",
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · waiting · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · waiting · about transaction 7658',
   ],
   'held while its program is off': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t0\tneeds attention',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t0\tneeds attention',
     '  State     needs attention: Program 48 is off, so Siren holds this ask and takes no answer for it, since an answer would pay nothing. Turn the program on, then answer it.',
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about transaction 7658',
   ],
   'sent while its program is off': [
-    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\tsale 7658\t1\twaiting',
+    '488bcfb6\t2026-11-29T06:54:00+00:00\tcli-review-r6\tpays\ttransaction 7658\t1\twaiting',
     "  State     waiting: Program 48 is off, so Siren holds this ask and takes no answer for it, since an answer would pay nothing. Turn the program on. Siren then waits for the app's answer.",
-    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · waiting · about sale 7658',
+    '  488bcfb6  cli-review-r6 · pays (app:74) · ask · waiting · about transaction 7658',
   ],
 };
 
 const json = (body: unknown): HttpResponse => reply(200, body);
 
-/** Siren for one state, by path: the request, its list rows, the app, and what explain reads about sale 7658. */
+/** Siren for one state, by path: the request, its list rows, the app, and what explain reads about transaction 7658. */
 function sirenFor(state: StateCase): (request: HttpRequest) => HttpResponse {
   const detail = { ...base, ...state.request };
   const { data: _data, answer: _answer, answeredByUser: _user, attempts, ...row } = detail as Record<string, unknown>;
@@ -359,7 +359,7 @@ async function run(state: StateCase, argv: string[]): Promise<string> {
 async function cells(state: StateCase): Promise<[string, string, string]> {
   const list = (await run(state, ['apps', 'requests', '--all'])).split('\n').find((line) => line.startsWith('488bcfb6\t')) ?? '(no row)';
   const view = (await run(state, ['apps', 'requests', ID])).split('\n').find((line) => line.startsWith('  State')) ?? '(no State line)';
-  const explain = (await run(state, ['explain', 'sale', '7658'])).split('\n').find((line) => line.startsWith('  488bcfb6  ')) ?? '(no Apps row)';
+  const explain = (await run(state, ['explain', 'transaction', '7658'])).split('\n').find((line) => line.startsWith('  488bcfb6  ')) ?? '(no Apps row)';
   return [list, view, explain];
 }
 
@@ -383,15 +383,15 @@ describe('the request state matrix: every state, in the list, the request view a
 });
 
 /*
- * Review round 8, C8-2: explain's rule line for a reward an answer named,
- * one cell for each way the answered amount and the reward can stand. The
- * sale is 7661 from explain-r6.json, a $5.00 sale whose ask d30112d0 was
+ * Review round 8, C8-2: explain's rule line for a obligation an answer named,
+ * one cell for each way the answered amount and the obligation can stand. The
+ * transaction is 7661 from explain-r6.json, a $5.00 transaction whose ask d30112d0 was
  * answered with a pool of 250. Each cell is the exact line explain prints.
  */
 interface RuleCase {
   name: string;
-  /** The reward Siren made, in cents. */
-  reward: number;
+  /** The obligation Siren made, in cents. */
+  obligation: number;
   /** Who answered: the app or admin@siren-uat.local. */
   by: 'app' | 'hand';
   program: Record<string, unknown>;
@@ -400,27 +400,27 @@ interface RuleCase {
 }
 
 const RULE_CASES: RuleCase[] = [
-  { name: 'answered by the app, applied as answered', reward: 250, by: 'app', program: r6.program48, pool: 250 },
-  { name: 'answered by hand, applied as answered', reward: 250, by: 'hand', program: r6.program48, pool: 250 },
-  { name: 'answered by hand, applied as answered, the program moved on after', reward: 250, by: 'hand', program: PERCENT, pool: 250 },
-  { name: "answered by hand, the program's rate applied", reward: 50, by: 'hand', program: PERCENT, pool: 250 },
-  { name: "answered by the app, the program's rate applied", reward: 50, by: 'app', program: PERCENT, pool: 250 },
-  { name: 'answered by hand, another amount applied, the program still the app', reward: 50, by: 'hand', program: r6.program48, pool: 250 },
+  { name: 'answered by the app, applied as answered', obligation: 250, by: 'app', program: r6.program48, pool: 250 },
+  { name: 'answered by hand, applied as answered', obligation: 250, by: 'hand', program: r6.program48, pool: 250 },
+  { name: 'answered by hand, applied as answered, the program moved on after', obligation: 250, by: 'hand', program: PERCENT, pool: 250 },
+  { name: "answered by hand, the program's rate applied", obligation: 50, by: 'hand', program: PERCENT, pool: 250 },
+  { name: "answered by the app, the program's rate applied", obligation: 50, by: 'app', program: PERCENT, pool: 250 },
+  { name: 'answered by hand, another amount applied, the program still the app', obligation: 50, by: 'hand', program: r6.program48, pool: 250 },
 ];
 
 const RULES: Record<string, string> = {
-  'answered by the app, applied as answered': 'CLI review r6 decided $2.50 USD for CLI review r6 (program 48) in request d30112d0.',
-  'answered by hand, applied as answered': 'admin@siren-uat.local set $2.50 USD by hand for CLI review r6 (program 48) in request d30112d0.',
-  'answered by hand, applied as answered, the program moved on after': 'admin@siren-uat.local set $2.50 USD by hand for CLI review r6 (program 48) in request d30112d0.',
+  'answered by the app, applied as answered': 'CLI review r6 decided $2.50 for CLI review r6 (program 48) in request d30112d0.',
+  'answered by hand, applied as answered': 'admin@siren-uat.local set $2.50 by hand for CLI review r6 (program 48) in request d30112d0.',
+  'answered by hand, applied as answered, the program moved on after': 'admin@siren-uat.local set $2.50 by hand for CLI review r6 (program 48) in request d30112d0.',
   "answered by hand, the program's rate applied":
-    'admin@siren-uat.local answered $2.50 USD by hand in request d30112d0. Siren gave $0.50 USD, since CLI review r6 (program 48) pays 10% of each sale now and no longer pays through the app.',
-  "answered by the app, the program's rate applied": 'CLI review r6 answered $2.50 USD in request d30112d0. Siren gave $0.50 USD, since CLI review r6 (program 48) pays 10% of each sale now and no longer pays through the app.',
-  'answered by hand, another amount applied, the program still the app': "admin@siren-uat.local answered $2.50 USD by hand in request d30112d0. Siren's reward for CLI review r6 (program 48) is $0.50 USD.",
+    'admin@siren-uat.local answered $2.50 by hand in request d30112d0. Siren gave $0.50, since CLI review r6 (program 48) pays 10% of each transaction now and no longer pays through the app.',
+  "answered by the app, the program's rate applied": 'CLI review r6 answered $2.50 in request d30112d0. Siren gave $0.50, since CLI review r6 (program 48) pays 10% of each transaction now and no longer pays through the app.',
+  'answered by hand, another amount applied, the program still the app': "admin@siren-uat.local answered $2.50 by hand in request d30112d0. Siren's obligation for CLI review r6 (program 48) is $0.50.",
 };
 
 async function ruleLine(rule: RuleCase): Promise<string> {
   const chain = structuredClone(r6.chain7661);
-  chain.chains[0].paths[0].obligations[0] = { ...chain.chains[0].paths[0].obligations[0], value: rule.reward };
+  chain.chains[0].paths[0].obligations[0] = { ...chain.chains[0].paths[0].obligations[0], value: rule.obligation };
   const hand = rule.by === 'hand';
   const detail = { ...r6.request7661, answeredBy: hand ? 'user:1' : 'app:31', answeredByUser: hand ? ADMIN : null, answer: rule.pool === null ? null : { ...r6.request7661.answer, pool: rule.pool } };
   const h = harness([], { edition: 'production', env: { TZ: 'UTC' } });
@@ -438,11 +438,11 @@ async function ruleLine(rule: RuleCase): Promise<string> {
     if (path === '/apps/award-waits') return json({ data: [] });
     return reply(404, { error: { message: `The matrix's Siren has no ${request.method} ${path}.` } });
   };
-  expect(await h.run(['explain', 'sale', '7661', '--base-url', UAT, '--json']), h.err()).toBe(0);
+  expect(await h.run(['explain', 'transaction', '7661', '--base-url', UAT, '--json']), h.err()).toBe(0);
   return (JSON.parse(h.out()) as { rules: Array<{ text: string }> }).rules[0]!.text;
 }
 
-describe("the request state matrix: explain's rule line for an answered reward", () => {
+describe("the request state matrix: explain's rule line for an answered obligation", () => {
   it('has a cell for each case', () => {
     expect(RULE_CASES.map((rule) => rule.name)).toEqual(Object.keys(RULES));
     expect(Object.values(MATRIX).flat().length + Object.keys(RULES).length).toBe(93);
@@ -470,19 +470,19 @@ describe("the request state matrix: explain's rule line for an answered reward",
 const NEXT = (words: string) => `siren ${words} --base-url ${UAT} --live`;
 const ROUND_9: Record<string, { summary: string; next: string[] }> = {
   'held for a person after the program left the app': {
-    summary: "CLI review r6 was to decide this sale's reward, but its program pays another way now, so Siren drops the request, and the sale earns nothing from the app.",
+    summary: "CLI review r6 was to decide this transaction's obligation, but its program pays another way now, so Siren drops the request, and the transaction creates no obligation from the app.",
     next: [],
   },
-  'answered by hand after the program was deleted, the sale set aside': {
-    summary: 'This sale earned no reward. admin@siren-uat.local answered $2.50 USD by hand in request 488bcfb6, but CLI review r6 (program 48) is deleted, so Siren set the sale aside and paid nothing.',
+  'answered by hand after the program was deleted, the transaction set aside': {
+    summary: 'This transaction created no obligation. admin@siren-uat.local answered $2.50 by hand in request 488bcfb6, but CLI review r6 (program 48) is deleted, so Siren set the transaction aside and paid nothing.',
     next: [],
   },
   'answered by hand while the app is off, not applied yet': {
-    summary: "CLI review r6 decides this sale's reward. admin@siren-uat.local answered its request by hand, and Siren is applying the answer.",
+    summary: "CLI review r6 decides this transaction's obligation. admin@siren-uat.local answered its request by hand, and Siren is applying the answer.",
     next: [],
   },
   'held while the app is off and its feature archived': {
-    summary: "CLI review r6 decides this sale's reward, but it is off and its feature is archived, so Siren holds the request for you. Bring the feature back and turn the app on, then send the request again.",
+    summary: "CLI review r6 decides this transaction's obligation, but it is off and its feature is archived, so Siren holds the request for you. Bring the feature back and turn the app on, then send the request again.",
     next: [NEXT('apps apply'), NEXT('apps on cli-review-r6'), NEXT('apps resend 488bcfb6')],
   },
 };
@@ -491,7 +491,7 @@ describe("the request state matrix: explain's summary and next steps for round 9
   for (const [name, want] of Object.entries(ROUND_9)) {
     it(name, async () => {
       const state = CASES.find((one) => one.name === name)!;
-      const said = JSON.parse(await run(state, ['explain', 'sale', '7658', '--json'])) as { summary: string; next: string[] };
+      const said = JSON.parse(await run(state, ['explain', 'transaction', '7658', '--json'])) as { summary: string; next: string[] };
       expect({ summary: said.summary, next: said.next }).toEqual(want);
     });
   }
@@ -533,20 +533,20 @@ const ROUND_10: Record<string, { summary: string; next: string[] }> = {
   // Review round 11: the last sentence and the last step are what Siren's next code, restore_turn_on_answer, names for
   // a held ask, so the steps end in the answer itself, where round 10 ended in the request view.
   'held while its program is in the trash': {
-    summary: "CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is in the trash, so Siren holds the request and takes no answer for it. Restore the program and turn it on, then answer it.",
+    summary: "CLI review r6 decides this transaction's obligation, but CLI review r6 (program 48) is in the trash, so Siren holds the request and takes no answer for it. Restore the program and turn it on, then answer it.",
     next: [NEXT('programs bulk restore 48 --yes'), NEXT('programs update 48 -d status=active'), NEXT(`apps answer 488bcfb6 --body '{"outcome":"none"}'`)],
   },
   'held after its program was purged': {
-    summary: "CLI review r6 was to decide this sale's reward, but CLI review r6 (program 48) is deleted, so Siren drops the request, and the sale earns nothing from the app.",
+    summary: "CLI review r6 was to decide this transaction's obligation, but CLI review r6 (program 48) is deleted, so Siren drops the request, and the transaction creates no obligation from the app.",
     next: [],
   },
   'dropped after its program was purged': {
-    summary: 'This sale earned no reward. Siren dropped request 488bcfb6 when CLI review r6 (program 48) was deleted, so it set the sale aside.',
+    summary: 'This transaction created no obligation. Siren dropped request 488bcfb6 when CLI review r6 (program 48) was deleted, so it set the transaction aside.',
     next: [],
   },
   // Review round 11, R11-2: explain said no engagement won it. The cause is the program, off when the answer came.
   'answered by hand on a restored, inactive program': {
-    summary: 'This sale earned no reward. admin@siren-uat.local answered $2.50 USD by hand in request 488bcfb6, but CLI review r6 (program 48) is off, so the answer paid nothing.',
+    summary: 'This transaction created no obligation. admin@siren-uat.local answered $2.50 by hand in request 488bcfb6, but CLI review r6 (program 48) is off, so the answer paid nothing.',
     next: [],
   },
 };
@@ -555,7 +555,7 @@ describe("the request state matrix: explain's summary and next steps for round 1
   for (const [name, want] of Object.entries(ROUND_10)) {
     it(name, async () => {
       const state = CASES.find((one) => one.name === name)!;
-      const said = JSON.parse(await run(state, ['explain', 'sale', '7658', '--json'])) as { summary: string; next: string[] };
+      const said = JSON.parse(await run(state, ['explain', 'transaction', '7658', '--json'])) as { summary: string; next: string[] };
       expect({ summary: said.summary, next: said.next }).toEqual(want);
     });
   }
@@ -570,18 +570,18 @@ describe("the request state matrix: explain's summary and next steps for round 1
  */
 const ROUND_11: Record<string, { summary: string; next: string[]; lead: string }> = {
   'sent while its program is in the trash': {
-    summary: "CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is in the trash, so Siren holds the request and takes no answer for it. Restore the program and turn it on. Siren then waits for the app's answer.",
+    summary: "CLI review r6 decides this transaction's obligation, but CLI review r6 (program 48) is in the trash, so Siren holds the request and takes no answer for it. Restore the program and turn it on. Siren then waits for the app's answer.",
     next: [NEXT('programs bulk restore 48 --yes'), NEXT('programs update 48 -d status=active')],
     // Review round 12, R12-n3: the summary says Siren then waits for the app, so the lead doesn't.
     lead: 'Run these in turn:',
   },
   'held while its program is off': {
-    summary: "CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is off, so Siren holds the request and takes no answer for it. Turn the program on, then answer it.",
+    summary: "CLI review r6 decides this transaction's obligation, but CLI review r6 (program 48) is off, so Siren holds the request and takes no answer for it. Turn the program on, then answer it.",
     next: [NEXT('programs update 48 -d status=active'), NEXT(`apps answer 488bcfb6 --body '{"outcome":"none"}'`)],
-    lead: 'Run these in turn. The answer gives no reward, so put the award in --body to pay one:',
+    lead: 'Run these in turn. The answer gives no obligation, so put the award in --body to pay one:',
   },
   'sent while its program is off': {
-    summary: "CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is off, so Siren holds the request and takes no answer for it. Turn the program on. Siren then waits for the app's answer.",
+    summary: "CLI review r6 decides this transaction's obligation, but CLI review r6 (program 48) is off, so Siren holds the request and takes no answer for it. Turn the program on. Siren then waits for the app's answer.",
     next: [NEXT('programs update 48 -d status=active')],
     // Review round 12, R12-n3: one command, and the summary already says Siren then waits for the app.
     lead: 'Run this:',
@@ -592,10 +592,10 @@ describe("the request state matrix: explain's summary and next steps for round 1
   for (const [name, want] of Object.entries(ROUND_11)) {
     it(name, async () => {
       const state = CASES.find((one) => one.name === name)!;
-      const said = JSON.parse(await run(state, ['explain', 'sale', '7658', '--json'])) as { summary: string; next: string[] };
+      const said = JSON.parse(await run(state, ['explain', 'transaction', '7658', '--json'])) as { summary: string; next: string[] };
       expect({ summary: said.summary, next: said.next }).toEqual({ summary: want.summary, next: want.next });
       // Review round 11, R11-n1: the lead above the commands never says the summary's last sentence again.
-      const shown = await run(state, ['explain', 'sale', '7658']);
+      const shown = await run(state, ['explain', 'transaction', '7658']);
       expect(shown).toContain(want.lead);
       expect(shown.split('\n').filter((line) => line.includes('Restore the program and turn it on') || line.includes('Turn the program on'))).toHaveLength(1);
     });
@@ -653,7 +653,7 @@ async function refused(state: StateCase, argv: string[], write: (request: HttpRe
 
 const state = (name: string) => CASES.find((one) => one.name === name)!;
 const program = (code: string, next: string, reason?: string) => () =>
-  reply(409, { error: { message: 'Siren: The program this sale waits on is off.', code, context: { next, status: 'needs_attention', ...(reason === undefined ? {} : { reason }) } } });
+  reply(409, { error: { message: 'Siren: The program this transaction waits on is off.', code, context: { next, status: 'needs_attention', ...(reason === undefined ? {} : { reason }) } } });
 const NEXT_CELLS: Array<{ next: string; code: string; state: string; argv: string[]; route: string }> = [
   { next: 'restore_turn_on_answer', code: 'app_request_program_trashed', state: 'held while its program is in the trash', argv: ['apps', 'answer', '488bcfb6', '--body', '{"outcome":"none"}'], route: '/answer' },
   { next: 'restore_turn_on_await_app', code: 'app_request_program_trashed', state: 'sent while its program is in the trash', argv: ['apps', 'answer', '488bcfb6', '--body', '{"outcome":"none"}'], route: '/answer' },
@@ -672,7 +672,7 @@ const NEXT_REFUSALS: Record<string, string> = {
     `siren: Program 48 is in the trash, so Siren took no answer and keeps the ask open. Restore the program and turn it on, then answer it.\n` +
     `siren programs bulk restore 48 --yes${LIVE} restores program 48.\n` +
     `siren programs update 48 -d status=active${LIVE} then turns it on, since a restored program comes back off.\n` +
-    `Then run siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.\n`,
+    `Then run siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE} to answer it with no obligation, or put the award in --body.\n`,
   restore_turn_on_await_app:
     `siren: Program 48 is in the trash, so Siren took no answer and keeps the ask open. Restore the program and turn it on. Siren then waits for the app's answer.\n` +
     `siren programs bulk restore 48 --yes${LIVE} restores program 48.\n` +
@@ -686,7 +686,7 @@ const NEXT_REFUSALS: Record<string, string> = {
   turn_on_answer:
     `siren: Program 48 is off, so Siren took no answer and keeps the ask open. Turn the program on, then answer it.\n` +
     `siren programs update 48 -d status=active${LIVE} turns it on.\n` +
-    `Then run siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.\n`,
+    `Then run siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE} to answer it with no obligation, or put the award in --body.\n`,
   turn_on_await_app:
     `siren: Program 48 is off, so Siren took no answer and keeps the ask open. Turn the program on. Siren then waits for the app's answer.\n` +
     `siren programs update 48 -d status=active${LIVE} turns it on.\n` +
@@ -719,21 +719,21 @@ describe("the request state matrix: Siren's refusal for each next code", () => {
 });
 
 /*
- * PR 1188's bc8adf3bd3: a can't-pay refusal names the program that holds the sale up in `context.program`. Program 48,
+ * PR 1188's bc8adf3bd3: a can't-pay refusal names the program that holds the transaction up in `context.program`. Program 48,
  * the app program, is in the trash, and its group goes on to program 49, which is off, so the steps turn program 49 on
  * and never restore program 48. The message is Siren's for that case, and the tool prints none of it.
  */
-const GROUP_MESSAGE = '"Pay by app" is in the trash, so this sale goes on to "Fallback" in its group, and that program is off.';
+const GROUP_MESSAGE = '"Pay by app" is in the trash, so this transaction goes on to "Fallback" in its group, and that program is off.';
 const GROUP_CELLS: Array<{ next: string; argv: string[]; route: string }> = [
   { next: 'turn_on_answer', argv: ['apps', 'answer', '488bcfb6', '--body', '{"outcome":"none"}'], route: '/answer' },
   { next: 'turn_on_resend', argv: ['apps', 'resend', '488bcfb6'], route: '/resend' },
 ];
-const GROUP_LEAD = 'siren: Program 48 is in the trash, so this sale goes on to program 49 · Fallback in its group, and that program is off, so Siren';
+const GROUP_LEAD = 'siren: Program 48 is in the trash, so this transaction goes on to program 49 · Fallback in its group, and that program is off, so Siren';
 const GROUP_REFUSALS: Record<string, string> = {
   turn_on_answer:
     `${GROUP_LEAD} took no answer and keeps the ask open. Turn the program on, then answer it.\n` +
     `siren programs update 49 -d status=active${LIVE} turns it on.\n` +
-    `Then run siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.\n`,
+    `Then run siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE} to answer it with no obligation, or put the award in --body.\n`,
   turn_on_resend:
     `${GROUP_LEAD} sent nothing and keeps the ask open. Turn the program on, then send it again.\n` +
     `siren programs update 49 -d status=active${LIVE} turns it on.\n` +
@@ -756,22 +756,22 @@ describe("the request state matrix: a group's fallback that is off, named in Sir
 
 describe("the request state matrix: a grouped program's own ask, which no view guesses for", () => {
   // The views read no refusal, so for program 48 in program group 3, in the trash, they name no restore of it. Review
-  // round 12, R12-n1: Siren may pay the sale at another program in the group, and refuses every answer and send while
+  // round 12, R12-n1: Siren may pay the transaction at another program in the group, and refuses every answer and send while
   // that one is off, so the views say so and offer no answer, send or wait. The two cells changed on purpose.
   const grouped = { ...state('held while its program is in the trash'), program: { ...DELETED, programGroupId: 3 } } as StateCase;
-  const GROUPED = "Program 48 is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. If that program is off too, Siren takes no answer for this ask, the app's included, and sends nothing, and an answer it refuses names the program to turn on.";
+  const GROUPED = "Program 48 is in the trash, and it sits in program group 3, so Siren may pay this transaction at another program in that group. If that program is off too, Siren takes no answer for this ask, the app's included, and sends nothing, and an answer it refuses names the program to turn on.";
   it('the view and explain name no restore of program 48', async () => {
     const view = await run(grouped, ['apps', 'requests', ID]);
-    const explain = await run(grouped, ['explain', 'sale', '7658']);
+    const explain = await run(grouped, ['explain', 'transaction', '7658']);
     expect(view.split('\n').find((line) => line.startsWith('  State'))).toBe(`  State     needs attention: ${GROUPED}`);
-    expect(explain.split('\n')[2]).toBe("  CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. If that program is off too, Siren takes no answer for the request, the app's included, and sends nothing, and an answer it refuses names the program to turn on.");
+    expect(explain.split('\n')[2]).toBe("  CLI review r6 decides this transaction's obligation, but CLI review r6 (program 48) is in the trash, and it sits in program group 3, so Siren may pay this transaction at another program in that group. If that program is off too, Siren takes no answer for the request, the app's included, and sends nothing, and an answer it refuses names the program to turn on.");
     expect(`${view}${explain}`).not.toMatch(/[Rr]estore|apps answer|apps resend|apps on|wait for the app/);
   });
 
   it('a sent ask in that group: no wait for the app, and no send', async () => {
     const sent = { ...state('sent while its program is in the trash'), program: { ...DELETED, programGroupId: 3 } } as StateCase;
     const view = await run(sent, ['apps', 'requests', ID]);
-    const explain = JSON.parse(await run(sent, ['explain', 'sale', '7658', '--json'])) as { summary: string; next: string[] };
+    const explain = JSON.parse(await run(sent, ['explain', 'transaction', '7658', '--json'])) as { summary: string; next: string[] };
     expect(view).toContain(GROUPED);
     expect(explain.next).toEqual([]);
     expect(`${view}${explain.summary}`).not.toMatch(/[Rr]estore|apps answer|apps resend|wait for the app|waits for the app/);
@@ -798,7 +798,7 @@ const GUARD_CELLS: Array<{ name: string; argv: string[]; method: string; path: s
 const GUARD_REFUSALS: Record<string, string> = {
   "apps apply, a feature archived":
     `siren: Open app requests wait on this. Nothing changed. Clear each one first:\n` +
-    `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
+    `Ask 488bcfb6 about transaction 7658 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
     `Tell 529036fb to app:73 hasn't reached the app, and cli-review-r6 is off. Turn it on and send the tell again, or close it:\n` +
@@ -808,7 +808,7 @@ const GUARD_REFUSALS: Record<string, string> = {
     `Then run siren apps apply${LIVE} again.\n`,
   "apps delete":
     `siren: cli-review-r6 is still in use, so Siren kept it. It has 2 open requests: 488bcfb6 and 529036fb.\n` +
-    `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
+    `Ask 488bcfb6 about transaction 7658 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
     `Tell 529036fb to app:73 hasn't reached the app, and cli-review-r6 is off. Turn it on and send the tell again, or close it:\n` +
@@ -818,7 +818,7 @@ const GUARD_REFUSALS: Record<string, string> = {
     `Then run siren apps delete cli-review-r6 --yes${LIVE}.\n`,
   "programs update, a move off the app":
     `siren: Open app requests wait on this. Nothing changed. Clear each one first:\n` +
-    `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
+    `Ask 488bcfb6 about transaction 7658 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
     `Tell 529036fb to app:73 hasn't reached the app, and cli-review-r6 is off. Turn it on and send the tell again, or close it:\n` +
@@ -828,7 +828,7 @@ const GUARD_REFUSALS: Record<string, string> = {
     `Then run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
   "programs delete, a purge":
     `siren: Open app requests wait on this. Nothing changed. Clear each one first:\n` +
-    `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
+    `Ask 488bcfb6 about transaction 7658 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
     `Tell 529036fb to app:73 hasn't reached the app, and cli-review-r6 is off. Turn it on and send the tell again, or close it:\n` +
@@ -838,7 +838,7 @@ const GUARD_REFUSALS: Record<string, string> = {
     `Then run siren programs delete 48 --yes${LIVE} again.\n`,
   "raw delete, a purge":
     `siren: Open app requests wait on this. Nothing changed. Clear each one first:\n` +
-    `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
+    `Ask 488bcfb6 about transaction 7658 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
     `Tell 529036fb to app:73 hasn't reached the app, and cli-review-r6 is off. Turn it on and send the tell again, or close it:\n` +
@@ -882,73 +882,73 @@ const R12_CELLS: Array<{ name: string; state: string; argv: string[]; method: st
 const R12_REFUSALS: Record<string, string> = {
   'R12-2, a move with an ask on an off program':
     `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
-    `Ask 488bcfb6 about sale 7658 waits on program 48, which is off, so Siren takes no answer for it yet. Turn the program on, then answer it:\n` +
+    `Ask 488bcfb6 about transaction 7658 waits on program 48, which is off, so Siren takes no answer for it yet. Turn the program on, then answer it:\n` +
     `  siren programs update 48 -d status=active${LIVE}\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
-    `Or close it, which can't be undone and sets the sale aside:\n` +
+    `Or close it, which can't be undone and sets the transaction aside:\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
     `Then run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
   'R12-2, a purge with an ask on a trashed program':
     `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
-    `Ask 488bcfb6 about sale 7658 waits on program 48, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it:\n` +
+    `Ask 488bcfb6 about transaction 7658 waits on program 48, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it:\n` +
     `  siren programs bulk restore 48 --yes${LIVE}\n` +
     `  siren programs update 48 -d status=active${LIVE}\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
-    `Or close it, which can't be undone and sets the sale aside:\n` +
+    `Or close it, which can't be undone and sets the transaction aside:\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
     `If you restore program 48, run the delete below twice: the first run moves it back to the trash, and the second deletes it for good.\n` +
     `Then run siren programs delete 48 --yes${LIVE} again.\n`,
   'R12-3, the raw delete of an app records select':
     `siren: cli-review-r6 is still in use, so Siren kept it. Records still select its features: app:74 (2). It has 1 open request: 488bcfb6.\n` +
-    `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
+    `Ask 488bcfb6 about transaction 7658 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
     `If it is on, run siren apps off cli-review-r6${LIVE} to stop Siren calling it now and keep what it already did. To delete it, change each record that selects those features to another choice, then run siren delete /apps/cli-review-r6 --yes${LIVE}.\n`,
   'R12-n2, six requests on a move':
     `siren: Open app requests wait on this. Nothing changed. Clear each one first:\n` +
-    `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
+    `Ask 488bcfb6 about transaction 7658 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
-    `Ask aaaaaaaa about sale 7900 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `Ask aaaaaaaa about transaction 7900 is open. Answer it if it needs you, as this shows, or close it, which sets the transaction aside:\n` +
     `  siren apps requests aaaaaaaa${READ}\n` +
     `  siren apps close aaaaaaaa --yes${LIVE}\n` +
-    `Ask bbbbbbbb about sale 7901 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `Ask bbbbbbbb about transaction 7901 is open. Answer it if it needs you, as this shows, or close it, which sets the transaction aside:\n` +
     `  siren apps requests bbbbbbbb${READ}\n` +
     `  siren apps close bbbbbbbb --yes${LIVE}\n` +
-    `Ask cccccccc about sale 7902 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `Ask cccccccc about transaction 7902 is open. Answer it if it needs you, as this shows, or close it, which sets the transaction aside:\n` +
     `  siren apps requests cccccccc${READ}\n` +
     `  siren apps close cccccccc --yes${LIVE}\n` +
-    `Ask dddddddd about sale 7903 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `Ask dddddddd about transaction 7903 is open. Answer it if it needs you, as this shows, or close it, which sets the transaction aside:\n` +
     `  siren apps requests dddddddd${READ}\n` +
     `  siren apps close dddddddd --yes${LIVE}\n` +
     `1 more request waits, which siren apps requests --app cli-review-r6${READ} lists.\n` +
     `Once that one is cleared too, run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
   'R12-n1, a grouped ask Siren says to answer':
     `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
-    `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
+    `Ask 488bcfb6 about transaction 7658 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
     `Then run siren programs delete 48 --yes${LIVE} again.\n`,
   "R12-n1, a grouped ask with a program's code":
     `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
-    `Ask 488bcfb6 about sale 7658: Program 48 is in the trash, so Siren pays the sale at another program in program group 3, and that program is off too. Siren takes no answer for it until that program is on, and an answer it refuses names that program. Close it to clear it now, which can't be undone and sets the sale aside:\n` +
+    `Ask 488bcfb6 about transaction 7658: Program 48 is in the trash, so Siren pays the transaction at another program in program group 3, and that program is off too. Siren takes no answer for it until that program is on, and an answer it refuses names that program. Close it to clear it now, which can't be undone and sets the transaction aside:\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
     `Then run siren programs delete 48 --yes${LIVE} again.\n`,
   'R12-n4, six requests on an app delete':
     `siren: cli-review-r6 is still in use, so Siren kept it. It has 6 open requests, which siren apps requests --app cli-review-r6${READ} lists.\n` +
-    `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
+    `Ask 488bcfb6 about transaction 7658 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
-    `Ask aaaaaaaa about sale 7900 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `Ask aaaaaaaa about transaction 7900 is open. Answer it if it needs you, as this shows, or close it, which sets the transaction aside:\n` +
     `  siren apps requests aaaaaaaa${READ}\n` +
     `  siren apps close aaaaaaaa --yes${LIVE}\n` +
-    `Ask bbbbbbbb about sale 7901 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `Ask bbbbbbbb about transaction 7901 is open. Answer it if it needs you, as this shows, or close it, which sets the transaction aside:\n` +
     `  siren apps requests bbbbbbbb${READ}\n` +
     `  siren apps close bbbbbbbb --yes${LIVE}\n` +
-    `Ask cccccccc about sale 7902 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `Ask cccccccc about transaction 7902 is open. Answer it if it needs you, as this shows, or close it, which sets the transaction aside:\n` +
     `  siren apps requests cccccccc${READ}\n` +
     `  siren apps close cccccccc --yes${LIVE}\n` +
-    `Ask dddddddd about sale 7903 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `Ask dddddddd about transaction 7903 is open. Answer it if it needs you, as this shows, or close it, which sets the transaction aside:\n` +
     `  siren apps requests dddddddd${READ}\n` +
     `  siren apps close dddddddd --yes${LIVE}\n` +
     `1 more request waits, which siren apps requests --app cli-review-r6${READ} lists.\n` +
@@ -985,24 +985,24 @@ const R13_CELLS: Array<{ name: string; state: string; kept?: boolean; group?: nu
 const R13_REFUSALS: Record<string, string> = {
   'R13-n1, a grouped ask with the fallback Siren names':
     `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
-    `Ask 488bcfb6 about sale 7658 waits on program 48, which is in the trash, so Siren pays the sale at program 49 · Fallback, the fallback in program group 3, which is off too. Siren takes no answer for it until that program is on. Turn program 49 on, then answer it:\n` +
+    `Ask 488bcfb6 about transaction 7658 waits on program 48, which is in the trash, so Siren pays the transaction at program 49 · Fallback, the fallback in program group 3, which is off too. Siren takes no answer for it until that program is on. Turn program 49 on, then answer it:\n` +
     `  siren programs update 49 -d status=active${LIVE}\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
-    `Or close it, which can't be undone and sets the sale aside:\n` +
+    `Or close it, which can't be undone and sets the transaction aside:\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
     `Then run siren programs delete 48 --yes${LIVE} again.\n`,
   'R13-n1, an ask holding an answer Siren takes no close for':
     `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
-    `Ask 488bcfb6 about sale 7658 waits on program 48 · CLI review r6, which is off, so Siren keeps the answer it holds and doesn't apply it yet. Turn program 48 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:\n` +
+    `Ask 488bcfb6 about transaction 7658 waits on program 48 · CLI review r6, which is off, so Siren keeps the answer it holds and doesn't apply it yet. Turn program 48 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:\n` +
     `  siren programs update 48 -d status=active${LIVE}\n` +
     `  siren apps resend 488bcfb6${LIVE}\n` +
     `Then run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
   'R13-1, a sent ask on a trashed program, on a purge':
     `siren: Open app requests wait on this. Nothing changed. Clear it first:\n` +
-    `Ask 488bcfb6 about sale 7658 waits on program 48, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on. Siren then waits for the app's answer:\n` +
+    `Ask 488bcfb6 about transaction 7658 waits on program 48, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on. Siren then waits for the app's answer:\n` +
     `  siren programs bulk restore 48 --yes${LIVE}\n` +
     `  siren programs update 48 -d status=active${LIVE}\n` +
-    `Or close it, which can't be undone and sets the sale aside:\n` +
+    `Or close it, which can't be undone and sets the transaction aside:\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
     `If you restore program 48, run the delete below twice: the first run moves it back to the trash, and the second deletes it for good.\n` +
     `Then run siren delete /programs/48 --yes${LIVE} again.\n`,
@@ -1015,19 +1015,19 @@ const R13_REFUSALS: Record<string, string> = {
     `Then run siren programs update 48 -d incentiveType=saleTransactionPercentage${LIVE} again.\n`,
   'R13-n3, six requests to two apps':
     `siren: Open app requests wait on this. Nothing changed. Clear each one first:\n` +
-    `Ask 488bcfb6 about sale 7658 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n` +
+    `Ask 488bcfb6 about transaction 7658 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n` +
     `  siren apps answer 488bcfb6 --body '{"outcome":"none"}'${LIVE}\n` +
     `  siren apps close 488bcfb6 --yes${LIVE}\n` +
-    `Ask aaaaaaaa about sale 7900 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `Ask aaaaaaaa about transaction 7900 is open. Answer it if it needs you, as this shows, or close it, which sets the transaction aside:\n` +
     `  siren apps requests aaaaaaaa${READ}\n` +
     `  siren apps close aaaaaaaa --yes${LIVE}\n` +
-    `Ask bbbbbbbb about sale 7901 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `Ask bbbbbbbb about transaction 7901 is open. Answer it if it needs you, as this shows, or close it, which sets the transaction aside:\n` +
     `  siren apps requests bbbbbbbb${READ}\n` +
     `  siren apps close bbbbbbbb --yes${LIVE}\n` +
-    `Ask cccccccc about sale 7902 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `Ask cccccccc about transaction 7902 is open. Answer it if it needs you, as this shows, or close it, which sets the transaction aside:\n` +
     `  siren apps requests cccccccc${READ}\n` +
     `  siren apps close cccccccc --yes${LIVE}\n` +
-    `Ask dddddddd about sale 7903 is open. Answer it if it needs you, as this shows, or close it, which sets the sale aside:\n` +
+    `Ask dddddddd about transaction 7903 is open. Answer it if it needs you, as this shows, or close it, which sets the transaction aside:\n` +
     `  siren apps requests dddddddd${READ}\n` +
     `  siren apps close dddddddd --yes${LIVE}\n` +
     `1 more request waits, which siren apps requests --all${READ} lists.\n` +
@@ -1063,14 +1063,14 @@ describe("the request state matrix: round 13's strand guard cells", () => {
  * 7dfc4579b726 Siren applies it by itself within a few minutes of the program coming on. R14-n1: with the program on
  * and the app off, the send needs no turn-on of the app.
  */
-const KEPT = { answeredBy: 'user:1', answeredAt: '2026-11-30T07:14:58+00:00', answer: { outcome: 'none' }, lastError: "The program this sale waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, and Siren applies it within a few minutes, or send this again to apply it at once." };
+const KEPT = { answeredBy: 'user:1', answeredAt: '2026-11-30T07:14:58+00:00', answer: { outcome: 'none' }, lastError: "The program this transaction waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, and Siren applies it within a few minutes, or send this again to apply it at once." };
 const kept = (name: string) => ({ ...state(name), request: { ...state(name).request, ...KEPT } }) as StateCase;
 const R14_CELLS: Array<{ name: string; state: string; argv: string[] }> = [
   { name: 'R14-1, the view of a held answer on an off program', state: 'held while its program is off', argv: ['apps', 'requests', ID] },
-  { name: 'R14-1, explain of a held answer on an off program', state: 'held while its program is off', argv: ['explain', 'sale', '7658'] },
+  { name: 'R14-1, explain of a held answer on an off program', state: 'held while its program is off', argv: ['explain', 'transaction', '7658'] },
   { name: 'R14-1, the view of a held answer on a program in the trash', state: 'held while its program is in the trash', argv: ['apps', 'requests', ID] },
   { name: 'R14-n1, the view of a held answer with the app off', state: 'held while the app is off', argv: ['apps', 'requests', ID] },
-  { name: 'R14-n1, explain of a held answer with the app off', state: 'held while the app is off', argv: ['explain', 'sale', '7658'] },
+  { name: 'R14-n1, explain of a held answer with the app off', state: 'held while the app is off', argv: ['explain', 'transaction', '7658'] },
 ];
 const R14_VIEWS: Record<string, string> = {
   'R14-1, the view of a held answer on an off program':
@@ -1079,7 +1079,7 @@ const R14_VIEWS: Record<string, string> = {
     `  State     needs attention: Program 48 is off, so Siren keeps the answer this ask holds and doesn't apply it, since it would pay nothing. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
     `  Kind      ask · Incentive structure (incentiveType)\n` +
     `  App       cli-review-r6 · pays (app:74)\n` +
-    `  About     sale 7658\n` +
+    `  About     transaction 7658\n` +
     `  Created   2026-11-29T06:54:00+00:00\n` +
     `  Answer    {"outcome":"none"}\n` +
     `  From      user:1 at 2026-11-30T07:14:58+00:00\n` +
@@ -1092,7 +1092,7 @@ const R14_VIEWS: Record<string, string> = {
     `  program         id 48, name CLI review r6, units USD\n` +
     `  conversionType  sale\n` +
     `  opportunity     id 39798\n` +
-    `  transaction     id 7658, status complete, total $5.00 USD, lines (1)\n` +
+    `  transaction     id 7658, status complete, total $5.00, lines (1)\n` +
     `  binding         null\n` +
     `  engagements\n` +
     `    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n` +
@@ -1100,17 +1100,17 @@ const R14_VIEWS: Record<string, string> = {
     `siren programs update 48 -d status=active${LIVE} turns it on.\n` +
     `siren apps resend 488bcfb6${LIVE} then applies the answer it holds now.\n`,
   'R14-1, explain of a held answer on an off program':
-    `sale 7658 · Order, $5.00 USD\n` +
+    `transaction 7658 · Order, $5.00\n` +
     `\n` +
-    `  CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is off, so Siren keeps the answer the request holds and doesn't apply it. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
+    `  CLI review r6 decides this transaction's obligation, but CLI review r6 (program 48) is off, so Siren keeps the answer the request holds and doesn't apply it. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
     `  Run these in turn:\n` +
     `  siren programs update 48 -d status=active${LIVE}\n` +
     `  siren apps resend 488bcfb6${LIVE}\n` +
     `\n` +
-    `  1  engagement 41647  cli-review-r6@example.com (collaborator 496) on CLI review r6 (program 48), not credited yet\n` +
+    `ORDER\tTYPE\tID\tCOLLABORATOR ID\tCOLLABORATOR NAME\tOUTCOME\tAMOUNT\tREASON\n1\tengagement\t41647\t496\tcli-review-r6@example.com\tcomplete\t\tapp_deciding\n` +
     `\n` +
     `Apps\n` +
-    `  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658\n` +
+    `  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about transaction 7658\n` +
     `  siren apps requests 488bcfb6${READ}\n` +
     `\n` +
     `https://uat.example.com/transactions/7658?org=uat-org\n`,
@@ -1120,7 +1120,7 @@ const R14_VIEWS: Record<string, string> = {
     `  State     needs attention: Program 48 is in the trash, so Siren keeps the answer this ask holds and doesn't apply it. Restore the program and turn it on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\n` +
     `  Kind      ask · Incentive structure (incentiveType)\n` +
     `  App       cli-review-r6 · pays (app:74)\n` +
-    `  About     sale 7658\n` +
+    `  About     transaction 7658\n` +
     `  Created   2026-11-29T06:54:00+00:00\n` +
     `  Answer    {"outcome":"none"}\n` +
     `  From      user:1 at 2026-11-30T07:14:58+00:00\n` +
@@ -1133,7 +1133,7 @@ const R14_VIEWS: Record<string, string> = {
     `  program         id 48, name CLI review r6, units USD\n` +
     `  conversionType  sale\n` +
     `  opportunity     id 39798\n` +
-    `  transaction     id 7658, status complete, total $5.00 USD, lines (1)\n` +
+    `  transaction     id 7658, status complete, total $5.00, lines (1)\n` +
     `  binding         null\n` +
     `  engagements\n` +
     `    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n` +
@@ -1147,7 +1147,7 @@ const R14_VIEWS: Record<string, string> = {
     `  State     needs attention: It holds an answer Siren hasn't applied yet. Siren applies it within a few minutes, or a send applies it now.\n` +
     `  Kind      ask · Incentive structure (incentiveType)\n` +
     `  App       cli-review-r6 · pays (app:74)\n` +
-    `  About     sale 7658\n` +
+    `  About     transaction 7658\n` +
     `  Created   2026-11-29T06:54:00+00:00\n` +
     `  Answer    {"outcome":"none"}\n` +
     `  From      user:1 at 2026-11-30T07:14:58+00:00\n` +
@@ -1161,23 +1161,23 @@ const R14_VIEWS: Record<string, string> = {
     `  program         id 48, name CLI review r6, units USD\n` +
     `  conversionType  sale\n` +
     `  opportunity     id 39798\n` +
-    `  transaction     id 7658, status complete, total $5.00 USD, lines (1)\n` +
+    `  transaction     id 7658, status complete, total $5.00, lines (1)\n` +
     `  binding         null\n` +
     `  engagements\n` +
     `    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n` +
     `\n` +
     `siren apps resend 488bcfb6${LIVE} applies the answer it holds now, or Siren does within a few minutes.\n`,
   'R14-n1, explain of a held answer with the app off':
-    `sale 7658 · Order, $5.00 USD\n` +
+    `transaction 7658 · Order, $5.00\n` +
     `\n` +
-    `  CLI review r6 decides this sale's reward. Its request holds an answer Siren hasn't applied, and Siren applies it within a few minutes, or a send applies it now.\n` +
+    `  CLI review r6 decides this transaction's obligation. Its request holds an answer Siren hasn't applied, and Siren applies it within a few minutes, or a send applies it now.\n` +
     `  Send it to apply the answer now:\n` +
     `  siren apps resend 488bcfb6${LIVE}\n` +
     `\n` +
-    `  1  engagement 41647  cli-review-r6@example.com (collaborator 496) on CLI review r6 (program 48), not credited yet\n` +
+    `ORDER\tTYPE\tID\tCOLLABORATOR ID\tCOLLABORATOR NAME\tOUTCOME\tAMOUNT\tREASON\n1\tengagement\t41647\t496\tcli-review-r6@example.com\tcomplete\t\tapp_deciding\n` +
     `\n` +
     `Apps\n` +
-    `  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658\n` +
+    `  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about transaction 7658\n` +
     `  siren apps requests 488bcfb6${READ}\n` +
     `\n` +
     `https://uat.example.com/transactions/7658?org=uat-org\n`,
@@ -1220,7 +1220,7 @@ const R15_REFUSALS: Record<string, string> = {
   'R15-1, a refused resend of a held answer on an off program':
     `siren: Program 48 is off, so Siren sent nothing and keeps the ask open. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.\nsiren programs update 48 -d status=active${LIVE} turns it on.\nThen run siren apps resend 488bcfb6${LIVE} to apply it now.\n`,
   'R15-n3':
-    `siren: Open app requests wait on this. Nothing changed. Clear it first:\nAsk 488bcfb6 about sale 7658 waits on program 48, which is in the trash, so Siren pays the sale at program 49 · Fallback, the fallback in program group 3, which is off too. Siren keeps the answer it holds and doesn't apply it until that program is on. Turn program 49 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:\n  siren programs update 49 -d status=active${LIVE}\n  siren apps resend 488bcfb6${LIVE}\nThen run siren programs delete 48 --yes${LIVE} again.\n`,
+    `siren: Open app requests wait on this. Nothing changed. Clear it first:\nAsk 488bcfb6 about transaction 7658 waits on program 48, which is in the trash, so Siren pays the transaction at program 49 · Fallback, the fallback in program group 3, which is off too. Siren keeps the answer it holds and doesn't apply it until that program is on. Turn program 49 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:\n  siren programs update 49 -d status=active${LIVE}\n  siren apps resend 488bcfb6${LIVE}\nThen run siren programs delete 48 --yes${LIVE} again.\n`,
 };
 
 describe("the request state matrix: round 15's resend words", () => {
@@ -1242,7 +1242,7 @@ describe("the request state matrix: round 15's resend words", () => {
 
 /*
  * Review round 16 (Source 17185). R16-1: Siren applies a held answer within a few minutes only while the program that
- * pays the sale is on, and a grouped program's sale is paid at another program in its group. R16-n1: a grouped held
+ * pays the transaction is on, and a grouped program's transaction is paid at another program in its group. R16-n1: a grouped held
  * answer's view and explain say the request already holds an answer.
  */
 const groupedKept = (name: string) => {
@@ -1251,17 +1251,17 @@ const groupedKept = (name: string) => {
 };
 const R16_CELLS: Array<{ name: string; argv: string[] }> = [
   { name: 'R16-n1, the view of a grouped held answer', argv: ['apps', 'requests', ID] },
-  { name: 'R16-n1, explain of a grouped held answer', argv: ['explain', 'sale', '7658'] },
+  { name: 'R16-n1, explain of a grouped held answer', argv: ['explain', 'transaction', '7658'] },
 ];
 const R16_VIEWS: Record<string, string> = {
   'R16-n1, the view of a grouped held answer':
-    `apr_488bcfb68006a89f756252e1b0a39c4c\n\n  State     needs attention: Program 48 is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. The ask already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.\n  Kind      ask · Incentive structure (incentiveType)\n  App       cli-review-r6 · pays (app:74)\n  About     sale 7658\n  Created   2026-11-29T06:54:00+00:00\n  Answer    {"outcome":"none"}\n  From      user:1 at 2026-11-30T07:14:58+00:00\n\nSENDS\nSiren hasn't sent it yet.\n\nDATA\n  reason          sale\n  program         id 48, name CLI review r6, units USD\n  conversionType  sale\n  opportunity     id 39798\n  transaction     id 7658, status complete, total $5.00 USD, lines (1)\n  binding         null\n  engagements\n    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n\nsiren apps resend 488bcfb6${LIVE} applies it now, or its refusal names the program to turn on.\n`,
+    `apr_488bcfb68006a89f756252e1b0a39c4c\n\n  State     needs attention: Program 48 is in the trash, and it sits in program group 3, so Siren may pay this transaction at another program in that group. The ask already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.\n  Kind      ask · Incentive structure (incentiveType)\n  App       cli-review-r6 · pays (app:74)\n  About     transaction 7658\n  Created   2026-11-29T06:54:00+00:00\n  Answer    {"outcome":"none"}\n  From      user:1 at 2026-11-30T07:14:58+00:00\n\nSENDS\nSiren hasn't sent it yet.\n\nDATA\n  reason          sale\n  program         id 48, name CLI review r6, units USD\n  conversionType  sale\n  opportunity     id 39798\n  transaction     id 7658, status complete, total $5.00, lines (1)\n  binding         null\n  engagements\n    1  engagementId 41647, collaboratorId 496, score 100, createdDate 2026-11-29T06:53:40+00:00\n\nsiren apps resend 488bcfb6${LIVE} applies it now, or its refusal names the program to turn on.\n`,
   'R16-n1, explain of a grouped held answer':
-    `sale 7658 · Order, $5.00 USD\n\n  CLI review r6 decides this sale's reward, but CLI review r6 (program 48) is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. Its request already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.\n  Send it to apply the answer now, or to see which program to turn on:\n  siren apps resend 488bcfb6${LIVE}\n\n  1  engagement 41647  cli-review-r6@example.com (collaborator 496) on CLI review r6 (program 48), not credited yet\n\nApps\n  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about sale 7658\n  siren apps requests 488bcfb6${READ}\n\nhttps://uat.example.com/transactions/7658?org=uat-org\n`,
+    `transaction 7658 · Order, $5.00\n\n  CLI review r6 decides this transaction's obligation, but CLI review r6 (program 48) is in the trash, and it sits in program group 3, so Siren may pay this transaction at another program in that group. Its request already holds an answer, which Siren applies once that program is on. A send applies it now, or its refusal names the program to turn on.\n  Send it to apply the answer now, or to see which program to turn on:\n  siren apps resend 488bcfb6${LIVE}\n\nORDER\tTYPE\tID\tCOLLABORATOR ID\tCOLLABORATOR NAME\tOUTCOME\tAMOUNT\tREASON\n1\tengagement\t41647\t496\tcli-review-r6@example.com\tcomplete\t\tapp_deciding\n\nApps\n  488bcfb6  cli-review-r6 · pays (app:74) · ask · needs attention · about transaction 7658\n  siren apps requests 488bcfb6${READ}\n\nhttps://uat.example.com/transactions/7658?org=uat-org\n`,
   'R16-1, a second answer':
-    `siren: Siren already holds an answer for 488bcfb6 and hasn't applied it, so this answer changed nothing. Program 48 is in the trash, and it sits in program group 3, so Siren may pay this sale at another program in that group. Siren applies the answer once that program is on. A send applies it now, or its refusal names the program to turn on. Run siren apps resend 488bcfb6${LIVE} to send it.\n`,
+    `siren: Siren already holds an answer for 488bcfb6 and hasn't applied it, so this answer changed nothing. Program 48 is in the trash, and it sits in program group 3, so Siren may pay this transaction at another program in that group. Siren applies the answer once that program is on. A send applies it now, or its refusal names the program to turn on. Run siren apps resend 488bcfb6${LIVE} to send it.\n`,
   'R16-1, the guard':
-    `siren: Open app requests wait on this. Nothing changed. Clear it first:\nAsk 488bcfb6 about sale 7658 holds an answer, and Siren pays the sale at program 49 · Fallback, which is off, so Siren doesn't apply it until that program is on. Turn program 49 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:\n  siren programs update 49 -d status=active${LIVE}\n  siren apps resend 488bcfb6${LIVE}\nThen run siren programs delete 48 --yes${LIVE} again.\n`,
+    `siren: Open app requests wait on this. Nothing changed. Clear it first:\nAsk 488bcfb6 about transaction 7658 holds an answer, and Siren pays the transaction at program 49 · Fallback, which is off, so Siren doesn't apply it until that program is on. Turn program 49 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:\n  siren programs update 49 -d status=active${LIVE}\n  siren apps resend 488bcfb6${LIVE}\nThen run siren programs delete 48 --yes${LIVE} again.\n`,
 };
 
 describe("the request state matrix: round 16's grouped held answers", () => {
@@ -1291,7 +1291,7 @@ describe("the request state matrix: round 16's grouped held answers", () => {
  */
 const R17_REFUSALS: Record<string, string> = {
   'R17-n1':
-    `siren: Open app requests wait on this. Nothing changed. Clear it first:\nAsk 488bcfb6 about sale 7658 holds an answer, which Siren applies within a few minutes. Send it again to apply it now:\n  siren apps resend 488bcfb6${LIVE}\nThen run siren programs delete 48 --yes${LIVE} again.\n`,
+    `siren: Open app requests wait on this. Nothing changed. Clear it first:\nAsk 488bcfb6 about transaction 7658 holds an answer, which Siren applies within a few minutes. Send it again to apply it now:\n  siren apps resend 488bcfb6${LIVE}\nThen run siren programs delete 48 --yes${LIVE} again.\n`,
 };
 
 describe("the request state matrix: round 17's resend code", () => {

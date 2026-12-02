@@ -45,7 +45,7 @@ describe('review round 14, R14-1: the trash line for an ask that holds an answer
     const h = route([HELD]);
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live']), h.err()).toBe(0);
     const all = flat(`${h.out()}${h.err()}`);
-    expect(all).toContain("Program 77 is in the trash, so Siren keeps the answer its ask 15872cf0 about sale 7794 holds and doesn't apply it. Restore the program and turn it on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.");
+    expect(all).toContain("Program 77 is in the trash, so Siren keeps the answer its ask 15872cf0 about transaction 7794 holds and doesn't apply it. Restore the program and turn it on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.");
     expect(all).toContain('siren apps resend 15872cf0 --live then applies the answer it holds now.');
     expect(all).not.toContain('apps answer');
   });
@@ -68,7 +68,7 @@ describe('review round 15, R15-n2: the trash line with a held answer and a plain
     const h = route([HELD, OPEN]);
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live']), h.err()).toBe(0);
     const all = flat(`${h.out()}${h.err()}`);
-    expect(all).toContain("Program 77 is in the trash, so Siren holds its 2 asks about its sales. It doesn't apply the answer one already holds, and takes no answer for the other.");
+    expect(all).toContain("Program 77 is in the trash, so Siren holds its 2 asks about its transactions. It doesn't apply the answer one already holds, and takes no answer for the other.");
     expect(all).not.toContain('takes no answer for them');
   });
 

@@ -68,7 +68,7 @@ describe("review round 11: the record commands show Siren's strand guard", () =>
     expect(await h.run(['programs', 'update', '77', '-d', 'incentiveType=percentOfSale', '--live'])).toBe(1);
     const err = h.err();
     expect(err).toContain('siren: Open app requests wait on this program. Nothing changed. Clear it first:\n');
-    expect(err).toContain(`Ask 15872cf0 about sale 7794 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n  siren apps answer 15872cf0 --body '{"outcome":"none"}' --live\n  siren apps close 15872cf0 --yes --live\n`);
+    expect(err).toContain(`Ask 15872cf0 about transaction 7794 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n  siren apps answer 15872cf0 --body '{"outcome":"none"}' --live\n  siren apps close 15872cf0 --yes --live\n`);
     expect(err).toContain('Then run siren programs update 77 -d incentiveType=percentOfSale --live again.');
     expect(err).not.toContain('Siren answered 409');
   });
@@ -80,9 +80,9 @@ describe("review round 11: the record commands show Siren's strand guard", () =>
     // Review round 13, R13-n2: this fake lists no apps and the guard gives no code, so the tool can't tell whether the app is on.
     expect(err).toContain(`Tell 788ff2c9 to app:94 hasn't reached the app. If its app is off, turn it on first. Send it again, or close it:\n  siren apps resend 788ff2c9 --live\n  siren apps close 788ff2c9 --yes --live\n`);
     // A trashed program's ask takes no answer. Review round 12, R12-2: the restore, the turn-on and the answer come
-    // first, and the close, which gives up the sale, is the other way.
+    // first, and the close, which gives up the transaction, is the other way.
     expect(err).toContain(
-      `Ask 15872cf0 about sale 7794 waits on program 77, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it:\n  siren programs bulk restore 77 --yes --live\n  siren programs update 77 -d status=active --live\n  siren apps answer 15872cf0 --body '{"outcome":"none"}' --live\nOr close it, which can't be undone and sets the sale aside:\n  siren apps close 15872cf0 --yes --live\n`,
+      `Ask 15872cf0 about transaction 7794 waits on program 77, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it:\n  siren programs bulk restore 77 --yes --live\n  siren programs update 77 -d status=active --live\n  siren apps answer 15872cf0 --body '{"outcome":"none"}' --live\nOr close it, which can't be undone and sets the transaction aside:\n  siren apps close 15872cf0 --yes --live\n`,
     );
     expect(err).toContain('Then run siren programs delete 77 --yes --live again.');
     expect(err).not.toContain('blockers');
@@ -120,7 +120,7 @@ describe("review round 11, R11-1: a program's trash names the steps Siren's next
     const h = trash([{ ...ask, status: 'sent', sendCount: 1 }]);
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live']), h.err()).toBe(0);
     const all = `${h.out()}${h.err()}`.replace(/\s+/g, ' ');
-    expect(all).toContain("Program 77 is in the trash, so Siren holds its ask 15872cf0 about sale 7794 and takes no answer for it. Restore the program and turn it on. Siren then waits for the app's answer.");
+    expect(all).toContain("Program 77 is in the trash, so Siren holds its ask 15872cf0 about transaction 7794 and takes no answer for it. Restore the program and turn it on. Siren then waits for the app's answer.");
     expect(all).toContain('siren programs bulk restore 77 --yes --live restores program 77.');
     expect(all).toContain('siren programs update 77 -d status=active --live then turns it on');
     expect(all).not.toContain('apps answer');
@@ -131,7 +131,7 @@ describe("review round 11, R11-1: a program's trash names the steps Siren's next
     const h = trash([ask, second]);
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live']), h.err()).toBe(0);
     const all = `${h.out()}${h.err()}`.replace(/\s+/g, ' ');
-    expect(all).toContain('Program 77 is in the trash, so Siren holds its 2 asks about its sales and takes no answer for them.');
+    expect(all).toContain('Program 77 is in the trash, so Siren holds its 2 asks about its transactions and takes no answer for them.');
     expect(all.match(/programs bulk restore 77/g)).toHaveLength(1);
     expect(all).toContain('siren apps requests --attention lists the ones that need you.');
   });
@@ -151,13 +151,13 @@ describe('review round 11, the fix walk', () => {
     for (const line of text.split('\n')) expect([...line].length, line).toBeLessThanOrEqual(80);
   });
 
-  // PR 1188's bc8adf3bd3: a grouped program's sale may be paid at another program in its group, which only a refusal names.
+  // PR 1188's bc8adf3bd3: a grouped program's transaction may be paid at another program in its group, which only a refusal names.
   it('a program in a group gets no restore steps, and the answer or the send names the program', async () => {
     const grouped = { ...r10.program77Trashed, programGroupId: 9 };
     const h = live(siren((request, path) => (request.method === 'DELETE' && path === '/programs/77' ? reply(200, r10.program77Trashed) : undefined), grouped, [ask]));
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live'])).toBe(0);
     const text = `${h.out()}${h.err()}`;
-    expect(text).toContain('Program 77 is in the trash, and it sits in program group 9, so Siren may pay its ask 15872cf0\'s sale at another program in that group.');
+    expect(text).toContain('Program 77 is in the trash, and it sits in program group 9, so Siren may pay its ask 15872cf0\'s transaction at another program in that group.');
     expect(text).not.toMatch(/[Rr]estore/);
   });
 

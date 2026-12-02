@@ -102,7 +102,7 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
       words: "How the program pays, such as saleTransactionPercentage. siren get /incentives/types lists them. An app's, such as app:61, needs incentiveTypeArgs[activeConversionTypes], which the tool fills from the app's feature",
       sample: 'saleTransactionPercentage',
     },
-    incentiveResolverType: { words: 'Which engagement wins a sale, such as newestBindingWins. siren get /programs/incentive-types lists them', sample: 'newestBindingWins' },
+    incentiveResolverType: { words: 'Which engagement wins a transaction, such as newestBindingWins. siren get /programs/incentive-types lists them', sample: 'newestBindingWins' },
     // IsMap keyed by engagement type, each value checked by CalculationChecks::calculation. A read answers a list, a write takes this object.
     engagementTypes: {
       words: 'A JSON object of the engagements the program counts, keyed by type, each with how it scores, such as {"referredSiteVisit": {"calculationType": "fixed", "calculationArgs": {"value": 100}}}. siren get /engagements/types lists the types',
@@ -110,7 +110,7 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
     },
     removedEngagementTypes: { words: 'A JSON list of engagement types to drop, such as ["manual"]', sample: ['manual'] },
     incentiveTypeArgs: { words: 'A JSON object of the incentive\'s settings, such as {"transactionPercent":18}. Set one with -d incentiveTypeArgs[transactionPercent]=18' },
-    'incentiveTypeArgs.payoutPerTransaction': { words: `The fixed payout for each sale, ${MONEY_WORDS}, in the program's units`, sample: 500 },
+    'incentiveTypeArgs.payoutPerTransaction': { words: `The fixed payout for each transaction, ${MONEY_WORDS}, in the program's units`, sample: 500 },
     'incentiveTypeArgs.payoutPerProduct': { words: `The fixed payout for each product sold, ${MONEY_WORDS}, in the program's units`, sample: 500 },
     'incentiveTypeArgs.payoutPerLead': { words: `The fixed payout for each lead, ${MONEY_WORDS}, in the program's units`, sample: 500 },
     'incentiveTypeArgs.activeConversionTypes': { words: 'A JSON list of the conversion types the program pays for, such as ["sale","renewal"]. siren get /conversions/types lists them', sample: ['sale', 'renewal'] },
@@ -145,7 +145,7 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
   },
   obligations: {
     collaboratorId: { words: 'The id of the collaborator it is owed to, a whole number. siren collaborators list shows them', sample: 12 },
-    awardType: { words: 'The currency of the reward, such as USD. siren get /registries/currencies lists them', sample: 'USD' },
+    awardType: { words: 'The currency of the obligation, such as USD. siren get /registries/currencies lists them', sample: 'USD' },
   },
   collaborators: {
     email: { words: 'An email address', sample: 'ana@example.com' },
@@ -188,7 +188,7 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
   // TransactionDetailChecks: each line has name, type and value, value in the smallest unit.
   transactions: {
     details: {
-      words: `A JSON list of the sale's lines, each with name, type, value (${MONEY_WORDS}), quantity and units, such as [{"name":"Tee","value":2500,"units":"USD"}]`,
+      words: `A JSON list of the transaction's lines, each with name, type, value (${MONEY_WORDS}), quantity and units, such as [{"name":"Tee","value":2500,"units":"USD"}]`,
       sample: [{ value: 2500, units: 'USD' }],
     },
   },

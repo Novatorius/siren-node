@@ -86,14 +86,12 @@ export const COMMANDS = [
   'sandbox reset',
   'sandbox inbox',
   'seed',
-  'recipes preview',
-  'recipes apply',
-  'recipes status',
-  'recipes imports',
-  'recipes export',
-  'recipes catalog',
-  'recipes show',
-  'recipes fetch',
+  'recipe check',
+  'recipe apply',
+  'recipe imports get',
+  'recipe imports list',
+  'recipe export',
+  'recipe catalog',
   'explain',
   'condition-sets list',
   'condition-sets get',
@@ -121,7 +119,7 @@ type Options = NonNullable<ParseArgsConfig['options']>;
  * commands that test an app against Siren. Records holds the commands
  * generated from Siren's API, which {@link recordRows} lists.
  */
-const GROUPS = ['Getting started', 'Apps', 'Requests', 'Developer tools', 'Sandbox', 'Recipes', 'Condition sets', 'Enrollers', 'Records', 'Account'] as const;
+const GROUPS = ['Getting started', 'Apps', 'Requests', 'Developer tools', 'Sandbox', 'Recipe', 'Condition sets', 'Enrollers', 'Records', 'Account'] as const;
 
 /** One command's line: its options, how many arguments follow its words, and its body. */
 interface CommandSpec {
@@ -197,7 +195,7 @@ const ACTIVITY_OPTIONS: Options = {
 const ACTIVITY_FLAGS: Readonly<Record<string, readonly [string, string]>> = {
   collaborator: ['--collaborator <id>', 'Who to credit, the oldest active one if left out'],
   program: ['--program <id>', 'Credit someone in this program'],
-  amount: ['--amount <4999>', "The sale's total or the refund's part, a whole number in the currency's smallest unit: 4999 is $49.99. Siren uses 1000 ($10.00) when it's left out"],
+  amount: ['--amount <4999>', "The transaction's total or the refund's part, a whole number in the currency's smallest unit: 4999 is $49.99. Siren uses 1000 ($10.00) when it's left out"],
   currency: ['--currency <code>', "A currency code, the organization's own if left out"],
   add: ['--add <key=value>', 'Set one field of the event. Repeat it for more'],
 };
@@ -423,7 +421,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'apps close': {
     usage: 'apps close <request id> [flags]',
-    summary: 'Close an open request by hand. An ask closed this way earns its sale nothing from the app.',
+    summary: 'Close an open request by hand. An ask closed this way earns its transaction no obligation from the app.',
     group: 'Requests',
     short: 'Close a request without an answer',
     options: { yes: { type: 'boolean' } },
@@ -574,20 +572,20 @@ const SPECS: Record<Command, CommandSpec> = {
     run: appsTest.appsTest,
   },
   trigger: {
-    usage: 'trigger <sale|refund|visit|slug> [flags]',
-    summary: "Make a sale, refund, visit or custom event, named by its slug, in a sandbox, and print who earns what and what each app was sent, or why it was sent nothing.",
+    usage: 'trigger <transaction|refund|visit|slug> [flags]',
+    summary: "Make a transaction, refund, visit or custom event, named by its slug, in a sandbox, and print who earns what and what each app was sent, or why it was sent nothing.",
     group: 'Developer tools',
     short: 'Make test activity in a sandbox',
     options: { ...ACTIVITY_OPTIONS, opportunity: { type: 'string' }, transaction: { type: 'string' }, approve: { type: 'boolean' }, wait: { type: 'string' }, json: { type: 'boolean' } },
     flags: {
       ...ACTIVITY_FLAGS,
-      approve: ['--approve', 'Approve the sale\'s conversions too, so Siren tells the apps a program picks'],
+      approve: ['--approve', 'Approve the transaction\'s conversions too, so Siren tells the apps a program picks'],
       opportunity: ['--opportunity <id>', "A visit's opportunity to sell on, a new visit if left out"],
-      transaction: ['--transaction <id>', 'The sale a refund undoes, the newest if left out'],
+      transaction: ['--transaction <id>', 'The transaction a refund undoes, the newest if left out'],
       wait: ['--wait <seconds>', "How long to wait on an app's answer, 30 by default"],
       json: JSON_FLAG,
     },
-    examples: ['siren trigger sale --amount 4999 --approve', 'siren trigger refund --transaction 3307'],
+    examples: ['siren trigger transaction --amount 4999 --approve', 'siren trigger refund --transaction 3307'],
     positionals: [1, 1],
     run: trigger.trigger,
   },
@@ -616,7 +614,7 @@ const SPECS: Record<Command, CommandSpec> = {
   simulate: {
     usage: 'simulate [<scenario.json|->] [flags]',
     summary:
-      "Run a scenario through your organization's setup, keep nothing, and print the transaction, what each program counted, conversions, obligations, and why. Give Beacon's scenario document, {recipe?, actions}, or write one with the flags. The tool never picks who referred the sale. It needs Siren's developer tools, which come in a later Siren release.",
+      "Run a scenario through your organization's setup, keep nothing, and print the transaction, what each program counted, conversions, obligations, and why. Give Beacon's scenario document, {recipe?, actions}, or write one with the flags. The tool never picks who referred the transaction. It needs Siren's developer tools, which come in a later Siren release.",
     group: 'Developer tools',
     short: 'Show what a scenario would make, writing nothing',
     options: {
@@ -626,18 +624,20 @@ const SPECS: Record<Command, CommandSpec> = {
       line: { type: 'string', multiple: true },
       close: { type: 'string' },
       'print-scenario': { type: 'boolean' },
+      money: { type: 'string' },
       json: { type: 'boolean' },
     },
     flags: {
-      'referred-by': ['--referred-by <id|email>', 'Who referred the sale: an id, an export key, or an email or name'],
-      direct: ['--direct', 'A sale nobody referred'],
-      coupon: ['--coupon <code>', 'A coupon used on the sale'],
+      'referred-by': ['--referred-by <id|email>', 'Who referred the transaction: an id, an export key, or an email or name'],
+      direct: ['--direct', 'A transaction nobody referred'],
+      coupon: ['--coupon <code>', 'A coupon used on the transaction'],
       line: ['--line <pairs>', 'A line item, such as "sku=TEE qty=2 price=2500", repeatable. price is a whole number in the currency\'s smallest unit: 2500 is $25.00. It also takes name, type, category and currency, the organization\'s own if left out'],
       close: ['--close <distributor>', "Close a distributor's period and show each share of the pot"],
       'print-scenario': ['--print-scenario', 'Print the scenario the flags write, and run nothing'],
+      money: ['--money <formatted|raw>', 'How to print money. Default: formatted'],
       json: ['--json', "Print Siren's whole result"],
     },
-    examples: ['siren simulate --referred-by 39 --line "sku=TEE qty=2 price=2500"', 'siren simulate sale.json'],
+    examples: ['siren simulate --referred-by 39 --line "sku=TEE qty=2 price=2500"', 'siren simulate transaction.json'],
     positionals: [0, 1],
     readsOnly: true,
     run: simulate.simulate,
@@ -695,11 +695,11 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   seed: {
     usage: 'seed [flags]',
-    summary: 'Fill the sandbox organization with sample sales spread back over past months, and sample collaborators when it has too few.',
+    summary: 'Fill the sandbox organization with sample transactions spread back over past months, and sample collaborators when it has too few.',
     group: 'Sandbox',
-    short: 'Fill a sandbox with sample sales',
+    short: 'Fill a sandbox with sample transactions',
     options: {
-      sales: { type: 'string' },
+      transactions: { type: 'string' },
       collaborators: { type: 'string' },
       months: { type: 'string' },
       seed: { type: 'string' },
@@ -707,21 +707,21 @@ const SPECS: Record<Command, CommandSpec> = {
       json: { type: 'boolean' },
     },
     flags: {
-      sales: ['--sales <n>', 'Sales to send, 1 to 200 (50)'],
+      transactions: ['--transactions <n>', 'Transactions to send, 1 to 200 (50)'],
       collaborators: ['--collaborators <n>', 'Collaborators to credit, 1 to 25 (10)'],
       months: ['--months <n>', 'Months back to spread them, 1 to 6 (3)'],
-      seed: ['--seed <n>', 'The same seed makes the same sales'],
+      seed: ['--seed <n>', 'The same seed makes the same transactions'],
       'no-wait': ['--no-wait', 'Queue the job and stop'],
       json: JSON_FLAG,
     },
-    examples: ['siren seed --org acme-sandbox', 'siren seed --sales 120 --months 6'],
+    examples: ['siren seed --org acme-sandbox', 'siren seed --transactions 120 --months 6'],
     positionals: [0, 0],
     run: seed.seed,
   },
-  'recipes preview': {
-    usage: 'recipes preview <file|-> [flags]',
-    summary: "Show what a recipe would make in this organization, and write nothing. Siren checks it as apply does, so a recipe that previews cleanly applies. - reads it from standard input. Needs siren login: an API key can't use recipes yet.",
-    group: 'Recipes',
+  'recipe check': {
+    usage: 'recipe check <json|file|-> [flags]',
+    summary: "Check what a recipe would make in this organization, and write nothing. Give inline JSON, a file path, or - for standard input. Needs siren login: an API key can't use recipes yet.",
+    group: 'Recipe',
     short: 'Show what a recipe would make',
     options: { 'configuration-only': { type: 'boolean' }, paused: { type: 'boolean' }, json: { type: 'boolean' } },
     flags: {
@@ -729,16 +729,16 @@ const SPECS: Record<Command, CommandSpec> = {
       paused: ['--paused', 'Make every program and distributor inactive'],
       json: ['--json', "Print Siren's preview as JSON"],
     },
-    examples: ['siren recipes preview launch.recipe.json', 'siren recipes export | siren recipes preview -'],
+    examples: ['siren recipe check launch.recipe.json', "siren recipe check '{\"version\":1,\"programs\":{}}'"],
     positionals: [1, 1],
     readsOnly: true,
     sessionOnly: true,
     run: recipes.recipesPreview,
   },
-  'recipes apply': {
-    usage: 'recipes apply <file|-> [flags]',
+  'recipe apply': {
+    usage: 'recipe apply <json|file|-> [flags]',
     summary: "Preview a recipe, ask, apply it, and follow the import to its end, then list each record it made by id. Siren applies the same recipe once, so a retry never imports it twice. Siren makes a recipe's programs, groups and distributors anew on each apply, so it stops before it would copy one this organization has, unless --copy. Needs siren login: an API key can't apply recipes yet.",
-    group: 'Recipes',
+    group: 'Recipe',
     short: 'Preview, ask, then apply a recipe',
     options: {
       yes: { type: 'boolean' },
@@ -748,6 +748,7 @@ const SPECS: Record<Command, CommandSpec> = {
       'configuration-only': { type: 'boolean' },
       paused: { type: 'boolean' },
       'no-wait': { type: 'boolean' },
+      'dry-run': { type: 'boolean' },
       json: { type: 'boolean' },
     },
     flags: {
@@ -758,61 +759,67 @@ const SPECS: Record<Command, CommandSpec> = {
       'configuration-only': ['--configuration-only', 'Leave out the people, mappings and group members'],
       paused: ['--paused', 'Make every program and distributor inactive'],
       'no-wait': ['--no-wait', 'Print the import id and stop, without following it'],
+      'dry-run': ['--dry-run', 'Run the full check and send no write'],
       json: ['--json', 'Print the preview, or the finished import, as JSON'],
     },
-    examples: ['siren recipes apply launch.recipe.json', 'siren recipes show basic-affiliate-program | siren recipes apply - --yes'],
+    examples: ['siren recipe apply launch.recipe.json', "siren recipe apply '{\"version\":1,\"programs\":{}}' --dry-run"],
     positionals: [1, 1],
     sessionOnly: true,
     run: recipes.recipesApply,
   },
-  'recipes status': {
-    usage: 'recipes status <importId> [--json]',
+  'recipe imports get': {
+    usage: 'recipe imports get <importId> [--json]',
     summary: 'Show one recipe import: how far each section got, the people added, updated, skipped and failed, and each failure.',
-    group: 'Recipes',
+    group: 'Recipe',
     short: 'Show one recipe import',
     options: { json: { type: 'boolean' } },
     flags: { json: ['--json', 'Print the whole import, with every person, as JSON'] },
-    examples: ['siren recipes status 7f3a9c0e5b1d4a2c8e6f0b9d3a7c5e1f'],
+    examples: ['siren recipe imports get 7f3a9c0e5b1d4a2c8e6f0b9d3a7c5e1f'],
     positionals: [1, 1],
     readsOnly: true,
     sessionOnly: true,
     run: recipes.recipesStatus,
   },
-  'recipes imports': {
-    usage: 'recipes imports [--limit <n>] [--json]',
+  'recipe imports list': {
+    usage: 'recipe imports list [--limit <n>] [--json]',
     summary: "List this organization's recent recipe imports, newest first.",
-    group: 'Recipes',
+    group: 'Recipe',
     short: 'List recent recipe imports',
     options: { limit: { type: 'string' }, json: { type: 'boolean' } },
     flags: { limit: ['--limit <n>', 'How many, 1 to 100. Siren sends 25 unless told'], json: JSON_FLAG },
-    examples: ['siren recipes imports --limit 5'],
+    examples: ['siren recipe imports list --limit 5'],
     positionals: [0, 0],
     readsOnly: true,
     sessionOnly: true,
     run: recipes.recipesImports,
   },
-  'recipes export': {
-    usage: 'recipes export [--include <sections>] [--sizes]',
+  'recipe export': {
+    usage: 'recipe export [options]',
     summary: "Print this organization's setup as a recipe, to save, edit, or apply elsewhere. What it leaves out, such as drafts, is named on standard error.",
-    group: 'Recipes',
+    group: 'Recipe',
     short: "Print this organization's setup as a recipe",
-    options: { include: { type: 'string' }, sizes: { type: 'boolean' }, json: { type: 'boolean' } },
+    options: { include: { type: 'string' }, sizes: { type: 'boolean' }, program: { type: 'string' }, 'program-group': { type: 'string' }, collaborator: { type: 'string' }, 'collaborator-group': { type: 'string' }, distributor: { type: 'string' }, json: { type: 'boolean' } },
     flags: {
       include: ['--include <a,b>', 'Only these sections, such as programs,collaboratorGroups'],
       sizes: ['--sizes', 'Print how many records each section holds, and no recipe'],
+      program: ['--program <id>', 'Export one program and its related records'],
+      'program-group': ['--program-group <id>', 'Export one program group and its related records'],
+      collaborator: ['--collaborator <id>', 'Export one collaborator and its related records'],
+      'collaborator-group': ['--collaborator-group <id>', 'Export one collaborator group and its related records'],
+      distributor: ['--distributor <id>', 'Export one distributor and its related records'],
       json: ['--json', 'With --sizes, print the counts as JSON'],
     },
-    examples: ['siren recipes export > setup.recipe.json', 'siren recipes export --include programs,programGroups'],
+    examples: ['siren recipe export > setup.recipe.json', 'siren recipe export --program 12'],
     positionals: [0, 0],
     readsOnly: true,
     sessionOnly: true,
     run: recipes.recipesExport,
   },
-  'recipes catalog': {
-    usage: 'recipes catalog [filters] [--json]',
-    summary: "List Beacon's ready-made recipes, with whether each fits this organization's store and plan.",
-    group: 'Recipes',
-    short: 'List ready-made recipes',
+  'recipe catalog': {
+    usage: 'recipe catalog [catalogId] [filters] [--json]',
+    summary: "List Beacon's ready-made recipes, or print one to save, edit and apply.",
+    group: 'Recipe',
+    short: 'List or print ready-made recipes',
     options: {
       type: { type: 'string' },
       goal: { type: 'string' },
@@ -833,50 +840,25 @@ const SPECS: Record<Command, CommandSpec> = {
       limit: ['--limit <n>', 'How many, 1 to 100'],
       json: JSON_FLAG,
     },
-    examples: ['siren recipes catalog --type referral', 'siren recipes catalog --search partners'],
-    positionals: [0, 0],
+    examples: ['siren recipe catalog --type referral', 'siren recipe catalog basic-affiliate-program > recipe.json'],
+    positionals: [0, 1],
     readsOnly: true,
     sessionOnly: true,
-    run: recipes.recipesCatalog,
-  },
-  'recipes show': {
-    usage: 'recipes show <catalogId>',
-    summary: 'Print one ready-made recipe from the catalog, to save, edit and apply.',
-    group: 'Recipes',
-    short: 'Print one ready-made recipe',
-    options: {},
-    flags: {},
-    examples: ['siren recipes show basic-affiliate-program > recipe.json'],
-    positionals: [1, 1],
-    readsOnly: true,
-    sessionOnly: true,
-    run: recipes.recipesShow,
-  },
-  'recipes fetch': {
-    usage: 'recipes fetch <token|link>',
-    summary: 'Print the recipe a Beacon handoff carries, from its token or the link Beacon gave.',
-    group: 'Recipes',
-    short: 'Print the recipe a Beacon handoff carries',
-    options: {},
-    flags: {},
-    examples: ['siren recipes fetch eyJhbGciOiJIUzI1NiJ9.eyJyZWNpcGUiOjQyfQ.c2ln > beacon.recipe.json'],
-    positionals: [1, 1],
-    readsOnly: true,
-    sessionOnly: true,
-    run: recipes.recipesFetch,
+    run: recipes.recipeCatalog,
   },
   explain: {
-    usage: 'explain <type> <id> [--chain]',
+    usage: 'explain <type> <id> [flags]',
     // Review round 3, C3-12: one line, and the flags and examples say the rest.
-    summary: 'Say why a sale, conversion or reward paid what it did, and which app decided.',
+    summary: 'Say why a transaction, conversion or obligation had its outcome.',
     group: 'Developer tools',
-    short: 'Say why a sale paid what it did',
-    options: { chain: { type: 'boolean' }, json: { type: 'boolean' } },
+    short: 'Say why a transaction had its outcome',
+    options: { chain: { type: 'boolean' }, money: { type: 'string' }, json: { type: 'boolean' } },
     flags: {
-      chain: ['--chain', 'Show every step, from the sale and each engagement to the payout'],
+      chain: ['--chain', 'Show every step, from the transaction and each engagement to the payout'],
+      money: ['--money <formatted|raw>', 'How to print money. Default: formatted'],
       json: JSON_FLAG,
     },
-    examples: ['siren explain conversion 5640', 'siren explain sale 7517 --chain'],
+    examples: ['siren explain conversion 5640', 'siren explain transaction 7517 --chain'],
     positionals: [1, 2],
     readsOnly: true,
     run: explain.explainRecord,
@@ -1152,15 +1134,15 @@ function helpText(style: Style): string {
 
 /** The text `siren apps` prints: the app and request commands, in the same shape. */
 /** The words that start a two-word command, such as `apps` in `siren apps list`. */
-const GROUP_WORDS = ['apps', 'logs', 'sandbox', 'recipes', 'condition-sets', 'enrollers'] as const;
+const GROUP_WORDS = ['apps', 'logs', 'sandbox', 'recipe', 'condition-sets', 'enrollers'] as const;
 
-/** The text `siren recipes` prints: what recipes are for, and the commands. */
+/** The text `siren recipe` prints: what recipes are for, and the commands. */
 function recipesHelpText(style: Style): string {
   return [
     ...wrap("Preview and apply a recipe, a file that sets up programs, groups and people at once, follow its import, and export this organization's setup as one. Needs siren login: an API key can't use recipes yet.", style.width),
     '',
-    ...section(style, 'Usage', ['  siren recipes <command> [flags]']),
-    ...section(style, 'Recipes', commandRows(style, COMMANDS.filter((command) => command.startsWith('recipes ')))),
+    ...section(style, 'Usage', ['  siren recipe <command> [flags]']),
+    ...section(style, 'Recipe', commandRows(style, COMMANDS.filter((command) => command.startsWith('recipe ')))),
     ...section(style, 'Learn more', learnMore(style, true)),
   ].join('\n');
 }
@@ -1291,6 +1273,10 @@ async function statusCard(io: CliIo, target: Target): Promise<HookCard> {
 
 /** The command a line names, from its words, or {@link CliUsageError} with the nearest real one. */
 function commandNamed(words: readonly string[]): Command {
+  if (words[0] === 'recipe' && words[1] === 'imports' && words[2] !== undefined) {
+    const nested = `recipe imports ${words[2]}`;
+    if ((COMMANDS as readonly string[]).includes(nested)) return nested as Command;
+  }
   // A first word that is a command alone and starts a two-word one, such as trigger and trigger ask, is the two-word one when its second word matches.
   const pair = `${words[0] ?? ''} ${words[1] ?? ''}`.trim();
   if (words[0] !== 'apps' && (COMMANDS as readonly string[]).includes(pair)) return pair as Command;
@@ -1312,7 +1298,7 @@ function commandNamed(words: readonly string[]): Command {
   }
   const started = name.length >= 3 ? COMMANDS.filter((command) => command.startsWith(name)) : [];
   const guesses = started.length > 0 && started.length <= 4 ? started : [nearest(name, COMMANDS)].filter((guess) => guess !== undefined);
-  const group: CommandUnknown['group'] = (words[0] === 'apps' || words[0] === 'recipes') && words.length > 1 ? `siren ${words[0]}` : 'siren';
+  const group: CommandUnknown['group'] = (words[0] === 'apps' || words[0] === 'recipe') && words.length > 1 ? `siren ${words[0]}` : 'siren';
   const word = group === 'siren' ? name : (words[1] ?? '');
   throw new CommandUnknown(group, word, guesses);
 }
@@ -1367,6 +1353,12 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       wantsHelp = true;
     }
 
+    const glossary = glossaryRefusal(words);
+    if (glossary !== undefined) {
+      io.stderr(`siren: ${glossary}\n`);
+      return 2;
+    }
+
     if (words.length === 0 || (words[0] === 'version' && words.length === 1)) {
       const { values } = read(argv.filter((arg) => arg !== 'help' && arg !== 'version'), { ...GLOBAL, version: ALL_OPTIONS.version!, json: { type: 'boolean' } }, 'siren');
       if (values.version === true || words[0] === 'version') {
@@ -1385,7 +1377,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       io.stdout(appsHelpText(styleFor(io, 'stdout', {})));
       return 0;
     }
-    if (words[0] === 'recipes' && words.length === 1) {
+    if (words[0] === 'recipe' && words.length === 1) {
       io.stdout(recipesHelpText(styleFor(io, 'stdout', {})));
       return 0;
     }
@@ -1512,6 +1504,16 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   }
 }
 
+/** The old record nouns are refused before command lookup, with the replacement to type. */
+function glossaryRefusal(words: readonly string[]): string | undefined {
+  const replacement: Readonly<Record<string, string>> = { sale: 'transaction', sales: 'transactions', reward: 'obligation', rewards: 'obligations' };
+  const old = words[0] === 'explain' ? words[1] : words[0];
+  if (old === undefined || replacement[old] === undefined) return undefined;
+  // `trigger sale` is Siren's event slug, not a record noun.
+  if (words[0] === 'trigger') return undefined;
+  return `${old} is not a Siren record term. Use ${replacement[old]}.`;
+}
+
 /**
  * The command line as typed, for a refusal that offers it again, such as
  * `collaborators update 99999 -d nickname=x`: every argument and flag but
@@ -1623,7 +1625,7 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: s
 /** A command name the tool does not know, with the group it was typed in and the nearest real commands. */
 class CommandUnknown extends CliUsageError {
   constructor(
-    readonly group: 'siren' | 'siren apps' | 'siren recipes',
+    readonly group: 'siren' | 'siren apps' | 'siren recipe',
     readonly word: string,
     guesses: readonly string[],
   ) {

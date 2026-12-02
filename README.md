@@ -2253,13 +2253,11 @@ siren apps requests --follow         # watch what Siren sends and what comes bac
 | `siren sandbox reset` | Clears the sandbox organization's conversions, obligations, transactions, payouts, requests and deliveries, and keeps its setup. You type the organization's slug to confirm, or pass `--confirm <slug>` with no terminal. |
 | `siren sandbox inbox [<number>]` | Lists the emails the sandbox caught for the organization, newest first, or shows one with its text. |
 | `siren seed` | Fills the sandbox organization with sample test sales spread back over past months: `--sales` up to 200, `--collaborators` up to 25 and `--months` up to 6. It makes sample collaborators when the organization has too few. Siren never pays test sales or counts them in reports. |
-| `siren recipes preview <file\|->` | Says what a recipe would make in the organization, and writes nothing. When the organization already has programs, groups or distributors with the recipe's names, it warns that applying makes copies, since Siren makes those again on every apply, and offers the list before apply. Siren checks it as apply does, so each problem prints at its path, and a plan or store integration the recipe needs is named in plain words. `-` reads the recipe from standard input. |
-| `siren recipes apply <file\|->` | Previews the recipe, asks for the id of each record it uses but doesn't make (`--var key=<id>` names them), asks before applying (`--yes` skips that), then follows the import with a progress line to its end. It sends an import key made from the recipe's content, so Siren applies the same recipe once and a retry never imports it twice. `--again` applies it again as an update. `--no-wait` prints the import id and stops. |
-| `siren recipes status <importId>` | Shows one import: how far each section got, the people added, updated, skipped and failed, and each failure. |
-| `siren recipes imports` | Lists the organization's recent imports, newest first. |
-| `siren recipes export [--include <sections>]` | Prints the organization's setup as a recipe on standard output, and names what it left out, such as drafts, on standard error. |
-| `siren recipes catalog` and `siren recipes show <id>` | List Beacon's ready-made recipes with whether each fits the organization's store and plan, and print one to save, edit and apply. |
-| `siren recipes fetch <token\|link>` | Prints the recipe a Beacon handoff carries. |
+| `siren recipe check <json\|file\|->` | Checks what a recipe would make and writes nothing. It takes inline JSON, a file path, or standard input. |
+| `siren recipe apply <json\|file\|->` | Checks and applies a recipe. `--dry-run` runs the same check and sends no write. `--again`, `--copy`, `--var` and `--no-wait` keep their existing behavior. |
+| `siren recipe imports list` and `siren recipe imports get <importId>` | List recent imports or show one import. |
+| `siren recipe export [selectors]` | Prints the organization's setup as a recipe. Select one program, program group, collaborator, collaborator group, or distributor with its matching flag. |
+| `siren recipe catalog [id]` | Lists Beacon's ready-made recipes or prints one to save, edit and apply. |
 
 Recipes need a signed-in session, from `siren login`. An API key can't use them yet. A recipe file
 may name `siren.recipe.schema.json` from this package in `$schema`, so an editor completes it. The

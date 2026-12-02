@@ -184,7 +184,7 @@ apr_xyz` exited 1 with the SDK's line, which named `apps.requests.answer()` (e2e
 
 ### Recipes
 
-`siren recipes` (src/cli/commands/recipes.ts) sends Siren's recipe routes through
+`siren recipe` (src/cli/commands/recipes.ts) sends Siren's recipe routes through
 `siren.recipes` (src/resources/recipes.ts), read from Siren feat/apps 76d5bbdf83,
 lib/Recipes/Service/Rest. Siren serves them to a signed-in session only, so each command is
 `sessionOnly`. `preview` is the check, since Siren's validation also refuses a store integration

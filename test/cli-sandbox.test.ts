@@ -185,7 +185,7 @@ describe('sandbox: siren sandbox create', () => {
     // Review round 2, C2-17 (Source 16956): through a pipe the Next steps and tips go to standard error.
     const notes = h.err();
     expect(notes).toContain('siren listen --org acme-sandbox --app acme-payouts');
-    expect(notes).toContain('siren seed --org acme-sandbox --sales 50');
+    expect(notes).toContain('siren seed --org acme-sandbox --transactions 50');
     expect(notes).toContain('siren sandbox inbox --org acme-sandbox');
     expect(notes).toContain('Set SIREN_ORG=acme-sandbox to leave out --org.');
     expect(out).not.toContain('siren seed');
@@ -433,13 +433,13 @@ describe('sandbox: every command runs only on a sandbox', () => {
 // Review round 1, C18.
 describe('sandbox: siren seed with no program', () => {
   it('names a starter recipe to apply, piped from recipes show', async () => {
-    const h = harness([reply(409, { error: { message: 'This organization has no active program, so no sale could earn anything. Copy a setup in with siren sandbox create, or make a program first.', context: { type: 'sandbox_seed_no_programs' } } })]);
+    const h = harness([reply(409, { error: { message: 'This organization has no active program, so no transaction could earn anything. Copy a setup in with siren sandbox create, or make a program first.', context: { type: 'sandbox_seed_no_programs' } } })]);
     h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
     expect(await h.run(['seed'])).toBe(1);
     const flat = h.err().replace(/\s+/g, ' ');
-    expect(flat).toContain('has no active program, so no sale could earn anything.');
-    expect(flat).toContain('Make a starter program with siren recipes show basic-affiliate-program | siren recipes apply - --yes and run this again.');
-    expect(flat).toContain('siren recipes catalog lists other setups');
+    expect(flat).toContain('has no active program, so no transaction could earn anything.');
+    expect(flat).toContain('Make a starter program with siren recipe catalog basic-affiliate-program | siren recipe apply - --yes and run this again.');
+    expect(flat).toContain('siren recipe catalog lists other setups');
   });
 });
 
@@ -527,7 +527,7 @@ describe('sandbox: siren sandbox reset', () => {
     expect(h.out()).toContain('Kept');
     // Review round 2, C2-17 (Source 16956): through a pipe the Next step goes to standard error, so standard output holds the result alone.
     expect(h.out()).not.toContain('siren seed');
-    expect(h.err()).toContain('siren seed --org acme --sales 50');
+    expect(h.err()).toContain('siren seed --org acme --transactions 50');
   });
 
   it('sends nothing when the slug typed is wrong, or with no terminal and no --confirm', async () => {
@@ -558,25 +558,25 @@ describe('sandbox: siren sandbox reset', () => {
 });
 
 describe('sandbox: siren seed', () => {
-  const queued = reply(202, { jobId: 'seed1', status: 'queued', sales: 12, collaborators: 3, months: 2 });
-  const running = reply(200, { jobId: 'seed1', status: 'running', progress: { phase: 'sales', salesSent: 4, salesRefused: 0 } });
+  const queued = reply(202, { jobId: 'seed1', status: 'queued', transactions: 12, collaborators: 3, months: 2 });
+  const running = reply(200, { jobId: 'seed1', status: 'running', progress: { phase: 'transactions', salesSent: 4, salesRefused: 0 } });
   const done = reply(200, {
     jobId: 'seed1',
     status: 'complete',
-    progress: { phase: 'sales', months: 2, collaboratorsMade: 2, collaboratorsUsed: 3, salesSent: 12, salesRefused: 0, conversions: 14, firstAt: '2026-09-30T10:00:00+00:00', lastAt: '2026-11-23T18:00:00+00:00' },
+    progress: { phase: 'transactions', months: 2, collaboratorsMade: 2, collaboratorsUsed: 3, salesSent: 12, salesRefused: 0, conversions: 14, firstAt: '2026-09-30T10:00:00+00:00', lastAt: '2026-11-23T18:00:00+00:00' },
   });
 
   it('queues the seed with the counts asked for in the person\'s only organization, waits on its job, and reports it', async () => {
     const h = harness([queued, running, done]);
     // A session login made names its organization's slug.
     h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
-    expect(await h.run(['seed', '--sales', '12', '--collaborators', '3', '--months', '2', '--seed', '7']), h.err()).toBe(0);
+    expect(await h.run(['seed', '--transactions', '12', '--collaborators', '3', '--months', '2', '--seed', '7']), h.err()).toBe(0);
     // The session's own organization is the only one, so nothing is asked before the seed.
     expect(h.paths()).toEqual(['POST /sandbox/seed', 'GET /jobs/seed1', 'GET /jobs/seed1']);
     expect(bodyOf(h.http.requests[0])).toEqual({ sales: 12, collaborators: 3, months: 2, seed: 7 });
     const out = h.out();
-    expect(out).toContain('Seeded acme with 2 months of sales');
-    expect(out).toMatch(/Sales +12 sent, 0 refused/);
+    expect(out).toContain('Seeded acme with 2 months of transactions');
+    expect(out).toMatch(/Transactions +12 sent, 0 refused/);
     expect(out).toMatch(/Collaborators +3 \(2 made, 1 already here\)/);
     expect(out).toContain('2026-09-30 to 2026-11-23');
   });
@@ -591,7 +591,7 @@ describe('sandbox: siren seed', () => {
   });
 
   it('refuses counts out of range before anything is sent', async () => {
-    for (const argv of [['--sales', '0'], ['--sales', '201'], ['--collaborators', '26'], ['--months', '7'], ['--months', 'two'], ['--seed', '-1']]) {
+    for (const argv of [['--transactions', '0'], ['--transactions', '201'], ['--collaborators', '26'], ['--months', '7'], ['--months', 'two'], ['--seed', '-1']]) {
       const h = harness([queued]);
       h.signedIn();
       expect(await h.run(['seed', ...argv]), argv.join(' ')).toBe(2);
@@ -730,7 +730,7 @@ describe('sandbox: what Siren sends, printed', () => {
   });
 
   it("cleans the seed's counts and its job's error", async () => {
-    const queued = reply(202, { jobId: sly('seed1'), status: 'queued', sales: 12, collaborators: 3, months: 2 });
+    const queued = reply(202, { jobId: sly('seed1'), status: 'queued', transactions: 12, collaborators: 3, months: 2 });
     const done = reply(200, { jobId: 'seed1', status: 'complete', progress: { months: 2, salesSent: 12, salesRefused: 1, conversions: 14, lastRefusal: sly('No program took it.') } });
     const h = harness([queued, done]);
     h.signedIn();

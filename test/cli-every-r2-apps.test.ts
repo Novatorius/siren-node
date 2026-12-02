@@ -7,14 +7,14 @@ import { harness } from './cli-fakes';
  * the apps branch.
  */
 
-describe('B35: an ask about a reward names its sale', () => {
-  it('reads the reward subject PR 1250 sends as the sale it is for', () => {
-    expect(subjectWords({ type: 'reward', id: '236:97:t234' })).toBe('sale 234');
+describe('B35: an ask about an obligation names its transaction', () => {
+  it('reads the obligation subject PR 1250 sends as the transaction it is for', () => {
+    expect(subjectWords({ type: 'reward', id: '236:97:t234' })).toBe('transaction 234');
     expect(awardSale({ type: 'reward', id: '236:97:t234' })).toEqual({ opportunity: 236, program: 97, sale: 234 });
   });
 
   it('keeps the older award subject', () => {
-    expect(subjectWords({ type: 'award', id: '39771:31:t7605' })).toBe('sale 7605');
+    expect(subjectWords({ type: 'award', id: '39771:31:t7605' })).toBe('transaction 7605');
   });
 });
 

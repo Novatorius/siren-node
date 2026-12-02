@@ -198,15 +198,15 @@ async function writeScenario(input: CommandInput, signIn: () => Promise<Transpor
   // Read every line first, so a typo is named before anything is sent.
   for (const line of lines) lineOf(line, undefined);
   const named = referredBy !== undefined || coupon !== undefined || direct;
-  if (lines.length === 0 && named) throw new CliUsageError('Describe the sale with --line, such as --line "sku=TEE qty=2 price=2500".');
+  if (lines.length === 0 && named) throw new CliUsageError('Describe the transaction with --line, such as --line "sku=TEE qty=2 price=2500".');
   if (lines.length > 0 && !named) {
-    throw new CliRefusal("Can't simulate a sale nobody referred.", {
+    throw new CliRefusal("Can't simulate a transaction nobody referred.", {
       why: 'The tool never picks a collaborator, since any default reads as the one who always earns.',
-      fixText: 'Name who referred it with --referred-by <id or email>, add the --coupon they gave, or pass --direct for a sale nobody referred.',
+      fixText: 'Name who referred it with --referred-by <id or email>, add the --coupon they gave, or pass --direct for a transaction nobody referred.',
     });
   }
   if (lines.length === 0 && close === undefined) {
-    throw new CliUsageError('Give a scenario file, or describe a sale with --referred-by and --line, or close a distributor with --close <id>.');
+    throw new CliUsageError('Give a scenario file, or describe a transaction with --referred-by and --line, or close a distributor with --close <id>.');
   }
 
   const actions: Action[] = [];
@@ -251,6 +251,7 @@ async function writeScenario(input: CommandInput, signIn: () => Promise<Transpor
  */
 export async function simulate(input: CommandInput): Promise<number> {
   const { values, io } = input;
+  if (values.money !== undefined && values.money !== 'formatted' && values.money !== 'raw') throw new CliUsageError('--money takes formatted or raw.');
   const run = contextOf(input);
   const given = input.args[0];
   const flagged = ['referred-by', 'coupon', 'close', 'line', 'direct'].some((flag) => values[flag] !== undefined);
@@ -292,7 +293,7 @@ export async function simulate(input: CommandInput): Promise<number> {
     if (missing) {
       // Review round 3, C3-8: the tool can't tell from here whether the older route is there, so it promises neither.
       // Review round 4, C4-n12: the older sale simulation already had its turn above, so the refusal sends no one to it.
-      throw new CliRefusal("This Siren can't simulate sales.", {
+      throw new CliRefusal("This Siren can't simulate transactions.", {
         why: 'It answers no /simulations/scenario route, so nothing ran.',
         fixText: SIMULATE_FIX,
       });
@@ -314,7 +315,7 @@ export async function simulate(input: CommandInput): Promise<number> {
   const failed = invalid || refused.length > 0;
   if (values.json === true) {
     // Siren's integers stay as they are, each with its currency and money text beside it (Alex, 2026-11-27, Journal 34604).
-    io.stdout(`${JSON.stringify(holdsMoneyIn(result) ? scenarioJson(result, await registry()) : result, null, 2)}\n`);
+    io.stdout(`${JSON.stringify(values.money === 'raw' || !holdsMoneyIn(result) ? result : scenarioJson(result, await registry()), null, 2)}\n`);
     if (!failed) return 0;
     // Review round 2, C2-24: with --json the failure goes to standard error, as every other failure does.
     const first = refused[0];
@@ -325,7 +326,7 @@ export async function simulate(input: CommandInput): Promise<number> {
   }
   // Review round 2, C2-8: wrap at the terminal's own width, and never through a pipe.
   const width = io.stdoutTty === true ? styleFor(io, 'stdout', {}).width : undefined;
-  const report = scenarioReport(orgLabel(run), result, holdsMoneyIn(result) ? await registry() : undefined, width);
+  const report = scenarioReport(orgLabel(run), result, holdsMoneyIn(result) ? await registry() : undefined, width, values.money !== 'raw');
   io.stdout(`${report.join('\n')}\n`);
   return failed ? 1 : 0;
 }
@@ -342,7 +343,7 @@ async function olderSale(input: CommandInput, run: CommandContext, sale: NonNull
   } catch (error) {
     // Review round 3, C3-8: Siren PR 1188's preview has neither route, as no Siren on main does yet, so the refusal says so in one line.
     if (error instanceof NotFoundError) {
-      throw new CliRefusal("This Siren can't simulate sales.", {
+      throw new CliRefusal("This Siren can't simulate transactions.", {
         why: 'It answers neither /simulations/scenario nor the older /simulations/sale, so nothing ran.',
         fixText: SIMULATE_FIX,
       });
@@ -350,7 +351,7 @@ async function olderSale(input: CommandInput, run: CommandContext, sale: NonNull
     throw error;
   }
   // The notice comes once the older route answers, wrapped in a terminal (review round 3, C3-8).
-  const notice = 'This Siren has no scenario simulation, so this is its older sale simulation: one total, with no line items.';
+  const notice = 'This Siren has no scenario simulation, so this is its older transaction simulation: one total, with no line items.';
   const err = styleFor(input.io, 'stderr', {});
   input.io.stderr(err.rich ? `${err.wrap('› ', notice)}\n` : `siren: ${notice}\n`);
   if (input.values.json === true) input.io.stdout(`${JSON.stringify(answer, null, 2)}\n`);
@@ -378,6 +379,10 @@ function and(parts: readonly string[]): string {
 /** Siren's code as words: `awaiting_conversion_approval` as `awaiting conversion approval`. */
 function words(code: unknown): string {
   return clean(String(code ?? '')).replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().trim();
+}
+
+function userWords(value: unknown): string {
+  return String(value ?? '').replace(/\bsales\b/gi, 'transactions').replace(/\bsale\b/gi, 'transaction').replace(/\brewards\b/gi, 'obligations').replace(/\breward\b/gi, 'obligation');
 }
 
 function capital(text: string): string {
@@ -459,11 +464,29 @@ export function scenarioJson(result: Record<string, unknown>, definitions: Curre
     ...(result.ledgers === undefined ? {} : { ledgers: { ...ledgers, transactions } }),
     ...(result.distributions === undefined ? {} : { distributions }),
   };
-  return withMoneyText(shaped, definitions);
+  return moneyObjects(withMoneyText(shaped, definitions)) as Record<string, unknown>;
+}
+
+/** Formats every money field for JSON as its stored integer, currency and display text. */
+function moneyObjects(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(moneyObjects);
+  if (typeof value !== 'object' || value === null) return value;
+  const row = value as Record<string, unknown>;
+  const out = Object.fromEntries(Object.entries(row).map(([key, member]) => [key, moneyObjects(member)]));
+  for (const [key, display] of Object.entries(row)) {
+    if (!key.endsWith('Formatted') || typeof display !== 'string') continue;
+    const amountKey = key.slice(0, -'Formatted'.length);
+    const amount = row[amountKey];
+    const currency = row.units ?? row.currency ?? row.awardType;
+    if (typeof amount !== 'number' || typeof currency !== 'string') continue;
+    delete out[key];
+    out[amountKey] = { amount, currency, display };
+  }
+  return out;
 }
 
 /** The run as Siren's screens say it: transaction, conversions, obligations, why, skipped, distributions, failures. */
-export function scenarioReport(org: string, result: Record<string, unknown>, definitions: CurrencyDefinition[] | undefined, width?: number): string[] {
+export function scenarioReport(org: string, result: Record<string, unknown>, definitions: CurrencyDefinition[] | undefined, width?: number, formatted = true): string[] {
   // Text wrapped to the terminal under `indent`, or kept whole through a pipe (review round 2, C2-8).
   const wrapped = (text: string, indent = '  '): string[] => (width === undefined ? [`${indent}${clean(text)}`] : wrapWords(clean(text), Math.max(20, width - indent.length)).map((line) => `${indent}${line}`));
   const ledgers = (result.ledgers ?? {}) as Record<string, unknown>;
@@ -471,7 +494,7 @@ export function scenarioReport(org: string, result: Record<string, unknown>, def
   const conversions = list(ledgers.conversions);
   const obligations = list(ledgers.obligations);
   const distributions = list(result.distributions);
-  const money = (amount: unknown, units: unknown) => moneyText(amount, typeof units === 'string' ? units : null, definitions) ?? clean(String(amount ?? ''));
+  const money = (amount: unknown, units: unknown) => (formatted ? moneyText(amount, typeof units === 'string' ? units : null, definitions) : undefined) ?? clean(String(amount ?? ''));
   const lines: string[] = [];
 
   // The ledger shows a line's amount as `{}`. records.transactionDetails holds it (review round 2, C2-6), and a program's
@@ -499,8 +522,8 @@ export function scenarioReport(org: string, result: Record<string, unknown>, def
     const totals = items.map(lineTotal);
     const known = totals.every((total) => total !== undefined);
     const total = totals.reduce<number>((sum, one) => sum + (one ?? 0), 0);
-    const amount = known ? money(total, units) : 'sale';
-    const sale = transactions.length === 1 ? (known ? `A ${amount} sale` : 'A sale') : `${transactions.length} sales${known ? ` of ${amount} in all` : ''}`;
+    const amount = known ? money(total, units) : 'transaction';
+    const sale = transactions.length === 1 ? (known ? `A ${amount} transaction` : 'A transaction') : `${transactions.length} transactions${known ? ` of ${amount} in all` : ''}`;
     const made = and([plural(transactions.length, 'transaction'), plural(conversions.length, 'conversion'), plural(obligations.length, 'obligation')]);
     lines.push(...wrapped(`${sale} in ${org}, would make ${made}.`, ''));
   } else if (distributions.length === 0) {
@@ -555,8 +578,8 @@ export function scenarioReport(org: string, result: Record<string, unknown>, def
     const saleUnits = unitsOf(transactions.flatMap((transaction) => list(transaction.lineItems)));
     for (const obligation of obligations.filter((one) => one.holdReason === 'foreign_currency')) {
       const pays = String(obligation.units ?? obligation.awardType ?? '');
-      const sale = typeof saleUnits === 'string' && saleUnits !== '' ? `the sale is in ${clean(saleUnits)}` : 'the sale is in another currency';
-      lines.push(...wrapped(`Siren holds the reward for ${named(obligation.collaboratorName, 'collaborator', obligation.collaboratorId)}, because ${sale} and ${named(obligation.programName, 'program', obligation.programId)} pays ${clean(pays)}, and Siren doesn't convert currencies. Add currency=${clean(pays)} to each --line to simulate a sale in ${clean(pays)}.`));
+      const sale = typeof saleUnits === 'string' && saleUnits !== '' ? `the transaction is in ${clean(saleUnits)}` : 'the transaction is in another currency';
+      lines.push(...wrapped(`Siren holds the obligation for ${named(obligation.collaboratorName, 'collaborator', obligation.collaboratorId)}, because ${sale} and ${named(obligation.programName, 'program', obligation.programId)} pays ${clean(pays)}, and Siren doesn't convert currencies. Add currency=${clean(pays)} to each --line to simulate a transaction in ${clean(pays)}.`));
     }
   }
 
@@ -584,9 +607,9 @@ export function scenarioReport(org: string, result: Record<string, unknown>, def
   }
 
   const why = list(result.why);
-  if (why.length > 0) lines.push('', 'Why', ...why.flatMap((entry) => wrapped(String(entry.message ?? ''))));
+  if (why.length > 0) lines.push('', 'Why', ...why.flatMap((entry) => wrapped(userWords(entry.message ?? ''))));
   const skipped = list(result.skipped);
-  if (skipped.length > 0) lines.push('', 'Skipped', ...skipped.flatMap((entry) => wrapped(String(entry.message ?? ''))));
+  if (skipped.length > 0) lines.push('', 'Skipped', ...skipped.flatMap((entry) => wrapped(userWords(entry.message ?? ''))));
 
   const failures = list(result.actions)
     .map((action, at) => ({ action, at }))

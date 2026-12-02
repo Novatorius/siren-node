@@ -1038,13 +1038,13 @@ export async function appsScopes(input: CommandInput): Promise<number> {
     return 0;
   }
   const out = styleFor(input.io, 'stdout', {});
-  // An event scope's label is the event's name, such as Sale, so ALLOWS says what the key may do with it (CLI pass 3).
-  const allows = (entry: { resource: string; label: string }) => (entry.resource === 'events' ? `Send ${clean(entry.label).toLowerCase()} events` : clean(entry.label));
+  // An event scope's label is the event's name, such as Transaction, so ALLOWS says what the key may do with it (CLI pass 3).
+  const allows = (entry: { resource: string; label: string }) => (entry.resource === 'events' ? `Send ${clean(entry.label).replace(/\bsale\b/gi, 'transaction').toLowerCase()} events` : clean(entry.label));
   const rows = Object.values(groups).flatMap((entries) => (entries ?? []).map((entry) => [clean(entry.scope), allows(entry)]));
   for (const line of out.table(['SCOPE', 'ALLOWS'], rows, widthOf(input, out))) run.print(line);
   // The review's question on two names for one event (review round 1): say which list each name goes in.
   run.aside(out, '');
-  run.aside(out, out.next(out.dim(`siren.app.json lists these under "scopes". An event: scope, such as event:sale, lets the key send that event to Siren. The events Siren sends your app have other names, such as sale.created, and go under "events", which ${unbroken(run.command('apps events'))} lists.`)));
+  run.aside(out, out.next(out.dim(`siren.app.json lists these under "scopes". An event: scope, such as event:sale, lets the key send that event to Siren. The events Siren sends your app have other names, such as transaction.created, and go under "events", which ${unbroken(run.command('apps events'))} lists.`)));
   return 0;
 }
 
@@ -1065,7 +1065,7 @@ export async function appsEvents(input: CommandInput): Promise<number> {
   const rows = catalog.map((entry) => [clean(entry.event), clean(entry.label)]);
   for (const line of out.table(['EVENT', 'MEANS'], rows, widthOf(input, out))) run.print(line);
   run.aside(out, '');
-  run.aside(out, out.next(out.dim(`siren.app.json lists these under "events", and Siren sends each to the app's url. Sending an event to Siren takes a scope with another name, such as event:sale for a sale, which goes under "scopes" and ${unbroken(run.command('apps scopes'))} lists.`)));
+  run.aside(out, out.next(out.dim(`siren.app.json lists these under "events", and Siren sends each to the app's url. Sending an event to Siren takes a scope with another name, such as event:sale for a transaction, which goes under "scopes" and ${unbroken(run.command('apps scopes'))} lists.`)));
   return 0;
 }
 
@@ -1301,7 +1301,7 @@ export async function appsShow(input: CommandInput): Promise<number> {
     const count = asking(item);
     // An incentive type's asks for programs that pay another way now are dropped by Siren (PR 1188's 289fa1603d).
     if (item.kind === 'incentiveType') {
-      run.aside(out, out.next(`No program pays through ${clean(item.key)} now, so Siren drops its ${count === 1 ? 'open ask' : `${count} open asks`}, and ${count === 1 ? 'that sale earns' : 'those sales earn'} nothing from the app.`));
+      run.aside(out, out.next(`No program pays through ${clean(item.key)} now, so Siren drops its ${count === 1 ? 'open ask' : `${count} open asks`}, and ${count === 1 ? 'that transaction earns' : 'those transactions earn'} nothing from the app.`));
       continue;
     }
     run.aside(
@@ -1721,7 +1721,7 @@ function planMark(access: { entitled?: unknown; requiredPlan?: unknown } | undef
 }
 
 /**
- * The kinds whose ask holds a sale's reward while Siren waits for the app's
+ * The kinds whose ask holds a transaction's obligation while Siren waits for the app's
  * answer, as the dashboard's Turn off dialog names them (Siren's
  * frontend/src/platform/saas/apps/apps.ts, `SALE_HOLDING_KINDS`).
  */
@@ -1729,8 +1729,8 @@ const SALE_HOLDING_KINDS: readonly string[] = ['incentiveType', 'incentiveResolv
 
 /**
  * What turning `app` off does, in one line, in the dashboard's words (review
- * round 3, C3-7). An app with a feature that holds a sale's reward names how
- * many sales wait on it now, from Siren's `waitingSales`, and how long each
+ * round 3, C3-7). An app with a feature that holds a transaction's obligation names how
+ * many transactions wait on it now, from Siren's `waitingSales`, and how long each
  * waits: 24 hours, with the time the app is off left out, and never more
  * than 7 days (Siren PR 1188, Alex's ruling of 2026-11-28). Any other app's
  * calls wait to be sent again once it is on.
@@ -1741,10 +1741,10 @@ export function offWords(app: Pick<App, 'name' | 'key' | 'features' | 'waitingSa
     return `Each call Siren skips waits as Needs attention, to send again once ${name} is on.`;
   }
   const waiting = typeof app.waitingSales === 'number' ? app.waitingSales : undefined;
-  // Review round 5, C5-6: with no sale waiting, how long one would wait is said nowhere it matters, so it goes.
-  if (waiting === 0) return `No sale waits on ${name} now.`;
-  const now = waiting === undefined ? '' : `${waiting === 1 ? '1 sale waits' : `${waiting} sales wait`} on ${name} now. `;
-  return `${now}A sale waits 24 hours for its answer, not counting time off, and never more than 7 days.`;
+  // Review round 5, C5-6: with no transaction waiting, how long one would wait is said nowhere it matters, so it goes.
+  if (waiting === 0) return `No transaction waits on ${name} now.`;
+  const now = waiting === undefined ? '' : `${waiting === 1 ? '1 transaction waits' : `${waiting} transactions wait`} on ${name} now. `;
+  return `${now}A transaction waits 24 hours for its answer, not counting time off, and never more than 7 days.`;
 }
 
 /**
@@ -1875,13 +1875,13 @@ function openAskSteps(run: CommandContext, key: string, asks: readonly AppReques
   const closable = asks.filter((ask) => CLOSABLE_STATUSES.includes(ask.status) && (ask.answeredBy === null || ask.answeredBy === undefined) && ask.kind !== 'payoutMethod' && ask.kind !== 'fulfillmentMethod');
   const waiting = asks.filter((ask) => !closable.includes(ask));
   const shown = closable.slice(0, CLOSE_LINES);
-  const sales = shown.filter((ask) => awardSale(ask.subject) !== undefined).length;
+  const transactions = shown.filter((ask) => awardSale(ask.subject) !== undefined).length;
   if (shown.length === 1) {
     const short = shortId(shown[0]!.id);
     closing.push(short);
-    steps.push(`Close ${short} first${sales === 1 ? ', and its sale earns nothing from the app' : ''}: ${unbroken(run.command(`apps close ${short} --yes`))}`);
+    steps.push(`Close ${short} first${transactions === 1 ? ', and its transaction creates no obligation from the app' : ''}: ${unbroken(run.command(`apps close ${short} --yes`))}`);
   } else if (shown.length > 1) {
-    const about = sales === shown.length ? ', and their sales earn nothing from the app' : sales > 0 ? ', and the sales they ask about earn nothing from the app' : '';
+    const about = transactions === shown.length ? ', and their transactions earn nothing from the app' : transactions > 0 ? ', and the transactions they ask about earn nothing from the app' : '';
     steps.push(`Close ${closable.length > CLOSE_LINES ? `these ${shown.length} asks` : 'these asks'} first${about}:`);
     for (const ask of shown) {
       const short = shortId(ask.id);

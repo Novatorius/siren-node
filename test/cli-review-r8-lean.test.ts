@@ -47,7 +47,7 @@ describe('review round 8, C8-n1: the first refusal with six open asks', () => {
     const h = route(six);
     expect(await h.run(['apps', 'delete', KEY, '--yes', '--live'])).toBe(1);
     const said = flat(h.err());
-    expect(said).toContain('Close these 5 asks first, and their sales earn nothing from the app:');
+    expect(said).toContain('Close these 5 asks first, and their transactions earn nothing from the app:');
     expect(said).toContain(`1 more ask waits to be closed, which siren apps requests --app ${KEY} lists.`);
     expect(said).toContain(`Once program 58 pays another way and every open ask is closed, run siren apps delete ${KEY} --yes --live.`);
     expect(said).not.toMatch(/and [0-9a-f]{8}(, [0-9a-f]{8})* and [0-9a-f]{8} are closed/);

@@ -31,7 +31,7 @@ export function recordArgs(args: readonly string[], types: readonly string[], co
   }
   if (id === undefined || id === '') {
     if (listOnly.includes(type)) return { type };
-    // Review round 3, C3-n25: the word the person typed, so `explain sale` says sale, not transaction.
+    // Review round 3, C3-n25: the word the person typed, so `explain transaction` says transaction, not transaction.
     const typed = word.toLowerCase();
     throw new CliUsageError(`Name the ${typed.replace(/[_-]/g, ' ')} by its id, such as ${command} ${typed} 1.`);
   }

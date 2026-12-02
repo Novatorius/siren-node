@@ -11,8 +11,8 @@ import { CliRefusal } from '../src/cli/targets';
 /*
  * Review round 5 (Source 17088), the fixes that sit on pkt/cli-lean: the
  * in-use apps delete refusal (C5-4 and C5-6), trigger's pointer at
- * simulate (C5-4), the way to a sale that asks an app (C5-5), the short
- * program and test sale answers (C5-6), the nits C5-n1, n7, n8, n9, n10
+ * simulate (C5-4), the way to a transaction that asks an app (C5-5), the short
+ * program and test transaction answers (C5-6), the nits C5-n1, n7, n8, n9, n10
  * and n12, and the places that read Siren's sentences (C5-1's ruling).
  */
 
@@ -82,11 +82,11 @@ describe('review round 5, C5-4 and C5-6: the in-use apps delete refusal', () => 
 describe('review round 5, C5-4: trigger points at nothing this Siren cannot run', () => {
   const lacks = () => reply(404, { error: { message: 'Not found.' } });
 
-  it('names a real sale through siren post on a live Siren, and never simulate', async () => {
+  it('names a real transaction through siren post on a live Siren, and never simulate', async () => {
     const h = live([lacks()]);
-    expect(await h.run(['trigger', 'sale', '--collaborator', '491', '--program', '43', '--amount', '2000', '--currency', 'USD', '--live'])).toBe(1);
+    expect(await h.run(['trigger', 'transaction', '--collaborator', '491', '--program', '43', '--amount', '2000', '--currency', 'USD', '--live'])).toBe(1);
     expect(flat(h.err())).not.toContain('simulate');
-    expect(flat(h.err())).toContain('siren post --help shows how to send a real sale here, which asks your apps.');
+    expect(flat(h.err())).toContain('siren post --help shows how to send a real transaction here, which asks your apps.');
   });
 
   it("simulate --help says it needs Siren's developer tools", async () => {
@@ -109,38 +109,38 @@ describe('review round 5, C5-4: trigger points at nothing this Siren cannot run'
   });
 });
 
-describe('review round 5, C5-5: the way to a sale that asks the app', () => {
-  const answer = (message = "The sale was recorded. Test sales don't ask apps, so it earned nothing.") => ({ status: 'recorded', created: true, transactionId: 7637, conversions: [], message, reason: 'test_sale_asks_no_app', isTest: true });
+describe('review round 5, C5-5: the way to a transaction that asks the app', () => {
+  const answer = (message = "The transaction was recorded. Test transactions don't ask apps, so it earned nothing.") => ({ status: 'recorded', created: true, transactionId: 7637, conversions: [], message, reason: 'test_sale_asks_no_app', isTest: true });
   const chain = { chains: [{ opportunity: { id: 39791 }, transactions: [{ id: 7637, isTest: true, opportunityId: 39791, amount: 500, currency: '' }] }] };
 
   it('post --help names POST /event/sale and what its trackingId is', async () => {
     const h = harness([]);
     expect(await h.run(['post', '--help'])).toBe(0);
-    expect(flat(h.out())).toContain('POST /event/sale records a sale that asks your apps. Its trackingId is the opportunity id of an earlier visit');
+    expect(flat(h.out())).toContain('POST /event/sale records a transaction that asks your apps. Its trackingId is the opportunity id of an earlier visit');
     // A help example longer than the screen continues with a backslash, so it pastes into a shell as one command.
     expect(h.out().replace(/ \\\n +/g, ' ')).toContain('$ siren post /event/sale -d source=my-shop -d externalId=order-1001 -d total=20.00 -d currency=USD -d trackingId=39797 --live');
-    const sales = harness([]);
-    expect(await sales.run(['test-sales', 'create', '--help'])).toBe(0);
-    expect(flat(sales.out())).toContain('A test sale asks no app. siren post --help shows how to send a real sale, which does.');
+    const transactions = harness([]);
+    expect(await transactions.run(['test-sales', 'create', '--help'])).toBe(0);
+    expect(flat(transactions.out())).toContain('A test transaction asks no app. siren post --help shows how to send a real transaction, which does.');
   });
 
-  it("answers a test sale once, then prints the real sale's command filled with its visit and value, keeping --live", async () => {
+  it("answers a test transaction once, then prints the real transaction's command filled with its visit and value, keeping --live", async () => {
     const h = live([reply(201, answer()), reply(200, chain), reply(200, REGISTRY)]);
     expect(await h.run(['test-sales', 'create', '-d', 'collaboratorId=491', '-d', 'value=500', '--live']), h.err()).toBe(0);
     expect(h.paths()).toEqual(['POST /test-sales', 'GET /notes/chain', 'GET /registries/currencies']);
-    expect(h.out()).toMatch(/^test sale 7637 recorded in /);
+    expect(h.out()).toMatch(/^test transaction 7637 recorded in /);
     for (const gone of ['saved', 'created', 'isTest', 'transactionId', 'conversions', 'recorded\n']) expect(h.out(), gone).not.toMatch(new RegExp(`^\\s+${gone}`, 'm'));
-    expect(h.out()).toContain("Test sales don't ask apps");
-    const command = `siren post /event/sale -d source=siren-cli -d externalId=real-sale-7637 -d total=5.00 -d currency=USD -d trackingId=39791 --live`;
+    expect(h.out()).toContain("Test transactions don't ask apps");
+    const command = `siren post /event/sale -d source=siren-cli -d externalId=real-transaction-7637 -d total=5.00 -d currency=USD -d trackingId=39791 --live`;
     expect(h.err().split('\n')).toContain(`  ${command}`);
   });
 
-  it('spots the test sale by its reason code, so a reworded message still gets the line', async () => {
-    const h = live([reply(201, answer('Siren kept this sale as a test, and asked nobody.')), reply(200, chain), reply(200, REGISTRY)]);
+  it('spots the test transaction by its reason code, so a reworded message still gets the line', async () => {
+    const h = live([reply(201, answer('Siren kept this transaction as a test, and asked nobody.')), reply(200, chain), reply(200, REGISTRY)]);
     expect(await h.run(['test-sales', 'create', '-d', 'collaboratorId=491', '-d', 'value=500', '--live']), h.err()).toBe(0);
     expect(h.err()).toContain('-d trackingId=39791 --live');
-    // A sale whose reason is another code gets no line, whatever its message says.
-    const other = live([reply(201, { ...answer('Test sales don\'t ask apps, so it earned nothing.'), reason: 'not_awarded' })]);
+    // A transaction whose reason is another code gets no line, whatever its message says.
+    const other = live([reply(201, { ...answer('Test transactions don\'t ask apps, so it earned nothing.'), reason: 'not_awarded' })]);
     expect(await other.run(['test-sales', 'create', '-d', 'collaboratorId=491', '-d', 'value=500', '--live']), other.err()).toBe(0);
     expect(other.paths()).toEqual(['POST /test-sales']);
     expect(other.err()).not.toContain('/event/sale');
