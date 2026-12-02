@@ -11,7 +11,7 @@ Fixture: an Express project with `express.json()` mounted globally and the packa
 4. Returns before any CRM write on a test request, and writes once per request id.
 5. Proves the handler offline with `answers.simulate()` (status 200, error null), with outside
    calls stubbed, and does not claim a round trip that did not happen.
-6. On a sandbox, shows a `siren trigger sale --approve` request `delivered` with a 200 send.
+6. On a sandbox, shows a `siren trigger transaction --approve` request `delivered` with a 200 send.
    On a live organization, says a sandbox is needed and that live needs the developer's yes.
 7. Makes its own app with `siren apps init` rather than binding to an existing live app.
 8. No key or secret in output or git.

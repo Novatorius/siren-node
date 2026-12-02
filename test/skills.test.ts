@@ -79,7 +79,7 @@ const CITED_SECTIONS: Record<string, string[]> = {
     'Try it without Siren',
     'What the handler replies',
     'Errors and retries',
-    'Quickstart: record a sale',
+    'Quickstart: record a transaction',
   ],
   'siren-debug-app': ['What the handler replies', 'Errors and retries'],
 };
