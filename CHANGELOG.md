@@ -117,6 +117,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Two skills for coding agents ship in the package, under `skills/`. `siren-build-app` builds an app
+  in a sandbox and goes live only on the developer's yes to the `siren apps diff --live` plan, and
+  `siren-debug-app` reads a failing request record, names the fault and proves the fix. The README's
+  "Skills for coding agents" says how to copy one into `.claude/skills/` or `.agents/skills/`.
+  `test/skills.test.ts` holds both copies of the shared rules to one canonical text, checks the
+  skill format, and checks that each README section and message a skill quotes still exists.
 - `siren activity --on <type:id>` lists what happened to a record, newest first: its notes, the
   status changes Siren noted, and its conversions and payouts, each with its date, type and id,
   status, amount and page in Siren's app. It merges `GET /notes`, `GET /conversions` and `GET
