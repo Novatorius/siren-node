@@ -97,6 +97,19 @@ describe('skills', () => {
     expect(pkg.files).toContain('skills');
   });
 
+  // B1: a signed webhook.test delivery can succeed when no handler registers
+  // a declared feature. The rule must direct feature proof through a feature
+  // request and its record, rather than treating apps test as that proof.
+  it('limits apps test to signed reachability and names feature proof', () => {
+    const rules = read('test/fixtures/skill-shared-rules.md');
+    expect(rules).toContain('`siren apps test <app-key>` checks only that Siren can reach the app\'s address with a signed generic `webhook.test` delivery.');
+    expect(rules).toContain('`siren trigger ask <app-key> <feature-key> --json`');
+    expect(rules).toContain('`siren trigger transaction --approve --json`');
+    expect(rules).toContain('`siren apps requests <id> --json`');
+    expect(rules).toContain('`siren simulate`');
+    expect(read('test/skill-evals/siren-debug-app/cases.md')).toContain('A resend shows a 200 send and `delivered` on the request record.');
+  });
+
   for (const name of names) {
     describe(name, () => {
       const text = skill(name);
