@@ -148,6 +148,41 @@ export interface RecipeCatalog {
   store: { integrations: unknown[]; capabilities: unknown[] };
 }
 
+/** One field of a recipe entry, as `GET /recipes/schema` describes it. `fields` holds what an object or list of objects in it takes. */
+export interface RecipeSchemaField {
+  name: string;
+  required: boolean;
+  /** Such as string, integer, object, or string|null. */
+  type: string;
+  description: string;
+  /** The values the field takes, when the schema lists them. */
+  enum?: unknown[];
+  fields?: RecipeSchemaField[];
+  [key: string]: unknown;
+}
+
+/** One part of a recipe, such as programs, as `GET /recipes/schema` describes it. */
+export interface RecipeSchemaPart {
+  name: string;
+  required: boolean;
+  type: string;
+  description: string;
+  /** For a part of entries, such as programs: the fields an entry takes, and the ones it needs. */
+  entryFields?: string[];
+  entryRequired?: string[];
+  /** With a part named: each field in full. */
+  fields?: RecipeSchemaField[];
+  [key: string]: unknown;
+}
+
+/** What `GET /recipes/schema` answers: the parts a recipe takes on this Siren, and what this site allows. */
+export interface RecipeSchemaGuide {
+  parts: RecipeSchemaPart[];
+  allowed?: Record<string, unknown>;
+  planLimits?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
 /** One problem in a recipe Siren refused: the field's path, what is wrong, and a code. */
 export interface RecipeProblem {
   path?: string;
@@ -278,6 +313,19 @@ export class RecipesResource {
     });
     const store = isJsonObject(body.store) ? body.store : {};
     return { recipes, store: { integrations: Array.isArray(store.integrations) ? store.integrations : [], capabilities: Array.isArray(store.capabilities) ? store.capabilities : [] } };
+  }
+
+  /**
+   * What a recipe takes on this Siren, with `GET /recipes/schema`: each
+   * part with its type and what it is for, and with `part`, such as
+   * `programs`, each field of that part in full. Siren answers 400 for a
+   * part it has no such name for, and a Siren older than the route answers
+   * 404, which throws `NotFoundError`.
+   */
+  async schema(part?: string): Promise<RecipeSchemaGuide> {
+    if (part !== undefined && !/^[A-Za-z][A-Za-z0-9_]*$/.test(part)) throw new SirenError(`recipes.schema() takes a part by its name, such as programs, and got ${JSON.stringify(part)}.`);
+    const body = await readObject<Record<string, unknown>>(this.http, '/recipes/schema', part === undefined ? {} : { part });
+    return body as RecipeSchemaGuide;
   }
 
   /** The recipe a Beacon handoff token carries, with `POST /recipes/fetch`. */

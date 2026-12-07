@@ -1,0 +1,207 @@
+import { describe, expect, it } from 'vitest';
+import { connectionTrees, mermaidOf, speaksUtf8 } from '../src/cli/commands/plan-preview';
+import { guideFrom } from '../src/cli/commands/recipe-schema-command';
+import { runCli } from '../src/cli/run';
+import { harness } from './cli-fakes';
+import { reply } from './http-fakes';
+import { PLAN_12_CHANGES, PLAN_2_CHANGES } from './plan-preview-fixtures';
+import { plan } from './plans-fixtures';
+
+/*
+ * `siren plan preview`, read from the change reports PR 1300 sent for plans
+ * 2 and 12, and `siren recipes schema`, read from the guide
+ * GetRecipeSchema answers on feat/wp-cli (RecipeSchemaGuide::describe).
+ */
+
+const UTF8 = { TZ: 'UTC', LANG: 'en_US.UTF-8' };
+const signedIn = (replies: Parameters<typeof harness>[0], env: Record<string, string> = UTF8) => {
+  const h = harness(replies, { env });
+  h.signedIn();
+  return h;
+};
+
+describe('siren plan preview', () => {
+  it('prints a table for each kind in a fixed order, the links as trees, the loose records, the dates in order and the notices with their count', async () => {
+    const h = signedIn([reply(200, PLAN_2_CHANGES), reply(200, plan({ id: 2, version: 7 }))]);
+    expect(await h.run(['plan', 'preview', '2']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['GET /plans/2/changes', 'GET /plans/2']);
+    const out = h.out();
+    expect(out.split('\n').slice(0, 2)).toEqual(['Plan 2: January Comeback Bonus 2027, version 7', 'Records: 7 new, 4 already there, 4 on a date.']);
+    const titles = ['Programs', 'Collaborator groups', 'Condition sets', 'Enrollers', 'Notifications', 'Connections', 'Not connected to anything in this plan', 'Schedule', 'Notices (2)'];
+    expect(titles.map((title) => out.indexOf(`\n${title}\n`))).toEqual([...titles.map((title) => out.indexOf(`\n${title}\n`))].sort((one, two) => one - two));
+    expect(titles.every((title) => out.includes(`\n${title}\n`))).toBe(true);
+    // Piped, a table is tab-separated and DETAILS is never cut.
+    expect(out).toContain('CHANGE\tKEY\tNAME\tID\tDETAILS\nuses existing\tstandard\tStandard Affiliate\t11\tPays 12% of each sale; Switched on now\n');
+    expect(out).toContain("Runs once over everyone who matches, at its run time; Off apart from that run, which switches it on and back off, so people who start matching later aren't added");
+    expect(out).toContain(
+      [
+        'Comeback: Standard Affiliate 30+ days (condition set, uses existing)',
+        '└─ used by → Comeback launch: Standard Affiliate 30+ days (enroller, new)',
+        '   ├─ adds to → January Comeback Bonus (program, new)',
+        '   └─ adds to → Comeback roster (collaborator group, new)',
+      ].join('\n'),
+    );
+    expect(out).toContain('Not connected to anything in this plan\n  Standard Affiliate (program, uses existing)\n  Premium Partner (program, uses existing)\n');
+    expect(out).toContain('WHEN\tRECORD\tWHAT\n2027-01-04 00:00 -05:00\tJanuary Comeback Bonus\tSwitches on.\n');
+    expect(out.indexOf('2027-02-02 00:00 -05:00')).toBeGreaterThan(out.lastIndexOf('2027-01-04 00:00 -05:00'));
+    const notices = out.slice(out.indexOf('Notices (2)')).trim().split('\n');
+    expect(notices).toHaveLength(3);
+  });
+
+  it('cuts DETAILS to the terminal width at a terminal, and keeps each record to one line', async () => {
+    const h = signedIn([reply(200, PLAN_2_CHANGES), reply(200, plan({ id: 2, version: 7 }))]);
+    expect(await runCli(['plan', 'preview', '2'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } })).toBe(0);
+    const out = h.out().replace(/\u001b\[[\d;]*m/g, '');
+    const enrollers = out.slice(out.indexOf('Enrollers'), out.indexOf('Notifications')).trim().split('\n');
+    expect(enrollers).toHaveLength(4);
+    expect(enrollers[2]).toMatch(/…$/);
+    expect(Math.max(...out.split('\n').map((line) => line.length))).toBeLessThanOrEqual(80);
+  });
+
+  it('draws plain trees with --ascii, and when the locale is not UTF-8', async () => {
+    for (const [args, env] of [
+      [['plan', 'preview', '12', '--ascii'], UTF8],
+      [['plan', 'preview', '12'], { TZ: 'UTC', LANG: 'C' }],
+    ] as const) {
+      const h = signedIn([reply(200, PLAN_12_CHANGES), reply(200, plan({ id: 12, version: 1 }))], env);
+      expect(await h.run([...args]), h.err()).toBe(0);
+      expect(h.out()).toContain('Wholesale Partners (collaborator group, new)\n|- members earn from -> Spring Stockists (program, new)\n`- members earn from -> Spring Bonus (program, new)\n');
+      expect(h.out()).not.toContain('└');
+    }
+    expect(speaksUtf8({ LC_ALL: 'C', LANG: 'en_US.UTF-8' }, 'linux')).toBe(false);
+    expect(speaksUtf8({ LANG: 'en_US.utf8' }, 'linux')).toBe(true);
+    expect(speaksUtf8({}, 'win32')).toBe(true);
+  });
+
+  it('lists the records a plan links to nothing, as plan 12 leaves its collaborators', async () => {
+    const { loose } = connectionTrees(PLAN_12_CHANGES as never);
+    expect(loose).toEqual(['Lena Ortiz (collaborator, new)', 'Omar Price (collaborator, new)']);
+  });
+
+  it('prints any link label as Siren sends it, names a record outside the plan by its key, and draws a loop once', () => {
+    const report = {
+      ...PLAN_12_CHANGES,
+      links: [
+        { from: 'lena', to: 'wholesale', label: 'member of' },
+        { from: 'wholesale', to: 'stockists', label: 'governs' },
+        { from: 'stockists', to: 'wholesale', label: 'feeds' },
+        { from: 'omar', to: 'payouts', label: 'paid by' },
+      ],
+    };
+    const { trees, loose } = connectionTrees(report as never);
+    expect(trees[0]).toEqual([
+      'Lena Ortiz (collaborator, new)',
+      '└─ member of → Wholesale Partners (collaborator group, new)',
+      '   └─ governs → Spring Stockists (program, new)',
+      '      └─ feeds → Wholesale Partners (collaborator group, new), drawn above',
+    ]);
+    expect(trees[1]).toEqual(['Omar Price (collaborator, new)', '└─ paid by → payouts (not in this plan)']);
+    expect(loose).toEqual(['Spring Bonus (program, new)']);
+  });
+
+  it('names the key beside a name two records of a kind share', () => {
+    const twins = {
+      ...PLAN_12_CHANGES,
+      records: [
+        { kind: 'program', key: 'affiliate', name: 'Collaborator Referral Program', change: 'new', meta: [] },
+        { kind: 'program', key: 'affiliate-2', name: 'Collaborator Referral Program', change: 'new', meta: [] },
+      ],
+      links: [{ from: 'affiliate', to: 'affiliate-2', label: 'feeds' }],
+    };
+    expect(connectionTrees(twins as never).trees[0]).toEqual(['Collaborator Referral Program, key affiliate (program, new)', '└─ feeds → Collaborator Referral Program, key affiliate-2 (program, new)']);
+  });
+
+  it('prints a Mermaid flowchart with --format mermaid: a node for each record and a labelled edge for each link', async () => {
+    const h = signedIn([reply(200, PLAN_2_CHANGES)]);
+    expect(await h.run(['plan', 'preview', '2', '--format', 'mermaid']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['GET /plans/2/changes']);
+    const lines = h.out().trim().split('\n');
+    expect(lines[0]).toBe('flowchart LR');
+    expect(lines.filter((line) => /^ {2}n\d+\["/.test(line))).toHaveLength(11);
+    expect(lines).toContain('  n5["Comeback: Standard Affiliate 30+ days<br/>condition set, uses existing"]');
+    expect(lines).toContain('  n5 -->|"used by"| n7');
+    expect(lines.filter((line) => line.includes('-->'))).toHaveLength(6);
+    expect(mermaidOf({ ...PLAN_12_CHANGES, records: [{ kind: 'program', key: 'q', name: 'Say "hi" <now>', change: 'new' }], links: [] } as never)).toContain('n1["Say #quot;hi#quot; #lt;now#gt;<br/>program, new"]');
+  });
+
+  it("prints Siren's report with --json, and refuses a format it doesn't draw", async () => {
+    const h = signedIn([reply(200, PLAN_12_CHANGES)]);
+    expect(await h.run(['plan', 'preview', '12', '--json']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toEqual(PLAN_12_CHANGES);
+    const bad = signedIn([]);
+    expect(await bad.run(['plan', 'preview', '12', '--format', 'dot'])).toBe(2);
+    expect(bad.err()).toContain('--format takes text or mermaid');
+  });
+});
+
+const GUIDE = {
+  parts: [
+    { name: 'version', required: true, type: 'integer', description: 'Recipe schema version. Additive growth stays at version 1.' },
+    { name: 'programs', required: false, type: 'object', description: 'Programs keyed by recipe-local identifier. Other stanzas reference programs by this key.', entryFields: ['name', 'status', 'engagementTypes'], entryRequired: ['name'] },
+  ],
+  allowed: {},
+  planLimits: {},
+};
+
+const PROGRAMS_GUIDE = {
+  parts: [
+    {
+      ...GUIDE.parts[1],
+      fields: [
+        { name: 'name', required: true, type: 'string', description: "The program's name." },
+        { name: 'status', required: false, type: 'string', description: 'Whether it runs.', enum: ['active', 'inactive'] },
+        { name: 'engagementTypes', required: false, type: 'array', description: 'What counts as an engagement.', fields: [{ name: 'type', required: true, type: 'string', description: 'The engagement.' }] },
+      ],
+    },
+  ],
+  allowed: {},
+  planLimits: {},
+};
+
+describe('siren recipes schema', () => {
+  it('lists the parts a recipe takes, each with a one-line description', async () => {
+    const h = signedIn([reply(200, GUIDE)]);
+    expect(await h.run(['recipes', 'schema']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['GET /recipes/schema']);
+    expect(h.out()).toContain('PART\tTYPE\tNEEDED\tWHAT IT IS\nversion\tinteger\tyes\tRecipe schema version.\nprograms\tobject\t\tPrograms keyed by recipe-local identifier.\n');
+    expect(h.err()).toContain('siren recipes schema programs');
+  });
+
+  it("lists one part's fields, the fields inside them, and the values a field takes", async () => {
+    const h = signedIn([reply(200, PROGRAMS_GUIDE)]);
+    expect(await h.run(['recipes', 'schema', 'programs']), h.err()).toBe(0);
+    expect(h.http.requests[0]!.url).toContain('/recipes/schema?part=programs');
+    expect(h.out()).toContain('Each entry, under a key of your own, takes:');
+    expect(h.out()).toContain('name\tstring\tyes\tThe program\'s name.\nstatus\tstring\t\tWhether it runs. Takes active or inactive.\nengagementTypes\tarray\t\tWhat counts as an engagement.\nengagementTypes.type\tstring\tyes\tThe engagement.\n');
+  });
+
+  it('says a Siren with no schema route is too old, and points at recipes export as a worked example', async () => {
+    const h = signedIn([reply(404, { error: { message: 'Not found.' } })]);
+    expect(await h.run(['recipes', 'schema'])).toBe(1);
+    expect(h.err()).toContain('This Siren is too old to describe its recipes.');
+    expect(h.err()).toContain('siren recipes export');
+  });
+
+  it("passes on Siren's refusal of a part it has no name for", async () => {
+    const h = signedIn([reply(400, { error: { message: 'A recipe has no part named program. It has: version, programs.' } })]);
+    expect(await h.run(['recipes', 'schema', 'program'])).toBe(1);
+    expect(h.err()).toContain('A recipe has no part named program.');
+    expect(h.err()).toContain('It has: version, programs.');
+  });
+
+  it('reads a bare JSON Schema too, following each $ref', () => {
+    const schema = {
+      required: ['version'],
+      properties: { version: { type: 'integer', description: 'The version.' }, programs: { type: 'object', description: 'Programs.', additionalProperties: { $ref: '#/$defs/program' } } },
+      $defs: { program: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'Its name.' }, status: { type: 'string', enum: ['active', 'inactive'] } } } },
+    };
+    expect(guideFrom(schema, undefined)!.parts.map((part) => [part.name, part.required, part.entryFields ?? null])).toEqual([
+      ['version', true, null],
+      ['programs', false, ['name', 'status']],
+    ]);
+    expect(guideFrom({ schema }, 'programs')!.parts[0]!.fields).toEqual([
+      { name: 'name', required: true, type: 'string', description: 'Its name.' },
+      { name: 'status', required: false, type: 'string', description: '', enum: ['active', 'inactive'] },
+    ]);
+  });
+});

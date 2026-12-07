@@ -58,6 +58,7 @@ RECIPES
   recipes imports     List recent recipe imports
   recipes export      Print this organization's setup as a recipe
   recipes catalog     List ready-made recipes
+  recipes schema      Say what a recipe takes
   recipes show        Print one ready-made recipe
   recipes fetch       Print the recipe a Beacon handoff carries
 
@@ -68,6 +69,7 @@ PLANS
   plan update         Change a plan's name or recipe
   plan merge          Merge a recipe into a plan
   plan changes        Show what launching a plan would change
+  plan preview        Lay out a plan as tables and a graph
   plan simulate       Show what a sale would pay under a plan
   plan launch         Show the changes, ask, then launch a plan
   plan delete         Delete a saved plan

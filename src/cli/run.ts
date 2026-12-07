@@ -12,6 +12,8 @@ import * as simulate from './commands/simulate';
 import * as conditionSets from './commands/condition-sets';
 import * as enrollers from './commands/enrollers';
 import * as recipes from './commands/recipes';
+import * as planPreview from './commands/plan-preview';
+import * as recipeSchema from './commands/recipe-schema-command';
 import * as plans from './commands/plans';
 import { fieldProblems, fieldsLine } from './validation';
 import * as trigger from './commands/trigger';
@@ -91,6 +93,7 @@ export const COMMANDS = [
   'recipes imports',
   'recipes export',
   'recipes catalog',
+  'recipes schema',
   'recipes show',
   'recipes fetch',
   'plan list',
@@ -99,6 +102,7 @@ export const COMMANDS = [
   'plan update',
   'plan merge',
   'plan changes',
+  'plan preview',
   'plan simulate',
   'plan launch',
   'plan delete',
@@ -845,6 +849,19 @@ const SPECS: Record<Command, CommandSpec> = {
     sessionOnly: true,
     run: recipes.recipesCatalog,
   },
+  'recipes schema': {
+    usage: 'recipes schema [<part>] [--json]',
+    summary: "Say what a recipe takes on this Siren: each part, such as programs, with what it is for. Name a part for each field its entries take, the values a field takes, and which fields an entry needs.",
+    group: 'Recipes',
+    short: 'Say what a recipe takes',
+    options: { json: { type: 'boolean' } },
+    flags: { json: ["--json", "Print Siren's whole answer"] },
+    examples: ['siren recipes schema', 'siren recipes schema programs'],
+    positionals: [0, 1],
+    readsOnly: true,
+    sessionOnly: true,
+    run: recipeSchema.recipesSchema,
+  },
   'recipes show': {
     usage: 'recipes show <catalogId>',
     summary: 'Print one ready-made recipe from the catalog, to save, edit and apply.',
@@ -885,7 +902,7 @@ const SPECS: Record<Command, CommandSpec> = {
   },
   'plan create': {
     usage: 'plan create [<file|->] --name <name> [flags]',
-    summary: 'Save a new plan, empty or holding a recipe from a file, standard input with -, or the catalog. Nothing else in the organization changes until you launch it.',
+    summary: 'Save a new plan, empty or holding a recipe from a file, standard input with -, or the catalog. Nothing else in the organization changes until you launch it. siren recipes schema says what a recipe takes.',
     group: 'Plans',
     short: 'Save a new plan',
     options: { name: { type: 'string' }, description: { type: 'string' }, catalog: { type: 'string' }, json: { type: 'boolean' } },
@@ -930,7 +947,7 @@ const SPECS: Record<Command, CommandSpec> = {
   'plan merge': {
     usage: 'plan merge <id> [<file|->] [flags]',
     summary:
-      'Merge a recipe from a file, standard input or the catalog into a plan. When Siren needs answers first, such as what to do where the recipe clashes with the plan, a terminal asks each question in turn. With no terminal it prints the questions and the --answer flags that answer them, and exits 2 with nothing merged.',
+      'Merge a recipe from a file, standard input or the catalog into a plan. When Siren needs answers first, such as what to do where the recipe clashes with the plan, a terminal asks each question in turn. With no terminal it prints the questions and the --answer flags that answer them, and exits 2 with nothing merged. siren recipes schema says what a recipe takes.',
     group: 'Plans',
     short: 'Merge a recipe into a plan',
     options: { version: { type: 'string' }, catalog: { type: 'string' }, answer: { type: 'string', multiple: true }, json: { type: 'boolean' } },
@@ -955,6 +972,23 @@ const SPECS: Record<Command, CommandSpec> = {
     positionals: [1, 1],
     readsOnly: true,
     run: plans.planChanges,
+  },
+  'plan preview': {
+    usage: 'plan preview <id> [--format text|mermaid] [--ascii] [--json]',
+    summary:
+      'Lay out what launching a plan would change: a table for each kind of record, how the records link as trees, the records nothing links to, the dates in order, and what Siren flags. --format mermaid prints the links as a Mermaid flowchart to paste into docs. Writes nothing.',
+    group: 'Plans',
+    short: 'Lay out a plan as tables and a graph',
+    options: { format: { type: 'string' }, ascii: { type: 'boolean' }, json: { type: 'boolean' } },
+    flags: {
+      format: ['--format <text|mermaid>', 'text, the default, or a Mermaid flowchart of the links'],
+      ascii: ['--ascii', 'Draw the trees with plain characters, as a terminal that is not UTF-8 gets'],
+      json: ['--json', "Print Siren's whole report"],
+    },
+    examples: ['siren plan preview 3', 'siren plan preview 3 --format mermaid > plan.mmd'],
+    positionals: [1, 1],
+    readsOnly: true,
+    run: planPreview.planPreview,
   },
   'plan simulate': {
     usage: 'plan simulate <id> [<scenario.json|->] [flags]',

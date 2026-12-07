@@ -1688,6 +1688,7 @@ gain each one under the same name. The `siren` command-line tool ships with this
 | `siren.recipes.exportSizes()` | `GET /recipes/export` | Counts the records in each section an export would hold. |
 | `siren.recipes.catalog()` | `GET /recipes/catalog` | Lists Beacon's ready-made recipes, with whether each fits the organization. |
 | `siren.recipes.fetch()` | `POST /recipes/fetch` | Reads the recipe a Beacon handoff token carries. |
+| `siren.recipes.schema()` | `GET /recipes/schema` | Says what a recipe takes on this Siren: each part, and with a part named, each field of its entries. |
 | `siren.plans.list()` | `GET /plans` | Lists the organization's saved plans, without their recipes. |
 | `siren.plans.create()` | `POST /plans` | Saves a new plan, empty or holding a recipe. |
 | `siren.plans.get()` | `GET /plans/{id}` | Reads one plan with its recipe and version. |
@@ -2269,6 +2270,7 @@ siren apps requests --follow         # watch what Siren sends and what comes bac
 | `siren recipes imports` | Lists the organization's recent imports, newest first. |
 | `siren recipes export [--include <sections>]` | Prints the organization's setup as a recipe on standard output, and names what it left out, such as drafts, on standard error. |
 | `siren recipes catalog` and `siren recipes show <id>` | List Beacon's ready-made recipes with whether each fits the organization's store and plan, and print one to save, edit and apply. |
+| `siren recipes schema [<part>]` | Says what a recipe takes on this Siren: each part, such as `programs`, with what it is for. Name a part for each field its entries take, the values a field takes, and which fields an entry needs. A Siren too old to answer is pointed at `siren recipes export`, a worked example. |
 | `siren recipes fetch <token\|link>` | Prints the recipe a Beacon handoff carries. |
 
 Recipes need a signed-in session, from `siren login`. An API key can't use them yet. A recipe file
@@ -2291,6 +2293,7 @@ The commands mirror `wp siren plan` in the WordPress plugin.
 | `siren plan update <id> [<file\|->]` | Renames a plan, changes its description, or replaces its recipe. |
 | `siren plan merge <id> [<file\|->]` | Merges a recipe from a file, standard input or `--catalog <slug>` into the plan. When Siren needs answers first, a terminal asks each question in turn. With no terminal it prints the questions and the `--answer key=value` flags that answer them, and exits 2 with nothing merged. |
 | `siren plan changes <id>` | Says what launching the plan would do to each record, in words: what it makes, changes, removes and uses, what happens on a date, how the records connect, and anything that stops a launch. |
+| `siren plan preview <id>` | Lays out the same report to read at a glance: a table for each kind of record, the links drawn as trees, the records nothing links to, the dates in order, then what Siren flags. `--format mermaid` prints the links as a Mermaid flowchart to paste into docs, and `--ascii` draws the trees with plain characters, as a terminal that isn't UTF-8 gets. |
 | `siren plan simulate <id>` | Runs a sale, or a scenario file, against the plan's recipe, keeps nothing, and says what it would pay and why. `--referred-by` takes a person by their key in the plan's recipe, or one the organization has, and the rest of the flags are `siren simulate`'s. |
 | `siren plan launch <id>` | Shows the changes, asks, and launches the plan at the version shown, then follows the import to its end and lists what it made. Siren deletes the plan. `--yes` needs `--version`, so a script launches only the plan it checked. `--dry-run` launches nothing. |
 | `siren plan delete <id>` | Deletes a saved plan, after asking. `--yes` skips the question. |

@@ -28,12 +28,12 @@ const MAX_ROUNDS = 12;
 /** The exit code of a merge that needs answers it couldn't ask for, as `wp siren plan merge` answers. */
 export const NEEDS_INPUT = 2;
 
-function say(value: unknown): string {
+export function say(value: unknown): string {
   return clean(typeof value === 'string' ? value : value === null || value === undefined ? '' : typeof value === 'number' || typeof value === 'boolean' ? String(value) : JSON.stringify(value));
 }
 
 /** The plan id the command names: a whole number of 1 or more. */
-function planIdOf(given: string | undefined): number {
+export function planIdOf(given: string | undefined): number {
   if (given === undefined || !/^\d+$/.test(given) || Number(given) < 1) throw new CliUsageError(`A plan's id is a whole number, such as 3, and ${JSON.stringify(given ?? '')} isn't one. siren plan list shows each plan's id.`);
   return Number(given);
 }
@@ -482,19 +482,14 @@ function printQuestions(run: CommandContext, input: CommandInput, questions: rea
 const VERBS: Readonly<Record<string, string>> = { new: 'Makes', changed: 'Changes', removed: 'Removes', existing: 'Uses' };
 
 /** A list of objects from a report field, or none. */
-function rows(value: unknown): Array<Record<string, unknown>> {
+export function rows(value: unknown): Array<Record<string, unknown>> {
   return Array.isArray(value) ? value.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && !Array.isArray(row)) : [];
 }
 
-/**
- * A plan's change report as lines a person reads: each record and what
- * launching does to it, with the detail under it, then the dates, how the
- * records connect, and what stops a launch. The words follow `wp siren plan
- * changes`.
- */
-export function changeLines(report: PlanChanges): string[] {
-  const lines = [`Plan${typeof report.planId === 'number' ? ` ${report.planId}` : ''}: ${say(report.name) || 'Untitled'}`];
+/** A change report's counts in words, such as `Records: 2 new, 1 on a date.`, or undefined when it sends none. */
+export function countsLine(report: PlanChanges): string | undefined {
   const counts = typeof report.counts === 'object' && report.counts !== null ? report.counts : {};
+  if (Object.keys(counts).length === 0) return undefined;
   const parts = (
     [
       ['new', 'new'],
@@ -506,7 +501,19 @@ export function changeLines(report: PlanChanges): string[] {
   )
     .filter(([key]) => Number(counts[key] ?? 0) > 0)
     .map(([key, words]) => `${Number(counts[key])} ${words}`);
-  if (Object.keys(counts).length > 0) lines.push(parts.length === 0 ? 'Nothing to change.' : `Records: ${parts.join(', ')}.`);
+  return parts.length === 0 ? 'Nothing to change.' : `Records: ${parts.join(', ')}.`;
+}
+
+/**
+ * A plan's change report as lines a person reads: each record and what
+ * launching does to it, with the detail under it, then the dates, how the
+ * records connect, and what stops a launch. The words follow `wp siren plan
+ * changes`.
+ */
+export function changeLines(report: PlanChanges): string[] {
+  const lines = [`Plan${typeof report.planId === 'number' ? ` ${report.planId}` : ''}: ${say(report.name) || 'Untitled'}`];
+  const counted = countsLine(report);
+  if (counted !== undefined) lines.push(counted);
   const records = rows(report.records);
   if (records.length === 0) lines.push('The plan changes no records.');
   // Two records of a kind with one name can't be told apart by name, so each names its key too.
@@ -558,17 +565,17 @@ export function changeLines(report: PlanChanges): string[] {
   return lines;
 }
 
-function kindOf(record: Record<string, unknown>): string {
+export function kindOf(record: Record<string, unknown>): string {
   return say(record.kind).replace(/_/g, ' ');
 }
 
 /** A record's kind and name together, which two records sharing makes them hard to tell apart. */
-function nameKey(record: Record<string, unknown>): string {
+export function nameKey(record: Record<string, unknown>): string {
   return `${say(record.kind)}\u0000${say(record.name)}`;
 }
 
 /** The kind-and-name pairs that more than one record in a report holds. */
-function sharedNames(records: ReadonlyArray<Record<string, unknown>>): Set<string> {
+export function sharedNames(records: ReadonlyArray<Record<string, unknown>>): Set<string> {
   const seen = new Set<string>();
   const shared = new Set<string>();
   for (const record of records) {
@@ -585,7 +592,7 @@ function sharedNames(records: ReadonlyArray<Record<string, unknown>>): Set<strin
  * a merge answered "rename" leaves them: Siren renames the key and keeps the
  * name. It reads as one of Siren's notices.
  */
-function sameNameNotices(records: ReadonlyArray<Record<string, unknown>>): Array<Record<string, unknown>> {
+export function sameNameNotices(records: ReadonlyArray<Record<string, unknown>>): Array<Record<string, unknown>> {
   const shared = sharedNames(records);
   return [...shared].map((at) => {
     const same = records.filter((record) => nameKey(record) === at);
@@ -595,7 +602,7 @@ function sameNameNotices(records: ReadonlyArray<Record<string, unknown>>): Array
   });
 }
 
-async function changesOf(run: CommandContext, id: number): Promise<PlanChanges> {
+export async function changesOf(run: CommandContext, id: number): Promise<PlanChanges> {
   try {
     return await run.siren().plans.changes(id);
   } catch (error) {
