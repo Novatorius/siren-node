@@ -153,6 +153,12 @@ export const LIVE_WRITES = [
   'sandbox inbox',
   'seed',
   'recipes apply',
+  // A plan's writes save or delete the plan, and launch applies it to the organization.
+  'plan create',
+  'plan update',
+  'plan merge',
+  'plan launch',
+  'plan delete',
   // A set or an enroller decides who moves, and a run moves people in and out of programs, distributors and groups.
   'condition-sets create',
   'enrollers create',

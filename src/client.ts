@@ -10,6 +10,7 @@ import {
 } from './http';
 import { AppsResource } from './resources/apps';
 import { RecipesResource } from './resources/recipes';
+import { PlansResource } from './resources/plans';
 import { CollaboratorGroupsResource } from './resources/collaborator-groups';
 import { CollaboratorsResource } from './resources/collaborators';
 import { CreditsResource } from './resources/credits';
@@ -111,6 +112,12 @@ export class Siren {
    * member's session only, since an API key cannot call these routes yet.
    */
   readonly recipes: RecipesResource;
+  /**
+   * Saved plans: stage a setup change as a recipe, merge recipes into it,
+   * read what launching it would change, simulate it and launch it. A
+   * signed-in member's session only.
+   */
+  readonly plans: PlansResource;
 
   /**
    * Reads only the options object's own properties: `apiKey`,
@@ -183,6 +190,7 @@ export class Siren {
     this.settings = new SettingsResource(http);
     this.apps = new AppsResource(http);
     this.recipes = new RecipesResource(http);
+    this.plans = new PlansResource(http);
   }
 }
 

@@ -186,8 +186,17 @@ interface Written {
   plainSale?: { collaboratorId: number; total: number; definition: CurrencyDefinition | undefined };
 }
 
-/** The scenario the flags describe, or `CliRefusal` when they name nobody. */
-async function writeScenario(input: CommandInput, signIn: () => Promise<Transport>, currencyOf: (code: string | undefined) => Promise<CurrencyDefinition | undefined>): Promise<Written> {
+/**
+ * The scenario the flags describe, or `CliRefusal` when they name nobody.
+ * `keyOf`, when given, names the referrer first, such as a collaborator a
+ * plan's recipe makes, by its key in the recipe.
+ */
+async function writeScenario(
+  input: CommandInput,
+  signIn: () => Promise<Transport>,
+  currencyOf: (code: string | undefined) => Promise<CurrencyDefinition | undefined>,
+  keyOf?: (given: string) => string | undefined,
+): Promise<Written> {
   const { values } = input;
   const referredBy = typeof values['referred-by'] === 'string' ? values['referred-by'] : undefined;
   const coupon = typeof values.coupon === 'string' ? values.coupon : undefined;
@@ -214,12 +223,13 @@ async function writeScenario(input: CommandInput, signIn: () => Promise<Transpor
   let items: LineItem[] = [];
   let definition: CurrencyDefinition | undefined;
   if (lines.length > 0) {
-    collaborator = referredBy === undefined ? undefined : await collaboratorKey(referredBy, signIn);
+    collaborator = referredBy === undefined ? undefined : (keyOf?.(referredBy) ?? (await collaboratorKey(referredBy, signIn)));
+    const live = collaborator?.startsWith('collaborator_') === true;
     // Each line carries its currency. A line that names none takes the one the referrer's programs pay, when they
     // all pay one (review round 2, C2-7), else the organization's, read from its registry.
     const definitions = new Map<string, CurrencyDefinition>();
     const bare = lines.some((line) => lineCurrency(line) === undefined);
-    const reached = bare && collaborator !== undefined ? await reachedCurrency(await signIn(), collaborator.slice('collaborator_'.length)) : undefined;
+    const reached = bare && live ? await reachedCurrency(await signIn(), collaborator!.slice('collaborator_'.length)) : undefined;
     if (bare) {
       const found = await currencyOf(reached);
       if (found === undefined) throw unreadCurrencies(reached === undefined ? "the organization's currency" : `how many decimal places ${reached} has`);
@@ -236,11 +246,50 @@ async function writeScenario(input: CommandInput, signIn: () => Promise<Transpor
     if (!/^(?:distributor_)?\d+$/.test(close)) throw new CliUsageError(`--close takes a distributor's id or export key, such as 5 or distributor_5, and ${JSON.stringify(close)} isn't one.`);
     actions.push({ type: 'distribution_completed', as: 'close', payload: { distributorKey: close.startsWith('distributor_') ? close : `distributor_${close}` } });
   }
-  const plain = collaborator !== undefined && coupon === undefined && close === undefined;
+  const plain = collaborator?.startsWith('collaborator_') === true && coupon === undefined && close === undefined;
   return {
     document: { actions },
     ...(plain ? { plainSale: { collaboratorId: Number(collaborator!.slice('collaborator_'.length)), total: items.reduce((sum, item) => sum + item.value * item.quantity, 0), definition } } : {}),
   };
+}
+
+/** The flags `siren simulate` writes a scenario from, which `siren plan simulate` takes too. */
+export const SCENARIO_FLAGS = ['referred-by', 'coupon', 'close', 'line', 'direct'] as const;
+
+/**
+ * For `siren plan simulate`: the scenario the flags write, or the one in
+ * `given`, with the organization's currencies read at most once for the
+ * report. `keyOf` names a referrer by its key in the plan's recipe first.
+ */
+export async function scenarioFor(
+  input: CommandInput,
+  run: CommandContext,
+  given: string | undefined,
+  keyOf: (given: string) => string | undefined,
+): Promise<{ document: Record<string, unknown>; registry: () => Promise<CurrencyDefinition[] | undefined> }> {
+  let transport: Transport | undefined;
+  const signIn = async () => {
+    if (transport === undefined) {
+      await run.signedIn();
+      transport = transportOf(input, run);
+    }
+    return transport;
+  };
+  let definitions: CurrencyDefinition[] | undefined;
+  let read = false;
+  const registry = async () => {
+    if (!read) {
+      definitions = await currencies(input, run, await signIn());
+      read = true;
+    }
+    return definitions;
+  };
+  if (given !== undefined) {
+    if (SCENARIO_FLAGS.some((flag) => input.values[flag] !== undefined)) throw new CliUsageError('Give a scenario file or flags that write one, not both. --print-scenario shows what the flags write.');
+    return { document: await readJsonObject(input, given, 'a scenario', 'actions, a list'), registry };
+  }
+  const written = await writeScenario(input, signIn, async (code) => resolveCurrencyDefinition(code ?? null, await registry()), keyOf);
+  return { document: written.document, registry };
 }
 
 /**
@@ -253,7 +302,7 @@ export async function simulate(input: CommandInput): Promise<number> {
   const { values, io } = input;
   const run = contextOf(input);
   const given = input.args[0];
-  const flagged = ['referred-by', 'coupon', 'close', 'line', 'direct'].some((flag) => values[flag] !== undefined);
+  const flagged = SCENARIO_FLAGS.some((flag) => values[flag] !== undefined);
   if (given !== undefined && flagged) throw new CliUsageError('Give a scenario file or flags that write one, not both. --print-scenario shows what the flags write.');
 
   let transport: Transport | undefined;

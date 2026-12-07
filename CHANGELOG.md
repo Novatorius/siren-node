@@ -117,6 +117,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `siren.plans` calls every plan route: `list`, `create`, `get`, `update`, `delete`, `merge`,
+  `changes`, `simulate` and `launch`. A merge that needs answers throws `NeedsInputError` with
+  Siren's questions, and `mergeWithAnswers()` asks a function you pass until the merge saves. A save
+  that names an older version throws `PlanChangedError`.
+- `siren plan` lists, makes, shows, changes, merges, simulates, launches and deletes plans, as
+  `wp siren plan` does in the WordPress plugin. `plan merge` asks Siren's questions one at a time at
+  a terminal, and with no terminal prints them with the `--answer` flags that answer them and exits 2.
+  `plan changes` says what launching would do to each record, in words.
 - Generated lists take `--ids`, one id a line, and `--fields a,b,c`, which shapes the table and
   `--json`. They ask for newest first where the route takes an order, and print dates as dates.
   Generated help opens with a sentence, such as "List programs, newest first.", before the route.

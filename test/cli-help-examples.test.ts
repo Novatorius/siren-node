@@ -4,6 +4,8 @@ import type { HttpRequest, HttpResponse } from '../src/http';
 import { APP_KEY, AppAnswers, appRecord, requestRow } from './apps-siren-answers';
 import { ACCESS_1, AuthAnswers, EMAIL, PASSWORD, REFRESH_1, harness, membershipAcme, session, user } from './cli-fakes';
 import { reply } from './http-fakes';
+import { CHANGES, LAUNCHED, SIMULATION, plan, summary } from './plans-fixtures';
+import { importDetail } from './recipes-fixtures';
 
 /*
  * Review round 2 (Source 16956): help examples that could not run as
@@ -86,6 +88,15 @@ function sirenAnswer(request: HttpRequest): HttpResponse {
   const recipe = EXAMPLE_FILES['launch.recipe.json'];
   if (route === 'GET /recipes/export') return reply(200, { recipe, skipped: {} });
   if (route === 'GET /recipes/catalog') return reply(200, { recipes: [{ id: 2117, title: 'Basic Affiliate Program', slug: 'basic-affiliate-program', description: 'Pays a partner for each sale.', fits: true, payload: JSON.stringify(recipe) }] });
+  // A saved plan, for the plan examples, which name plan 3.
+  if (route === 'GET /plans') return reply(200, [summary({ id: 3 })]);
+  if (/^GET \/plans\/\d+$/.test(route)) return reply(200, plan({ id: 3 }));
+  if (/^GET \/plans\/\d+\/changes$/.test(route)) return reply(200, { ...CHANGES, planId: 3 });
+  if (/^POST \/plans\/\d+\/simulate$/.test(route)) return reply(200, SIMULATION);
+  if (/^POST \/plans\/\d+\/launch$/.test(route)) return reply(202, LAUNCHED);
+  if (/^DELETE \/plans\/\d+$/.test(route)) return reply(204);
+  if (route === 'POST /plans' || /^(PUT \/plans\/\d+|POST \/plans\/\d+\/merge)$/.test(route)) return reply(200, plan({ id: 3, version: 3 }));
+  if (/^GET \/recipes\/imports\/[^/]+$/.test(route)) return reply(200, importDetail());
   if (route === 'GET /apps/scopes') return AppAnswers.scopes();
   if (route === 'GET /apps/events') return AppAnswers.events();
   if (route === 'GET /apps/requests') return reply(200, { requests: [requestRow({ id: REQUEST_ID })], total: 1 });

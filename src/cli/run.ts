@@ -12,6 +12,7 @@ import * as simulate from './commands/simulate';
 import * as conditionSets from './commands/condition-sets';
 import * as enrollers from './commands/enrollers';
 import * as recipes from './commands/recipes';
+import * as plans from './commands/plans';
 import { fieldProblems, fieldsLine } from './validation';
 import * as trigger from './commands/trigger';
 import * as requests from './commands/requests';
@@ -92,6 +93,15 @@ export const COMMANDS = [
   'recipes catalog',
   'recipes show',
   'recipes fetch',
+  'plan list',
+  'plan create',
+  'plan get',
+  'plan update',
+  'plan merge',
+  'plan changes',
+  'plan simulate',
+  'plan launch',
+  'plan delete',
   'condition-sets list',
   'condition-sets get',
   'condition-sets matches',
@@ -117,7 +127,7 @@ type Options = NonNullable<ParseArgsConfig['options']>;
  * commands that test an app against Siren. Records holds the commands
  * generated from Siren's API, which {@link recordRows} lists.
  */
-const GROUPS = ['Getting started', 'Apps', 'Requests', 'Developer tools', 'Sandbox', 'Recipes', 'Condition sets', 'Enrollers', 'Records', 'Account'] as const;
+const GROUPS = ['Getting started', 'Apps', 'Requests', 'Developer tools', 'Sandbox', 'Recipes', 'Plans', 'Condition sets', 'Enrollers', 'Records', 'Account'] as const;
 
 /** One command's line: its options, how many arguments follow its words, and its body. */
 interface CommandSpec {
@@ -861,6 +871,149 @@ const SPECS: Record<Command, CommandSpec> = {
     sessionOnly: true,
     run: recipes.recipesFetch,
   },
+  'plan list': {
+    usage: 'plan list [--json]',
+    summary: "List this organization's saved plans: each one's id, name and version. A plan is a setup change saved as a recipe, which changes nothing until you launch it.",
+    group: 'Plans',
+    short: 'List the saved plans',
+    options: { json: { type: 'boolean' } },
+    flags: { json: JSON_FLAG },
+    examples: ['siren plan list'],
+    positionals: [0, 0],
+    readsOnly: true,
+    run: plans.planList,
+  },
+  'plan create': {
+    usage: 'plan create [<file|->] --name <name> [flags]',
+    summary: 'Save a new plan, empty or holding a recipe from a file, standard input with -, or the catalog. Nothing else in the organization changes until you launch it.',
+    group: 'Plans',
+    short: 'Save a new plan',
+    options: { name: { type: 'string' }, description: { type: 'string' }, catalog: { type: 'string' }, json: { type: 'boolean' } },
+    flags: {
+      name: ['--name <name>', "The plan's name"],
+      description: ['--description <text>', 'What the plan is for'],
+      catalog: ['--catalog <slug>', 'Start from a ready-made recipe, in place of a file'],
+      json: ['--json', 'Print the plan, with its recipe, as JSON'],
+    },
+    examples: ['siren plan create --name "Spring partners"', 'siren plan create launch.recipe.json --name "Partner launch"'],
+    positionals: [0, 1],
+    run: plans.planCreate,
+  },
+  'plan get': {
+    usage: 'plan get <id> [--json]',
+    summary: "Show one plan: its name, its version, and how many records each part of its recipe holds. --json prints the recipe too.",
+    group: 'Plans',
+    short: 'Show one plan',
+    options: { json: { type: 'boolean' } },
+    flags: { json: ['--json', 'Print the plan, with its recipe, as JSON'] },
+    examples: ['siren plan get 3', 'siren plan get 3 --json > plan.json'],
+    positionals: [1, 1],
+    readsOnly: true,
+    run: plans.planGet,
+  },
+  'plan update': {
+    usage: 'plan update <id> [<file|->] [flags]',
+    summary: "Rename a plan, change its description, or replace its recipe with one from a file or standard input. Siren refuses a save that names an older version than the plan's.",
+    group: 'Plans',
+    short: "Change a plan's name or recipe",
+    options: { version: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, json: { type: 'boolean' } },
+    flags: {
+      version: ['--version <n>', "The version you read, from plan get. The plan's version now if left out"],
+      name: ['--name <name>', 'A new name'],
+      description: ['--description <text>', 'A new description'],
+      json: ['--json', 'Print the saved plan as JSON'],
+    },
+    examples: ['siren plan update 3 --name "Spring partners, final"', 'siren plan update 3 launch.recipe.json --version 2'],
+    positionals: [1, 2],
+    run: plans.planUpdate,
+  },
+  'plan merge': {
+    usage: 'plan merge <id> [<file|->] [flags]',
+    summary:
+      'Merge a recipe from a file, standard input or the catalog into a plan. When Siren needs answers first, such as what to do where the recipe clashes with the plan, a terminal asks each question in turn. With no terminal it prints the questions and the --answer flags that answer them, and exits 2 with nothing merged.',
+    group: 'Plans',
+    short: 'Merge a recipe into a plan',
+    options: { version: { type: 'string' }, catalog: { type: 'string' }, answer: { type: 'string', multiple: true }, json: { type: 'boolean' } },
+    flags: {
+      version: ['--version <n>', "The version you read, from plan get. The plan's version now if left out"],
+      catalog: ['--catalog <slug>', 'A ready-made recipe, by its slug, in place of a file'],
+      answer: ['--answer <key=value>', 'An answer to one of the questions. Repeat it for each'],
+      json: ['--json', 'Print the merged plan, or the questions, as JSON'],
+    },
+    examples: ['siren plan merge 3 --catalog basic-affiliate-program', 'siren plan merge 3 launch.recipe.json --answer clash.programs.gold=keep'],
+    positionals: [1, 2],
+    run: plans.planMerge,
+  },
+  'plan changes': {
+    usage: 'plan changes <id> [--json]',
+    summary: 'Show what launching a plan would do to each record, in words: what it makes, changes, removes and uses, what happens on a date, and anything that stops a launch. Writes nothing.',
+    group: 'Plans',
+    short: 'Show what launching a plan would change',
+    options: { json: { type: 'boolean' } },
+    flags: { json: ["--json", "Print Siren's whole report"] },
+    examples: ['siren plan changes 3'],
+    positionals: [1, 1],
+    readsOnly: true,
+    run: plans.planChanges,
+  },
+  'plan simulate': {
+    usage: 'plan simulate <id> [<scenario.json|->] [flags]',
+    summary:
+      "Run a sale, or a scenario file, against a plan's recipe, keep nothing, and say what it would pay and why. --referred-by takes a person by their key in the plan's recipe, or one the organization has. It needs Siren's developer tools.",
+    group: 'Plans',
+    short: 'Show what a sale would pay under a plan',
+    options: {
+      'referred-by': { type: 'string' },
+      direct: { type: 'boolean' },
+      coupon: { type: 'string' },
+      line: { type: 'string', multiple: true },
+      close: { type: 'string' },
+      'print-scenario': { type: 'boolean' },
+      json: { type: 'boolean' },
+    },
+    flags: {
+      'referred-by': ['--referred-by <key|id>', "Who referred the sale: a key in the plan's recipe, an id, or an email"],
+      direct: ['--direct', 'A sale nobody referred'],
+      coupon: ['--coupon <code>', 'A coupon used on the sale'],
+      line: ['--line <pairs>', 'A line item, such as "sku=TEE qty=2 price=2500". price is a whole number in the smallest unit: 2500 is $25.00'],
+      close: ['--close <distributor>', "Close a distributor's period"],
+      'print-scenario': ['--print-scenario', 'Print the scenario the flags write, and run nothing'],
+      json: ['--json', "Print Siren's whole result"],
+    },
+    examples: ['siren plan simulate 3 --referred-by 39 --line "sku=TEE qty=1 price=8000"', 'siren plan simulate 3 sale.json'],
+    positionals: [1, 2],
+    readsOnly: true,
+    run: plans.planSimulate,
+  },
+  'plan launch': {
+    usage: 'plan launch <id> [flags]',
+    summary:
+      'Show what launching a plan would change, ask, then launch it at the version shown: Siren applies its recipe as one import and deletes the plan, and the command follows the import to its end. A plan with problems is refused before anything is sent. --yes needs --version, so it launches only the plan you checked.',
+    group: 'Plans',
+    short: 'Show the changes, ask, then launch a plan',
+    options: { version: { type: 'string' }, yes: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'no-wait': { type: 'boolean' }, json: { type: 'boolean' } },
+    flags: {
+      version: ['--version <n>', 'The version you checked, from plan get or plan changes'],
+      yes: YES_FLAG,
+      'dry-run': ['--dry-run', 'Show the changes and launch nothing'],
+      'no-wait': ['--no-wait', 'Print the import id and stop, without following it'],
+      json: ['--json', 'Print the finished import as JSON'],
+    },
+    examples: ['siren plan launch 3', 'siren plan launch 3 --version 4 --yes'],
+    positionals: [1, 1],
+    run: plans.planLaunch,
+  },
+  'plan delete': {
+    usage: 'plan delete <id> [flags]',
+    summary: 'Delete a saved plan, after asking. Nothing else in the organization changes.',
+    group: 'Plans',
+    short: 'Delete a saved plan',
+    options: { yes: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, json: { type: 'boolean' } },
+    flags: { yes: YES_FLAG, 'dry-run': ['--dry-run', 'Say what would be deleted, and delete nothing'], json: JSON_FLAG },
+    examples: ['siren plan delete 3', 'siren plan delete 3 --yes'],
+    positionals: [1, 1],
+    run: plans.planDelete,
+  },
   'condition-sets list': {
     usage: 'condition-sets list [--limit <n>] [--json]',
     summary: 'List the condition sets, the saved lists of conditions Siren checks each day, such as joined in the last 30 days, with when Siren last checked each.',
@@ -1008,7 +1161,8 @@ const SPECS: Record<Command, CommandSpec> = {
 export const COMMAND_SPECS: Readonly<Record<Command, Readonly<CommandSpec>>> = SPECS;
 
 /** Every option any command takes, for the first read of the line, which finds the command. */
-const ALL_OPTIONS: Options = Object.assign({ version: { type: 'boolean', short: 'v' } }, GLOBAL, records.OPTIONS, ...Object.values(SPECS).map((spec) => spec.options));
+// `siren --version` stays the tool's version, a flag alone, though plan commands take --version <n> for the plan's: the strict read of each command uses that command's own options.
+const ALL_OPTIONS: Options = Object.assign({}, GLOBAL, records.OPTIONS, ...Object.values(SPECS).map((spec) => spec.options), { version: { type: 'boolean', short: 'v' } });
 
 /** `text` broken into lines of at most `width` characters, at spaces. */
 const wrap = wrapWords;
@@ -1119,7 +1273,7 @@ function helpText(style: Style): string {
 
 /** The text `siren apps` prints: the app and request commands, in the same shape. */
 /** The words that start a two-word command, such as `apps` in `siren apps list`. */
-const GROUP_WORDS = ['apps', 'logs', 'sandbox', 'recipes', 'condition-sets', 'enrollers'] as const;
+const GROUP_WORDS = ['apps', 'logs', 'sandbox', 'recipes', 'plan', 'condition-sets', 'enrollers'] as const;
 
 /** The text `siren recipes` prints: what recipes are for, and the commands. */
 function recipesHelpText(style: Style): string {
@@ -1138,11 +1292,12 @@ const GROUP_SUMMARIES = {
   sandbox: 'Copy a live setup into a sandbox organization, list your sandboxes, clear their activity, and read the emails a sandbox caught.',
   logs: 'Watch what happens in the organization as it happens: app requests, deliveries, webhooks, events and API calls.',
   'condition-sets': "Condition sets are saved lists of conditions Siren checks each day, such as joined in the last 30 days. See who matches one now, and make one from JSON. Siren's plan must include them.",
+  plan: 'A plan is a setup change saved as a recipe. Merge recipes into it, see what launching it would change and what a sale would pay, then launch it as one import. Nothing in the organization changes until then.',
   enrollers: 'Enrollers add people to programs, distributors and groups, or take them out, when something happens to them. See what each does and did, and run one now. A Siren without enrollers says so.',
 } as const;
 
 /** The heading each group's help lists its commands under. */
-const GROUP_TITLES: Readonly<Record<keyof typeof GROUP_SUMMARIES, string>> = { sandbox: 'Sandbox', logs: 'Logs', 'condition-sets': 'Condition sets', enrollers: 'Enrollers' };
+const GROUP_TITLES: Readonly<Record<keyof typeof GROUP_SUMMARIES, string>> = { sandbox: 'Sandbox', logs: 'Logs', plan: 'Plans', 'condition-sets': 'Condition sets', enrollers: 'Enrollers' };
 
 function groupHelpText(style: Style, group: keyof typeof GROUP_SUMMARIES): string {
   return [
@@ -1279,7 +1434,7 @@ function commandNamed(words: readonly string[]): Command {
   }
   const started = name.length >= 3 ? COMMANDS.filter((command) => command.startsWith(name)) : [];
   const guesses = started.length > 0 && started.length <= 4 ? started : [nearest(name, COMMANDS)].filter((guess) => guess !== undefined);
-  const group: CommandUnknown['group'] = (words[0] === 'apps' || words[0] === 'recipes') && words.length > 1 ? `siren ${words[0]}` : 'siren';
+  const group: CommandUnknown['group'] = (words[0] === 'apps' || words[0] === 'recipes' || words[0] === 'plan') && words.length > 1 ? `siren ${words[0]}` : 'siren';
   const word = group === 'siren' ? name : (words[1] ?? '');
   throw new CommandUnknown(group, word, guesses);
 }
@@ -1356,7 +1511,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       io.stdout(recipesHelpText(styleFor(io, 'stdout', {})));
       return 0;
     }
-    if ((words[0] === 'condition-sets' || words[0] === 'enrollers' || words[0] === 'sandbox' || words[0] === 'logs') && words.length === 1) {
+    if ((words[0] === 'condition-sets' || words[0] === 'enrollers' || words[0] === 'sandbox' || words[0] === 'logs' || words[0] === 'plan') && words.length === 1) {
       io.stdout(groupHelpText(styleFor(io, 'stdout', {}), words[0]));
       return 0;
     }
@@ -1590,7 +1745,7 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: s
 /** A command name the tool does not know, with the group it was typed in and the nearest real commands. */
 class CommandUnknown extends CliUsageError {
   constructor(
-    readonly group: 'siren' | 'siren apps' | 'siren recipes',
+    readonly group: 'siren' | 'siren apps' | 'siren recipes' | 'siren plan',
     readonly word: string,
     guesses: readonly string[],
   ) {

@@ -32,6 +32,12 @@ function served(method: string, path: string): boolean {
  */
 const KNOWN_UNSERVED: Record<string, string> = {
   'POST /apps/requests/{id}/close': "Siren's preview/apps serves it (CloseAppRequest, review round 3), and the spec copied here predates it.",
+  // Siren's ayria/plans branch serves the plan routes (lib/Plans/Database/Service/Rest), and the spec copied here predates them.
+  'GET /plans': 'Served by ayria/plans (ListPlans), newer than the spec copied here.',
+  'POST /plans': 'Served by ayria/plans (CreatePlan), newer than the spec copied here.',
+  'GET /plans/{id}': 'Served by ayria/plans (GetPlan), newer than the spec copied here.',
+  'DELETE /plans/{id}': 'Served by ayria/plans (DeletePlan), newer than the spec copied here.',
+  'GET /plans/{id}/changes': 'Served by ayria/plans (GetPlanChanges), newer than the spec copied here.',
 };
 
 /** The known entry a sent line falls under, if any. */

@@ -10,8 +10,8 @@
  * | 401             | AuthenticationError, or SiteDisconnectedError for `site_disconnected` and ApiKeyNotAcceptedError for `api_key_not_accepted` |
  * | 403             | PermissionError, or MissingScopeError for `missing_scope`, StoreKeyNotAllowedError for `store_key_not_allowed` and PolicyError for the {@link POLICY_ERROR_CODES} |
  * | 404             | NotFoundError          |
- * | 409             | ConflictError. A resource that knows the conflict raises CodeConflictError or HoldConflictError |
- * | 422             | ValidationError        |
+ * | 409             | ConflictError, or PlanChangedError for `plan_changed`. A resource that knows the conflict raises CodeConflictError or HoldConflictError |
+ * | 422             | ValidationError, or NeedsInputError for `needs_input` |
  * | 429             | RateLimitError         |
  * | 5xx             | ApiError               |
  * | 2xx, wrong body | UnexpectedResponseError, an ApiError, from a read that checks its body |
@@ -130,6 +130,12 @@ export const ErrorCode = {
   ReservedAddress: 'reserved_address',
   /** 503: Siren could not read the organization's plan because its entitlement service did not answer. An {@link ApiError}. */
   PlanUnavailable: 'plan_unavailable',
+  /** 409: another editor saved this saved plan after the caller read it. Read it again for its new version. A {@link PlanChangedError}. */
+  PlanChanged: 'plan_changed',
+  /** 422: a saved plan request has an invalid field or version. `error.context.problems` names each. A {@link ValidationError}. */
+  PlanInvalid: 'plan_invalid',
+  /** 422: merging a recipe into a saved plan needs answers to `error.context.questions`. A {@link NeedsInputError}. */
+  NeedsInput: 'needs_input',
 } as const;
 
 /** Union of the {@link ErrorCode} strings. */
@@ -711,6 +717,65 @@ export class ValidationError extends SirenError {
   }
 }
 
+/**
+ * One question Siren asks before it merges a recipe into a saved plan, from
+ * `error.context.questions` on 422 `needs_input` (Siren's PlanMergeQuestion).
+ * `kind` is `choice`, `clash`, `record`, `number` or `text`. A choice or
+ * clash lists its `options`, a record question names its `recordType`, and
+ * a number question may carry `min`, `max` and `step`. `error` holds why
+ * Siren turned down the last answer to it.
+ */
+export interface PlanQuestion {
+  key: string;
+  kind: string;
+  label: string;
+  path: string;
+  help?: string;
+  recordType?: string;
+  options?: Array<{ value: string | number; label?: string; [detail: string]: unknown }>;
+  multiple?: boolean;
+  maxLength?: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  default?: unknown;
+  error?: string;
+  [detail: string]: unknown;
+}
+
+/**
+ * 422 `needs_input`: Siren needs answers before it merges a recipe into a
+ * saved plan, and saved nothing. {@link questions} lists them. Send the
+ * merge again with `answers`, keyed by each question's `key`, or let
+ * `plans.mergeWithAnswers()` ask for them.
+ */
+export class NeedsInputError extends ValidationError {
+  /** The questions to answer, in Siren's order. */
+  readonly questions: PlanQuestion[];
+
+  constructor(message: string, details: SirenErrorDetails = {}) {
+    super(message, details);
+    this.name = 'NeedsInputError';
+    const data = details.data;
+    const list = data && typeof data === 'object' && !Array.isArray(data) ? (data as { questions?: unknown }).questions : undefined;
+    this.questions = Array.isArray(list)
+      ? (list.filter((question) => question !== null && typeof question === 'object' && !Array.isArray(question) && typeof (question as { key?: unknown }).key === 'string') as PlanQuestion[])
+      : [];
+  }
+}
+
+/**
+ * 409 `plan_changed`: someone saved the plan after the caller read it, so
+ * Siren saved, merged or launched nothing. Read the plan again for its new
+ * version and decide again.
+ */
+export class PlanChangedError extends ConflictError {
+  constructor(message: string, details: SirenErrorDetails = {}) {
+    super(message, details);
+    this.name = 'PlanChangedError';
+  }
+}
+
 /** 429 — too many requests. */
 export class RateLimitError extends SirenError {
   /** Seconds to wait before retrying, from the `Retry-After` header. */
@@ -868,8 +933,10 @@ export function errorFromResponse(
     case 404:
       return new NotFoundError(message, details);
     case 409:
+      if (parsed.code === ErrorCode.PlanChanged) return new PlanChangedError(message, details);
       return new ConflictError(message, details);
     case 422:
+      if (parsed.code === ErrorCode.NeedsInput) return new NeedsInputError(message, details);
       return new ValidationError(message, details);
     case 429: {
       let retryAfter: number | undefined;

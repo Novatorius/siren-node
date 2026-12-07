@@ -61,6 +61,17 @@ RECIPES
   recipes show        Print one ready-made recipe
   recipes fetch       Print the recipe a Beacon handoff carries
 
+PLANS
+  plan list           List the saved plans
+  plan create         Save a new plan
+  plan get            Show one plan
+  plan update         Change a plan's name or recipe
+  plan merge          Merge a recipe into a plan
+  plan changes        Show what launching a plan would change
+  plan simulate       Show what a sale would pay under a plan
+  plan launch         Show the changes, ask, then launch a plan
+  plan delete         Delete a saved plan
+
 CONDITION SETS
   condition-sets list        List the condition sets
   condition-sets get         Show one condition set

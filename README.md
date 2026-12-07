@@ -1688,6 +1688,16 @@ gain each one under the same name. The `siren` command-line tool ships with this
 | `siren.recipes.exportSizes()` | `GET /recipes/export` | Counts the records in each section an export would hold. |
 | `siren.recipes.catalog()` | `GET /recipes/catalog` | Lists Beacon's ready-made recipes, with whether each fits the organization. |
 | `siren.recipes.fetch()` | `POST /recipes/fetch` | Reads the recipe a Beacon handoff token carries. |
+| `siren.plans.list()` | `GET /plans` | Lists the organization's saved plans, without their recipes. |
+| `siren.plans.create()` | `POST /plans` | Saves a new plan, empty or holding a recipe. |
+| `siren.plans.get()` | `GET /plans/{id}` | Reads one plan with its recipe and version. |
+| `siren.plans.update()` | `PUT /plans/{id}` | Renames a plan or replaces its recipe, at the version the caller read. |
+| `siren.plans.delete()` | `DELETE /plans/{id}` | Deletes a saved plan. |
+| `siren.plans.merge()` | `POST /plans/{id}/merge` | Merges a recipe into a plan. Throws `NeedsInputError` with Siren's questions when it needs answers. |
+| `siren.plans.mergeWithAnswers()` | `POST /plans/{id}/merge` | Merges, asking a function you pass for each round of answers, up to 12 rounds. |
+| `siren.plans.changes()` | `GET /plans/{id}/changes` | Says what launching the plan would do to each record. |
+| `siren.plans.simulate()` | `POST /plans/{id}/simulate` | Runs a scenario against the plan's recipe and keeps nothing. |
+| `siren.plans.launch()` | `POST /plans/{id}/launch` | Applies the plan as one recipe import and deletes the plan. |
 
 ## Storefront module (browser)
 
@@ -2267,6 +2277,37 @@ tool takes `$schema` out before it sends the recipe, since Siren takes no other 
 top. In code, `siren.recipes` makes the same calls: `preview`, `apply`, `import`, `imports`,
 `export`, `exportSizes`, `catalog` and `fetch`.
 
+### Plans
+
+A plan is a setup change saved as a recipe. Nothing in the organization changes until it launches,
+so you can merge recipes into it, read what it would change and simulate a sale against it first.
+The commands mirror `wp siren plan` in the WordPress plugin.
+
+| Command | What it does |
+|---|---|
+| `siren plan list` | Lists the saved plans, each with its id, name and version. |
+| `siren plan create [<file\|->] --name <name>` | Saves a new plan, empty or holding a recipe from a file, standard input or `--catalog <slug>`. |
+| `siren plan get <id>` | Shows one plan, its version and how many records each part of its recipe holds. `--json` prints the recipe too. |
+| `siren plan update <id> [<file\|->]` | Renames a plan, changes its description, or replaces its recipe. |
+| `siren plan merge <id> [<file\|->]` | Merges a recipe from a file, standard input or `--catalog <slug>` into the plan. When Siren needs answers first, a terminal asks each question in turn. With no terminal it prints the questions and the `--answer key=value` flags that answer them, and exits 2 with nothing merged. |
+| `siren plan changes <id>` | Says what launching the plan would do to each record, in words: what it makes, changes, removes and uses, what happens on a date, how the records connect, and anything that stops a launch. |
+| `siren plan simulate <id>` | Runs a sale, or a scenario file, against the plan's recipe, keeps nothing, and says what it would pay and why. `--referred-by` takes a person by their key in the plan's recipe, or one the organization has, and the rest of the flags are `siren simulate`'s. |
+| `siren plan launch <id>` | Shows the changes, asks, and launches the plan at the version shown, then follows the import to its end and lists what it made. Siren deletes the plan. `--yes` needs `--version`, so a script launches only the plan it checked. `--dry-run` launches nothing. |
+| `siren plan delete <id>` | Deletes a saved plan, after asking. `--yes` skips the question. |
+
+update, merge and launch name the version you read with `--version`, and Siren refuses one that
+someone moved on. update and merge read the plan's version now when you leave it out. Every command
+but list, get, changes and simulate needs `--live` on a live organization. In code, `siren.plans`
+makes the same calls, and `mergeWithAnswers()` runs the question loop with a function you pass:
+
+```ts
+const plan = await siren.plans.create({ name: 'Spring partners' });
+const merged = await siren.plans.mergeWithAnswers(plan.id, recipe, { version: plan.version }, (questions) =>
+  Object.fromEntries(questions.map((question) => [question.key, question.options?.[0]?.value])),
+);
+const changes = await siren.plans.changes(merged.id);
+```
+
 ### Condition sets and enrollers
 
 A condition set is a saved list of conditions Siren checks each day, such as "joined in the last 30
@@ -2447,7 +2488,9 @@ example, carry no `statusCode`:
 | `NotFoundError` | The requested resource does not exist (404) |
 | `BadRequestError` | Malformed request or failed validation (400). `fieldErrors` lists each broken rule |
 | `ValidationError` | Request payload failed validation on a route that answers 422 |
+| `NeedsInputError` | A plan merge needs answers first (422, `code` `needs_input`). `questions` holds what Siren asks, each with its `key`. Extends `ValidationError` |
 | `ConflictError` | Conflicting state, e.g. a duplicate (409) |
+| `PlanChangedError` | Someone saved the plan after the version the call named (409, `code` `plan_changed`). Read the plan again. Extends `ConflictError` |
 | `CodeConflictError` | Someone already holds the tracking or coupon code (409, `code` `code_held`). `conflictingCode` and `type` name it. Raised by a resource that assigns codes. Extends `ConflictError` |
 | `HoldConflictError` | Siren refused a store credit hold (409). `reason` is `no_credit`, `token_in_use` or `null` (`HoldConflictReason`). Raised by a resource that places holds. Extends `ConflictError` |
 | `RateLimitError` | Rate limit exceeded (429); honors `Retry-After` |

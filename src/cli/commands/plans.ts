@@ -1,0 +1,704 @@
+import { NeedsInputError, NotFoundError, PlanChangedError, SirenError, ValidationError } from '../../errors';
+import type { PlanQuestion } from '../../errors';
+import type { Plan, PlanChanges } from '../../resources/plans';
+import type { Recipe } from '../../resources/recipes';
+import { contextOf } from '../context';
+import type { CommandContext, CommandInput } from '../context';
+import { stamp } from '../record-view';
+import { clean, styleFor } from '../style';
+import type { Style } from '../style';
+import { CliRefusal, CliUsageError } from '../targets';
+import { withIsoTimes } from '../times';
+import { orgNamed } from './apply';
+import { catalogOf, follow, namesEntry, readRecipe, refusalOf, titleOf } from './recipes';
+import type { ReadRecipe } from './recipes';
+import { SCENARIO_FLAGS, scenarioFor } from './simulate';
+
+/*
+ * `siren plan`: save a setup change as a plan, merge recipes into it, read
+ * what launching it would change, simulate a sale against it, and launch it
+ * as one recipe import. Nothing in the organization changes until launch.
+ * The commands mirror `wp siren plan` in the WordPress plugin, on Siren's
+ * /plans routes.
+ */
+
+/** How many times merge sends the recipe again with new answers before it gives up, as `wp siren plan merge` does. */
+const MAX_ROUNDS = 12;
+
+/** The exit code of a merge that needs answers it couldn't ask for, as `wp siren plan merge` answers. */
+export const NEEDS_INPUT = 2;
+
+function say(value: unknown): string {
+  return clean(typeof value === 'string' ? value : value === null || value === undefined ? '' : typeof value === 'number' || typeof value === 'boolean' ? String(value) : JSON.stringify(value));
+}
+
+/** The plan id the command names: a whole number of 1 or more. */
+function planIdOf(given: string | undefined): number {
+  if (given === undefined || !/^\d+$/.test(given) || Number(given) < 1) throw new CliUsageError(`A plan's id is a whole number, such as 3, and ${JSON.stringify(given ?? '')} isn't one. siren plan list shows each plan's id.`);
+  return Number(given);
+}
+
+/** `--version`, the plan version the person read, or undefined when left out. */
+function versionOf(value: string | boolean | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^\d+$/.test(value) || Number(value) < 1) throw new CliUsageError(`--version takes the plan's version from siren plan get, a whole number such as 2, and got ${JSON.stringify(value)}.`);
+  return Number(value);
+}
+
+/**
+ * Siren's refusal of a plan route in words that name the fix: a plan that
+ * doesn't exist, a version someone else moved on, a plan that can't launch,
+ * or a recipe Siren refused. Any other error comes back as it was.
+ */
+function planRefusal(run: CommandContext, error: unknown, id: number | undefined, retry: string, read?: ReadRecipe): unknown {
+  if (error instanceof NotFoundError && id !== undefined) {
+    return new CliRefusal(`There is no plan ${id}.`, { why: 'This organization has no saved plan with that id, and a launched plan is deleted.', fix: run.command('plan list'), fixWords: 'to list the plans' });
+  }
+  if (error instanceof PlanChangedError) {
+    return new CliRefusal(`${id === undefined ? 'The plan' : `Plan ${id}`} changed since you read it.`, {
+      why: 'Someone saved it after the version you named, so Siren kept their change and saved nothing of yours.',
+      fixLead: 'Run',
+      fix: run.command(`plan get ${id ?? '<id>'}`),
+      fixWords: `for its version now, then run ${retry} with that version`,
+    });
+  }
+  if (error instanceof ValidationError && error.code === 'plan_invalid') {
+    const data = typeof error.data === 'object' && error.data !== null ? (error.data as { problems?: unknown }) : {};
+    // Siren sends the problems as a map of field to message (PlanRejected), and a list is read as one too.
+    const problems = Array.isArray(data.problems)
+      ? (data.problems as unknown[])
+      : typeof data.problems === 'object' && data.problems !== null
+        ? Object.entries(data.problems as Record<string, unknown>).map(([path, message]) => ({ path, message }))
+        : [];
+    const lines = problems.map((problem) =>
+      typeof problem === 'object' && problem !== null
+        ? { at: say((problem as { path?: unknown; key?: unknown }).path ?? (problem as { key?: unknown }).key ?? 'plan') || 'plan', message: say((problem as { message?: unknown }).message ?? problem) }
+        : { at: 'plan', message: say(problem) },
+    );
+    const plan = id === undefined ? 'The plan' : `Plan ${id}`;
+    return new CliRefusal(lines.length > 0 ? `${plan} has ${lines.length === 1 ? 'a problem' : `${lines.length} problems`}.` : sentence(say(error.message.replace(/^Siren: /, ''))), {
+      why: 'Siren checked the plan and changed nothing.',
+      ...(lines.length > 0 ? { problems: lines } : {}),
+      fixLead: 'Fix the plan, then run',
+      fix: retry,
+      fixWords: 'again',
+    });
+  }
+  if (read !== undefined) return refusalOf(error, read, retry);
+  return error;
+}
+
+function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+/** The sections of a plan's recipe that hold records, with how many each holds, such as ["Programs", "2"]. */
+function recipeRows(document: Recipe): Array<[string, string]> {
+  return Object.entries(document)
+    .filter(([, section]) => typeof section === 'object' && section !== null)
+    .map(([key, section]) => [key, Array.isArray(section) ? section.length : Object.keys(section as object).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([key, count]) => [`  ${key}`, String(count)]);
+}
+
+/** A plan as a few labelled rows. */
+function planRows(plan: Plan): Array<[string, string]> {
+  return [
+    ['Name', say(plan.name)],
+    ...(plan.description ? [['Description', say(plan.description)] as [string, string]] : []),
+    ['Version', String(plan.version)],
+    ['Saved', say(plan.modified)],
+    ...(plan.document !== undefined && recipeRows(plan.document).length > 0 ? [['Recipe', ''] as [string, string], ...recipeRows(plan.document)] : []),
+  ];
+}
+
+/** `siren plan list`: the organization's saved plans, newest change last as Siren sends them. */
+export async function planList(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  await run.signedIn();
+  const plans = await run.siren().plans.list();
+  if (input.values.json === true) {
+    run.print(JSON.stringify(plans, null, 2));
+    return 0;
+  }
+  const out = styleFor(input.io, 'stdout', input.values);
+  if (plans.length === 0) {
+    run.aside(out, `No plans in ${orgNamed(run.current())} yet.`);
+    run.aside(out, out.next(`${out.command(run.command('plan create --name "Spring partners"'))} saves an empty one to build up.`));
+    return 0;
+  }
+  const zone = input.io.env.TZ;
+  const rows = plans.map((plan) => [String(plan.id), say(plan.name), String(plan.version), out.rich ? stamp(plan.modified, zone, input.io.now()) : say(plan.modified)]);
+  for (const line of out.table(['ID', 'NAME', 'VERSION', 'SAVED'], rows, out.rich ? out.width : Number.POSITIVE_INFINITY)) run.print(line);
+  run.aside(out, out.next(`${out.command(run.command(`plan changes ${plans[0]!.id}`))} shows what launching a plan would change.`));
+  return 0;
+}
+
+/** `siren plan get <id>`: one plan, its version and what its recipe holds. --json prints the recipe too. */
+export async function planGet(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  const id = planIdOf(input.args[0]);
+  await run.signedIn();
+  let plan: Plan;
+  try {
+    plan = await run.siren().plans.get(id);
+  } catch (error) {
+    throw planRefusal(run, error, id, run.command(`plan get ${id}`));
+  }
+  if (input.values.json === true) {
+    run.print(JSON.stringify(plan, null, 2));
+    return 0;
+  }
+  const out = styleFor(input.io, 'stdout', input.values);
+  run.report(out, {
+    headline: `Plan ${plan.id}: ${out.bold(say(plan.name))}`,
+    mark: false,
+    rows: planRows(plan),
+    next: [
+      { text: out.command(run.command(`plan changes ${plan.id}`)), aside: 'what launching it would change' },
+      { text: out.command(run.command(`plan get ${plan.id} --json`)), aside: 'the plan with its recipe' },
+    ],
+  });
+  return 0;
+}
+
+/** The recipe a plan command names: a file, `-`, or a catalog entry by --catalog, or undefined when it names none. */
+async function recipeNamed(run: CommandContext, input: CommandInput, given: string | undefined): Promise<ReadRecipe | undefined> {
+  const slug = typeof input.values.catalog === 'string' ? input.values.catalog.trim() : undefined;
+  if (given !== undefined && slug !== undefined) throw new CliUsageError('Give the recipe as a file, as - for standard input, or with --catalog <slug>. Use one of the three.');
+  if (given !== undefined) return readRecipe(input, given);
+  if (slug === undefined) return undefined;
+  if (slug === '') throw new CliUsageError('--catalog takes a ready-made recipe by its slug, such as basic-affiliate-program. siren recipes catalog lists them.');
+  await run.signedIn();
+  const catalog = await catalogOf(run);
+  const entry = catalog.recipes.find((candidate) => namesEntry(candidate, slug));
+  if (entry === undefined) {
+    throw new CliRefusal(`The catalog has no recipe ${say(slug)}.`, { why: "Beacon's catalog, as Siren serves it, names no recipe with that slug or id.", fix: run.command('recipes catalog'), fixWords: 'to list them' });
+  }
+  if (entry.recipe === undefined) {
+    throw new CliRefusal(`The catalog lists ${say(titleOf(entry) || slug)}, but carries no recipe for it.`, { why: 'Beacon sent its description without the recipe itself.', fix: run.command('recipes catalog'), fixWords: 'to pick another' });
+  }
+  const { $schema: _schema, ...recipe } = entry.recipe;
+  return { recipe, shown: say(titleOf(entry) || slug) };
+}
+
+/** `siren plan create [<file|->] --name <name>`: saves a new plan, empty or holding a recipe. Changes nothing else. */
+export async function planCreate(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  const name = typeof input.values.name === 'string' ? input.values.name.trim() : '';
+  if (name === '') throw new CliUsageError('siren plan create needs --name, such as --name "Spring partners".');
+  const read = await recipeNamed(run, input, input.args[0]);
+  await run.signedIn();
+  let plan: Plan;
+  try {
+    plan = await run.siren().plans.create({
+      name,
+      // The recipe's own description describes the plan when --description doesn't.
+      ...(typeof input.values.description === 'string' ? { description: input.values.description } : typeof read?.recipe.description === 'string' ? { description: read.recipe.description } : {}),
+      ...(read === undefined ? {} : { document: read.recipe }),
+    });
+  } catch (error) {
+    throw planRefusal(run, error, undefined, run.command(`plan create${input.args[0] === undefined ? '' : ` ${input.args[0]}`} --name ${quoted(name)}`), read);
+  }
+  if (input.values.json === true) {
+    run.print(JSON.stringify(plan, null, 2));
+    return 0;
+  }
+  const out = styleFor(input.io, 'stdout', input.values);
+  run.report(out, {
+    headline: `Saved plan ${plan.id}, ${out.bold(say(plan.name))}, at version ${plan.version}. Nothing else changes until you launch it.`,
+    rows: [],
+    next: [
+      { text: out.command(run.command(`plan merge ${plan.id} --catalog basic-affiliate-program`)), aside: 'adds a ready-made recipe' },
+      { text: out.command(run.command(`plan changes ${plan.id}`)), aside: 'shows what launching it would change' },
+    ],
+  });
+  return 0;
+}
+
+/** A word for a shell line, quoted when it holds anything but plain characters. */
+function quoted(text: string): string {
+  return /^[\w.,:/@=-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The version a write names: --version, or the plan's version now, read from Siren. */
+async function versionFor(run: CommandContext, input: CommandInput, id: number): Promise<number> {
+  const given = versionOf(input.values.version);
+  if (given !== undefined) return given;
+  try {
+    return (await run.siren().plans.get(id)).version;
+  } catch (error) {
+    throw planRefusal(run, error, id, run.command(`plan get ${id}`));
+  }
+}
+
+/** `siren plan update <id> [<file|->]`: renames a plan, changes its description, or replaces its recipe. */
+export async function planUpdate(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  const id = planIdOf(input.args[0]);
+  const read = input.args[1] === undefined ? undefined : await readRecipe(input, input.args[1]);
+  const name = typeof input.values.name === 'string' ? input.values.name.trim() : undefined;
+  const description = typeof input.values.description === 'string' ? input.values.description : undefined;
+  if (read === undefined && name === undefined && description === undefined) {
+    throw new CliUsageError('siren plan update needs a recipe file, --name or --description, to know what to change.');
+  }
+  if (name === '') throw new CliUsageError('--name takes the plan\'s new name, and got nothing.');
+  await run.signedIn();
+  const version = await versionFor(run, input, id);
+  let plan: Plan;
+  try {
+    plan = await run.siren().plans.update(id, { version, ...(name === undefined ? {} : { name }), ...(description === undefined ? {} : { description }), ...(read === undefined ? {} : { document: read.recipe }) });
+  } catch (error) {
+    throw planRefusal(run, error, id, run.command(`plan update ${id}${input.args[1] === undefined ? '' : ` ${input.args[1]}`}`), read);
+  }
+  if (input.values.json === true) {
+    run.print(JSON.stringify(plan, null, 2));
+    return 0;
+  }
+  const out = styleFor(input.io, 'stdout', input.values);
+  run.report(out, { headline: `Saved plan ${plan.id}, ${out.bold(say(plan.name))}. It is now at version ${plan.version}.`, rows: [], next: [{ text: out.command(run.command(`plan changes ${plan.id}`)), aside: 'shows what launching it would change' }] });
+  return 0;
+}
+
+/** `--answer key=value`, repeatable, as typed, by question key. */
+function givenAnswers(value: unknown): Record<string, string> {
+  const given: Record<string, string> = {};
+  for (const one of Array.isArray(value) ? value : typeof value === 'string' ? [value] : []) {
+    const text = String(one).trim();
+    if (text === '') continue;
+    const at = text.indexOf('=');
+    if (at <= 0) throw new CliUsageError(`--answer takes a question key and its value, such as --answer clash.programs.standard=keep, and ${JSON.stringify(text)} has no value.`);
+    given[text.slice(0, at)] = text.slice(at + 1);
+  }
+  return given;
+}
+
+function numberOf(text: string): number | undefined {
+  if (/^-?\d+$/.test(text)) return Number(text);
+  return text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : undefined;
+}
+
+function optionsOf(question: PlanQuestion): Array<{ value: string | number; label?: string }> {
+  return (Array.isArray(question.options) ? question.options : []).filter((option) => typeof option?.value === 'string' || typeof option?.value === 'number');
+}
+
+/**
+ * One typed answer as Siren takes it, by what the question asks: a record's
+ * id as a number, a number as a number, text as typed, and a choice as the
+ * option's own value, comma-split when it takes several. An answer to a
+ * question Siren hasn't asked yet is a number when it looks like one.
+ */
+export function typedAnswer(question: PlanQuestion | undefined, value: string): unknown {
+  if (question === undefined) return numberOf(value) ?? value;
+  if (question.kind === 'record') return /^\d+$/.test(value.trim()) ? Number(value.trim()) : value;
+  if (question.kind === 'number') return numberOf(value) ?? value;
+  if (question.kind === 'text') return value;
+  const options = optionsOf(question);
+  const match = (item: string) => options.find((option) => String(option.value) === item)?.value ?? item;
+  if (question.multiple === true) return value.split(',').map((item) => item.trim()).filter((item) => item !== '').map(match);
+  return match(value.trim());
+}
+
+/** The default a question carries, as text, or undefined. */
+function fallbackOf(question: PlanQuestion): string | undefined {
+  const value = question.default;
+  return (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') && String(value) !== '' ? String(value) : undefined;
+}
+
+/** What a question says to a person: its words, what it takes, and each choice with the value that answers it. */
+export function questionLines(question: PlanQuestion, number: number, total: number): string[] {
+  const lines = [`Question ${number} of ${total}: ${say(question.label ?? question.key)}`];
+  if (typeof question.help === 'string' && question.help !== '') lines.push(`  ${say(question.help)}`);
+  if (typeof question.error === 'string' && question.error !== '') lines.push(`  The last answer did not work. ${say(question.error)}`);
+  const options = optionsOf(question);
+  if (options.length > 0) {
+    lines.push(question.multiple === true ? '  Choices, one or more separated by commas:' : '  Choices:');
+    const wide = Math.max(...options.map((option) => say(option.value).length));
+    for (const option of options) lines.push(`    ${say(option.value).padEnd(wide)}  ${say(option.label ?? '')}`.trimEnd());
+  } else if (question.kind === 'record') {
+    lines.push(`  Answer with the id of a ${say(question.recordType ?? 'record')}, a whole number.`);
+  } else if (question.kind === 'number') {
+    const range = [...(typeof question.min === 'number' ? [`at least ${question.min}`] : []), ...(typeof question.max === 'number' ? [`at most ${question.max}`] : [])];
+    lines.push(`  Answer with a number${range.length > 0 ? `, ${range.join(' and ')}` : ''}.`);
+  } else if (typeof question.maxLength === 'number') {
+    lines.push(`  Answer with text of at most ${question.maxLength} characters.`);
+  }
+  const fallback = fallbackOf(question);
+  if (fallback !== undefined) lines.push(`  Default: ${say(fallback)}`);
+  return lines;
+}
+
+/** The `--answer` flags that answer a question: one per choice, or one with the value left to fill in. */
+export function answerFlags(question: PlanQuestion): string[] {
+  const flag = (value: string) => `--answer ${quoted(`${question.key}=${value}`)}`;
+  const options = optionsOf(question);
+  return options.length === 0 ? [flag('<value>')] : options.map((option) => flag(String(option.value)));
+}
+
+/**
+ * `siren plan merge <id> [<file|->] [--catalog <slug>]`: merges a recipe into
+ * the plan. When Siren needs answers first, a terminal asks each question in
+ * turn and sends the merge again. With no terminal it prints the questions
+ * and the --answer flags that answer them, and exits 2 with nothing merged.
+ */
+export async function planMerge(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  const { io, values } = input;
+  const id = planIdOf(input.args[0]);
+  const read = await recipeNamed(run, input, input.args[1]);
+  if (read === undefined) throw new CliUsageError('siren plan merge needs a recipe: a file, - for standard input, or --catalog <slug>.');
+  const given = givenAnswers(values.answer);
+  await run.signedIn();
+  const version = await versionFor(run, input, id);
+  const source = input.args[1] === undefined ? ` --catalog ${quoted(String(values.catalog))}` : ` ${input.args[1]}`;
+  const again = (extra = '') => run.command(`plan merge ${id}${source} --version ${version}${Object.entries(given).map(([key, value]) => ` --answer ${quoted(`${key}=${value}`)}`).join('')}${extra}`);
+  const plans = run.siren().plans;
+
+  let asked: PlanQuestion[] = [];
+  let answers: Record<string, unknown> = Object.fromEntries(Object.entries(given).map(([key, value]) => [key, typedAnswer(undefined, value)]));
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    let plan: Plan;
+    try {
+      plan = await plans.merge(id, read.recipe, { version, answers });
+    } catch (error) {
+      if (!(error instanceof NeedsInputError) || error.questions.length === 0) throw planRefusal(run, error, id, again(), read);
+      asked = error.questions;
+      // The answers go to Siren typed by what each question takes, once Siren has said what it asks.
+      const byKey = new Map(asked.map((question) => [question.key, question]));
+      const typed = { ...answers, ...Object.fromEntries(Object.entries(given).map(([key, value]) => [key, typedAnswer(byKey.get(key), value)])) };
+      if (JSON.stringify(typed) !== JSON.stringify(answers)) {
+        answers = typed;
+        continue;
+      }
+      if (!io.interactive || values.json === true) return printQuestions(run, input, asked, again);
+      await ask(input, asked, given);
+      answers = { ...answers, ...Object.fromEntries(asked.filter((question) => given[question.key] !== undefined).map((question) => [question.key, typedAnswer(question, given[question.key]!)])) };
+      continue;
+    }
+    if (values.json === true) {
+      run.print(JSON.stringify(plan, null, 2));
+      return 0;
+    }
+    const out = styleFor(io, 'stdout', values);
+    // A person the plan makes can refer the sale a simulation runs, by their key in the recipe.
+    const people = plan.document.collaborators;
+    const person = typeof people === 'object' && people !== null && !Array.isArray(people) ? Object.keys(people)[0] : undefined;
+    run.report(out, {
+      headline: `Merged ${out.bold(read.shown)} into plan ${id}. It is now at version ${plan.version}.`,
+      rows: [],
+      next: [
+        { text: out.command(run.command(`plan changes ${id}`)), aside: 'shows what launching it would change' },
+        ...(person === undefined ? [] : [{ text: out.command(run.command(`plan simulate ${id} --referred-by ${quoted(person)} --line "sku=TEE qty=1 price=8000"`)), aside: 'runs an $80.00 sale against it' }]),
+      ],
+    });
+    return 0;
+  }
+  throw new CliRefusal('Siren kept asking questions it could not settle. Nothing was merged.', { why: `It asked again after ${MAX_ROUNDS} rounds of answers.`, fixLead: 'Check the answers, then run', fix: again(), fixWords: 'again' });
+}
+
+/** Asks each question at the terminal, one at a time, and keeps each answer as typed in `given`. */
+async function ask(input: CommandInput, questions: readonly PlanQuestion[], given: Record<string, string>): Promise<void> {
+  const err = styleFor(input.io, 'stderr', input.values);
+  for (const [at, question] of questions.entries()) {
+    input.io.stderr(`\n${questionLines(question, at + 1, questions.length).map((line, index) => (index === 0 ? err.bold(line) : line)).join('\n')}\n`);
+    const fallback = fallbackOf(question);
+    for (;;) {
+      const typed = (await input.io.prompt(fallback === undefined ? 'Your answer: ' : `Your answer [${say(fallback)}]: `)).trim();
+      const answer = typed === '' ? fallback : typed;
+      if (answer !== undefined && answer !== '') {
+        given[question.key] = answer;
+        break;
+      }
+      input.io.stderr('Type an answer, or press Control-C to stop.\n');
+    }
+  }
+}
+
+/** Prints what Siren asks and the flags that answer it, and answers the exit code that means the merge needs input. */
+function printQuestions(run: CommandContext, input: CommandInput, questions: readonly PlanQuestion[], again: (extra?: string) => string): number {
+  const flags = Object.fromEntries(questions.map((question) => [question.key, answerFlags(question)]));
+  if (input.values.json === true) {
+    run.print(JSON.stringify({ needsInput: true, questions, answerFlags: flags }, null, 2));
+    return NEEDS_INPUT;
+  }
+  const lines = [`Siren needs ${questions.length} ${questions.length === 1 ? 'answer' : 'answers'} before it can merge this recipe. Nothing was merged.`];
+  for (const [at, question] of questions.entries()) {
+    lines.push('', ...questionLines(question, at + 1, questions.length), '  Answer with one of:', ...flags[question.key]!.map((flag) => `    ${flag}`));
+  }
+  const example = questions.map((question) => ` ${flags[question.key]![0]!}`).join('');
+  lines.push('', 'Run it again with one --answer for each question, such as:', `  ${again(example)}`);
+  run.print(lines.join('\n'));
+  return NEEDS_INPUT;
+}
+
+const VERBS: Readonly<Record<string, string>> = { new: 'Makes', changed: 'Changes', removed: 'Removes', existing: 'Uses' };
+
+/** A list of objects from a report field, or none. */
+function rows(value: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(value) ? value.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && !Array.isArray(row)) : [];
+}
+
+/**
+ * A plan's change report as lines a person reads: each record and what
+ * launching does to it, with the detail under it, then the dates, how the
+ * records connect, and what stops a launch. The words follow `wp siren plan
+ * changes`.
+ */
+export function changeLines(report: PlanChanges): string[] {
+  const lines = [`Plan${typeof report.planId === 'number' ? ` ${report.planId}` : ''}: ${say(report.name) || 'Untitled'}`];
+  const counts = typeof report.counts === 'object' && report.counts !== null ? report.counts : {};
+  const parts = (
+    [
+      ['new', 'new'],
+      ['changed', 'changed'],
+      ['removed', 'removed'],
+      ['existing', 'already there'],
+      ['dated', 'on a date'],
+    ] as const
+  )
+    .filter(([key]) => Number(counts[key] ?? 0) > 0)
+    .map(([key, words]) => `${Number(counts[key])} ${words}`);
+  if (Object.keys(counts).length > 0) lines.push(parts.length === 0 ? 'Nothing to change.' : `Records: ${parts.join(', ')}.`);
+  const records = rows(report.records);
+  if (records.length === 0) lines.push('The plan changes no records.');
+  for (const record of records) {
+    const name = say(record.name);
+    let line = `${VERBS[say(record.change)] ?? 'Uses'} ${say(record.kind).replace(/_/g, ' ')} "${name}"`;
+    if (typeof record.liveName === 'string' && record.liveName !== '' && record.liveName !== name) line += `, now named "${say(record.liveName)}"`;
+    if (typeof record.url === 'string' && record.url !== '') line += ` (${say(record.url)})`;
+    lines.push(line);
+    for (const field of rows(record.fields)) lines.push(`    ${say(field.label)}: ${say(field.was)} to ${say(field.now)}`);
+    for (const meta of Array.isArray(record.meta) ? record.meta : []) if (typeof meta === 'string' && meta !== '') lines.push(`    ${say(meta)}`);
+    if (typeof record.removes === 'string' && record.removes !== '') lines.push(`    ${say(record.removes)}`);
+  }
+  // Links and dates name records by key, and a person knows them by name. A key two records share keeps the key.
+  const names = new Map<string, string>();
+  const shared = new Set<string>();
+  for (const record of records) {
+    const key = say(record.key);
+    if (key === '' || say(record.name) === '') continue;
+    if (names.has(key)) shared.add(key);
+    names.set(key, say(record.name));
+  }
+  const named = (key: unknown) => (names.has(say(key)) && !shared.has(say(key)) ? `"${names.get(say(key))}"` : say(key));
+  const dated = rows(report.dated);
+  if (dated.length > 0) lines.push('Happens on a date:', ...dated.map((entry) => `  ${say(entry.at)}, ${named(entry.key)}: ${say(entry.text)}`));
+  const links = rows(report.links);
+  if (links.length > 0) lines.push('How the records connect:', ...links.map((link) => `  ${named(link.from)} ${say(link.label)} ${named(link.to)}`));
+  for (const [section, heading] of [
+    ['stale', 'Changed since the plan was saved:'],
+    ['problems', 'Problems that stop a launch:'],
+    ['warnings', 'Notices:'],
+  ] as const) {
+    const entries = rows(report[section]);
+    if (entries.length === 0) continue;
+    lines.push(heading);
+    for (const entry of entries) {
+      // A stale record's message names the record, so its key adds nothing. Problems and notices keep the path they point at.
+      const where = typeof entry.path === 'string' && entry.path !== '' ? entry.path : section !== 'stale' && typeof entry.key === 'string' ? entry.key : '';
+      lines.push(`  ${where === '' ? '' : `${say(where)}: `}${say(entry.message)}`);
+    }
+  }
+  return lines;
+}
+
+async function changesOf(run: CommandContext, id: number): Promise<PlanChanges> {
+  try {
+    return await run.siren().plans.changes(id);
+  } catch (error) {
+    throw planRefusal(run, error, id, run.command(`plan changes ${id}`));
+  }
+}
+
+/** `siren plan changes <id>`: what launching the plan would do to each record, in words. Writes nothing. */
+export async function planChanges(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  const id = planIdOf(input.args[0]);
+  await run.signedIn();
+  const report = await changesOf(run, id);
+  if (input.values.json === true) {
+    run.print(JSON.stringify(report, null, 2));
+    return 0;
+  }
+  const out = styleFor(input.io, 'stdout', input.values);
+  const lines = changeLines(report);
+  run.print([out.bold(lines[0]!), ...lines.slice(1)].join('\n'));
+  const problems = rows(report.problems);
+  if (problems.length === 0) run.aside(out, out.next(`${out.command(run.command(`plan launch ${id}`))} makes these changes, after asking.`));
+  return 0;
+}
+
+/**
+ * `siren plan simulate <id>`: runs a sale, or the scenario in a file,
+ * against the plan's recipe, keeps nothing, and says what it would pay.
+ * --referred-by takes a person by their key in the plan's recipe, or one
+ * the organization has.
+ */
+export async function planSimulate(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  const id = planIdOf(input.args[0]);
+  await run.signedIn();
+  let plan: Plan;
+  try {
+    plan = await run.siren().plans.get(id);
+  } catch (error) {
+    throw planRefusal(run, error, id, run.command(`plan simulate ${id}`));
+  }
+  const people = typeof plan.document.collaborators === 'object' && plan.document.collaborators !== null && !Array.isArray(plan.document.collaborators) ? (plan.document.collaborators as Record<string, unknown>) : {};
+  const keyOf = (given: string) => (Object.prototype.hasOwnProperty.call(people, given) ? given : undefined);
+  if (input.args[1] === undefined && !SCENARIO_FLAGS.some((flag) => input.values[flag] !== undefined)) {
+    const first = Object.keys(people)[0];
+    throw new CliUsageError(`Give a scenario file, or describe a sale with --referred-by and --line, such as --referred-by ${first ?? '<id>'} --line "sku=TEE qty=1 price=8000".`);
+  }
+  const { document } = await scenarioFor(input, run, input.args[1], keyOf);
+  if (input.values['print-scenario'] === true) {
+    run.print(JSON.stringify(document, null, 2));
+    return 0;
+  }
+  let answer: Record<string, unknown>;
+  try {
+    answer = await run.siren().plans.simulate(id, document as { actions: Array<Record<string, unknown>> });
+  } catch (error) {
+    if (error instanceof SirenError && error.statusCode === 501) {
+      throw new CliRefusal("This Siren can't simulate a plan.", { why: say(error.message.replace(/^Siren: /, '')), fixText: 'Simulate on Siren Cloud, which undoes the run.' });
+    }
+    if (error instanceof SirenError && error.statusCode === 400) {
+      throw new CliRefusal('Siren refused the scenario.', { why: sentence(say(error.message.replace(/^Siren: /, ''))), fixText: 'Fix the scenario, then run it again. --print-scenario shows what the flags write.' });
+    }
+    throw planRefusal(run, error, id, run.command(`plan simulate ${id}`), { recipe: plan.document, shown: `Plan ${id}` });
+  }
+  if (input.values.json === true) {
+    run.print(JSON.stringify(answer, null, 2));
+    return 0;
+  }
+  const out = styleFor(input.io, 'stdout', input.values);
+  const simulation = typeof answer.simulation === 'object' && answer.simulation !== null ? (answer.simulation as Record<string, unknown>) : {};
+  const lines = [out.bold(say(simulation.summary) || 'The simulation ran.')];
+  const steps = rows(simulation.steps);
+  if (steps.length > 0) lines.push('', ...steps.map((step) => out.wrap('  ', say(step.text), '  ')));
+  const notes = Array.isArray(simulation.notes) ? simulation.notes.filter((note): note is string => typeof note === 'string' && note !== '') : [];
+  if (notes.length > 0) lines.push('', ...notes.map((note) => out.dim(out.wrap('', say(note), ''))));
+  run.print(lines.join('\n'));
+  return 0;
+}
+
+/** The refusal for a launch or delete with no terminal to ask in and no --yes: nothing sent, and the line that runs it. */
+function noTerminal(input: CommandInput, line: string, verb: 'launch' | 'delete'): number {
+  const err = styleFor(input.io, 'stderr', input.values);
+  input.io.stderr(
+    err.rich
+      ? `${err.warning("Nothing sent: there's no terminal to ask in.")}\n${err.next(`${err.command(line)} ${verb}s it without asking.`)}\n`
+      : `siren: Nothing was sent: there's no terminal to ask in. Run ${line} to ${verb} it without asking.\n`,
+  );
+  return 1;
+}
+
+/**
+ * `siren plan launch <id>`: shows what launching would change, asks, and
+ * launches the plan at the version shown. Siren applies its recipe as one
+ * import and deletes the plan, and the command follows the import to its
+ * end. With --yes it needs --version, so it launches the plan the caller
+ * checked. --dry-run shows the changes and launches nothing.
+ */
+export async function planLaunch(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  const { io, values } = input;
+  const id = planIdOf(input.args[0]);
+  let version = versionOf(values.version);
+  await run.signedIn();
+  if (values.yes === true && version === undefined && values['dry-run'] !== true) {
+    let now: number | undefined;
+    try {
+      now = (await run.siren().plans.get(id)).version;
+    } catch (error) {
+      throw planRefusal(run, error, id, run.command(`plan get ${id}`));
+    }
+    throw new CliRefusal(`Name the version of plan ${id} you checked.`, {
+      why: '--yes launches without showing the changes, so Siren needs the version you read, to launch nothing someone changed since.',
+      fixLead: `Run ${run.command(`plan changes ${id}`)}, then`,
+      fix: run.command(`plan launch ${id} --version ${now} --yes`),
+    });
+  }
+  const report = await changesOf(run, id);
+  const out = styleFor(io, 'stdout', values);
+  const problems = rows(report.problems);
+  if (problems.length > 0) {
+    throw new CliRefusal(`Plan ${id} can't launch yet.`, {
+      why: 'Siren found problems that stop it, so nothing was sent.',
+      problems: problems.map((problem) => ({ at: say(problem.path ?? problem.key ?? 'plan') || 'plan', message: say(problem.message) })),
+      fixLead: 'Fix them, then run',
+      fix: run.command(`plan launch ${id}`),
+      fixWords: 'again',
+    });
+  }
+  if (version === undefined) version = (await run.siren().plans.get(id)).version;
+  if (values.json !== true) {
+    const lines = changeLines(report);
+    run.print([out.bold(lines[0]!), ...lines.slice(1)].join('\n'));
+  }
+  if (values['dry-run'] === true) {
+    if (values.json === true) run.print(JSON.stringify({ launched: false, version, changes: report }, null, 2));
+    else run.aside(out, out.next(`${out.command(run.command(`plan launch ${id} --version ${version}${io.interactive ? '' : ' --yes'}`))} launches it${io.interactive ? ', after asking' : ''}.`));
+    return 0;
+  }
+  if (values.yes !== true) {
+    if (!io.interactive) return noTerminal(input, run.command(`plan launch ${id} --version ${version} --yes`), 'launch');
+    const typed = (await io.prompt(`Launch plan ${id} in ${orgNamed(run.current())}? It makes these changes and deletes the plan. [y/N] `)).trim().toLowerCase();
+    if (typed !== 'y' && typed !== 'yes') {
+      io.stderr('siren: Nothing was sent.\n');
+      return 1;
+    }
+  }
+  let launch;
+  try {
+    launch = await run.siren().plans.launch(id, { version });
+  } catch (error) {
+    throw planRefusal(run, error, id, run.command(`plan launch ${id}`));
+  }
+  if (values['no-wait'] === true) {
+    if (values.json === true) run.print(JSON.stringify(launch, null, 2));
+    else {
+      run.print(out.success(`Launched plan ${id} and deleted it. The import is job ${launch.jobId}.`));
+      run.print(out.next(`${out.command(run.command(`recipes status ${launch.jobId}`))} shows how far it got.`));
+    }
+    return 0;
+  }
+  if (values.json !== true) run.print(out.success(`Launched plan ${id} and deleted it. The import is job ${launch.jobId}.`));
+  return follow(run, input, await run.siren().recipes.import(launch.jobId), `plan ${id}`);
+}
+
+/** `siren plan delete <id>`: deletes a saved plan, after asking. Nothing else in the organization changes. */
+export async function planDelete(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  const { io, values } = input;
+  const id = planIdOf(input.args[0]);
+  await run.signedIn();
+  let plan: Plan;
+  try {
+    plan = await run.siren().plans.get(id);
+  } catch (error) {
+    throw planRefusal(run, error, id, run.command(`plan delete ${id}`));
+  }
+  const out = styleFor(io, 'stdout', values);
+  if (values['dry-run'] === true) {
+    if (values.json === true) run.print(JSON.stringify({ deleted: false, plan: withIsoTimes([plan])[0] }, null, 2));
+    else run.print(`Would delete plan ${id}, ${out.bold(say(plan.name))}, at version ${plan.version}. Nothing else changes.`);
+    return 0;
+  }
+  if (values.yes !== true) {
+    if (!io.interactive) return noTerminal(input, run.command(`plan delete ${id} --yes`), 'delete');
+    const typed = (await io.prompt(`Delete plan ${id}, "${say(plan.name)}"? It can't be undone. [y/N] `)).trim().toLowerCase();
+    if (typed !== 'y' && typed !== 'yes') {
+      io.stderr('siren: Nothing was sent.\n');
+      return 1;
+    }
+  }
+  try {
+    await run.siren().plans.delete(id);
+  } catch (error) {
+    throw planRefusal(run, error, id, run.command(`plan delete ${id}`));
+  }
+  if (values.json === true) run.print(JSON.stringify({ deleted: true, id }, null, 2));
+  else run.print(out.success(`Deleted plan ${id}, ${out.bold(say(plan.name))}. Nothing else changed.`));
+  return 0;
+}

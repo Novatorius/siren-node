@@ -54,7 +54,7 @@ const SECTION_WORDS: Readonly<Record<string, string>> = {
 };
 
 /** A recipe read from a file or standard input, with the name a message calls it. */
-interface ReadRecipe {
+export interface ReadRecipe {
   recipe: Recipe;
   /** The file's name, or "The recipe" when it came on standard input. */
   shown: string;
@@ -67,7 +67,7 @@ interface ReadRecipe {
  * `$schema`, which an editor uses, is taken out, since Siren takes no other
  * key at a recipe's top.
  */
-async function readRecipe(input: CommandInput, given: string): Promise<ReadRecipe> {
+export async function readRecipe(input: CommandInput, given: string): Promise<ReadRecipe> {
   const fromStdin = given === '-';
   const shown = fromStdin ? 'The recipe' : basename(given);
   let text: string;
@@ -107,7 +107,7 @@ export function importKeyOf(recipe: Recipe, settings: { variableAnswers?: Record
 }
 
 /** Siren's refusal of a recipe as three parts, each problem at its path, or the error as it came when it is another. */
-function refusalOf(error: unknown, read: ReadRecipe, again: string): unknown {
+export function refusalOf(error: unknown, read: ReadRecipe, again: string): unknown {
   const found = recipeProblems(error);
   if (found.length === 0) return error;
   // A wrong value names the values the field takes, from the bundled schema (review round 2, C2-16). A missing field, a wrong
@@ -431,7 +431,7 @@ export function progressLine(job: Pick<RecipeImport, 'perStanzaTotals' | 'perSta
 }
 
 /** Asks after the import every {@link IMPORT_POLL_MS} until it ends, with a progress line, then prints its report. Ctrl-C stops the watching, not the import. */
-async function follow(run: CommandContext, input: CommandInput, started: RecipeImport, shown: string): Promise<number> {
+export async function follow(run: CommandContext, input: CommandInput, started: RecipeImport, shown: string): Promise<number> {
   const { io, values } = input;
   const err = styleFor(io, 'stderr', values);
   const json = values.json === true;
@@ -666,7 +666,7 @@ function catalogFilters(values: CommandInput['values']): RecipeCatalogFilters {
  * reads the catalog from Beacon, and Beacon didn't answer. Nothing else in
  * `siren recipes` needs Beacon, so the refusal says so.
  */
-async function catalogOf(run: CommandContext, filters: RecipeCatalogFilters = {}) {
+export async function catalogOf(run: CommandContext, filters: RecipeCatalogFilters = {}) {
   try {
     return await run.siren().recipes.catalog(filters);
   } catch (error) {
@@ -725,7 +725,7 @@ export async function recipesCatalog(input: CommandInput): Promise<number> {
 }
 
 /** A catalog entry's name: Beacon's `title`, or `name` from an older catalog. */
-function titleOf(entry: RecipeCatalogEntry): string {
+export function titleOf(entry: RecipeCatalogEntry): string {
   return typeof entry.title === 'string' && entry.title !== '' ? entry.title : typeof entry.name === 'string' ? entry.name : '';
 }
 

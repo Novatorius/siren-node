@@ -362,6 +362,16 @@ const NODE_ONLY = [
   'siren.recipes.exportSizes()',
   'siren.recipes.catalog()',
   'siren.recipes.fetch()',
+  'siren.plans.list()',
+  'siren.plans.create()',
+  'siren.plans.get()',
+  'siren.plans.update()',
+  'siren.plans.delete()',
+  'siren.plans.merge()',
+  'siren.plans.mergeWithAnswers()',
+  'siren.plans.changes()',
+  'siren.plans.simulate()',
+  'siren.plans.launch()',
 ];
 
 /**
