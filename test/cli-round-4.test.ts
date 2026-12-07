@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { harness } from './cli-fakes';
+import { SANDBOX_BASE_URL } from '../src/http';
+import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
+import { plan } from './plans-fixtures';
 
 /*
  * What the round 4 test agent hit: `siren notifications create --data`
@@ -63,5 +65,35 @@ describe('siren notifications create and update', () => {
     const h = signedIn([reply(201, { id: 484, email: 'a@example.com', status: 'active' })]);
     expect(await h.run(['collaborators', 'create', '-d', 'name=X', '-d', 'nickname=x', '-d', 'email=a@example.com', '-d', 'status=active']), h.err()).toBe(0);
     expect(h.err()).toContain("siren: name isn't a field collaborators create takes, so Siren may drop it.");
+  });
+});
+
+describe('a recipe refusal names the field to add', () => {
+  // Siren's words, as PR 1300 sent them, which the tool puts as "The recipe needs description."
+  const needs = (errors: Array<{ path: string; message: string }>) => reply(422, { error: { message: 'Recipe validation failed.', context: { type: 'RECIPE_VALIDATION_FAILED', errors } } });
+
+  it('says to add description to the recipe, and runs plan create again with no --name or --live it never needed', async () => {
+    const h = harness([needs([{ path: '', message: 'The required properties (["description"]) are missing' }])], { env: { TZ: 'UTC' }, edition: 'production' });
+    h.signedIn({ [SANDBOX_BASE_URL]: session({ edition: 'production', baseUrl: SANDBOX_BASE_URL }) });
+    h.write('nodesc.json', JSON.stringify({ version: 1, name: 'No description' }));
+    expect(await h.run(['plan', 'create', 'nodesc.json'])).toBe(1);
+    const flat = h.err().replace(/\s+/g, ' ');
+    expect(flat).toContain('Add description to the recipe in nodesc.json, then run siren plan create nodesc.json again.');
+    expect(flat).not.toContain('--live');
+    expect(flat).not.toContain('--name');
+  });
+
+  it('names each missing field with where it goes, and says when other problems need fixing too', async () => {
+    const h = signedIn([
+      needs([
+        { path: '', message: 'The required properties (["description"]) are missing' },
+        { path: 'programs.p', message: 'The required properties (["status", "units"]) are missing' },
+        { path: 'programs.p.engagementTypes.0.type', message: "Invalid engagementType 'madeUp'. Valid values: referredSiteVisit, manual." },
+      ]),
+      reply(200, plan()),
+    ]);
+    h.write('two.json', JSON.stringify({ version: 1, name: 'Two', programs: { p: { name: 'P', engagementTypes: [{ type: 'madeUp' }] } } }));
+    expect(await h.run(['plan', 'create', 'two.json'])).toBe(1);
+    expect(h.err().replace(/\s+/g, ' ')).toContain('Add description to the recipe, and status and units to programs.p and fix the other problem in two.json, then run');
   });
 });

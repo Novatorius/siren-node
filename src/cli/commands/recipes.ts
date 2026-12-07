@@ -126,10 +126,27 @@ export function refusalOf(error: unknown, read: ReadRecipe, again: string): unkn
   return new CliRefusal(`${read.shown} has ${problems.length === 1 ? 'a problem' : `${problems.length} problems`}.`, {
     why: 'Siren checks a recipe before it makes anything, so nothing was made.',
     problems,
-    fixLead: read.fileName === undefined ? 'Fix the recipe, then run' : `Fix ${problems.length === 1 ? 'it' : 'them'} in ${read.shown}, then run`,
+    fixLead: fixLeadOf(problems, read),
     fix: again,
     fixWords: 'again',
   });
+}
+
+/**
+ * What to do before the command runs again. A missing field is named, with
+ * where it goes, since rerunning with other flags fixes nothing: a recipe
+ * with no description was told to run plan create again with --name (test
+ * agents, round 4).
+ */
+function fixLeadOf(problems: ReadonlyArray<{ at: string; message: string }>, read: ReadRecipe): string {
+  const where = read.fileName === undefined ? 'the recipe' : read.shown;
+  const adds = problems.flatMap((problem) => {
+    const fields = /\bneeds (.+?)\.?$/.exec(problem.message)?.[1];
+    return fields === undefined ? [] : [`${fields} to ${problem.at === 'recipe' ? 'the recipe' : problem.at}`];
+  });
+  if (adds.length === 0) return read.fileName === undefined ? 'Fix the recipe, then run' : `Fix ${problems.length === 1 ? 'it' : 'them'} in ${read.shown}, then run`;
+  const rest = adds.length < problems.length ? ` and fix the ${problems.length - adds.length === 1 ? 'other problem' : 'other problems'}` : '';
+  return `Add ${adds.join(', and ')}${rest} in ${where}, then run`;
 }
 
 /** A problem's words: Siren's plain message for a missing integration or plan, else its message. */

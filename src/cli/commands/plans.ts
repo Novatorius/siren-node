@@ -235,7 +235,7 @@ export async function planCreate(input: CommandInput): Promise<number> {
       ...(read === undefined ? {} : { document: read.recipe }),
     });
   } catch (error) {
-    throw planRefusal(run, error, undefined, run.command(`plan create${input.args[0] === undefined ? '' : ` ${input.args[0]}`} --name ${quoted(name)}`), read);
+    throw planRefusal(run, error, undefined, run.command(`plan create${input.args[0] === undefined ? '' : ` ${input.args[0]}`}${given === '' ? '' : ` --name ${quoted(given)}`}`), read);
   }
   if (input.values.json === true) {
     run.print(JSON.stringify(plan, null, 2));
