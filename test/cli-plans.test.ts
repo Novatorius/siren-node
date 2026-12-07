@@ -3,7 +3,7 @@ import { SANDBOX_BASE_URL } from '../src/http';
 import { changeLines, typedAnswer } from '../src/cli/commands/plans';
 import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
-import { CHANGES, CLASH_QUESTION, LAUNCHED, PLAN_CHANGED, RECORD_QUESTION, SIMULATION, needsInput, plan, summary } from './plans-fixtures';
+import { CHANGES, CLASH_QUESTION, LAUNCHED, PLAN_CHANGED, PLAN_RECIPE, RECORD_QUESTION, SIMULATION, needsInput, plan, summary } from './plans-fixtures';
 import { importDetail } from './recipes-fixtures';
 
 /*
@@ -75,6 +75,21 @@ describe('siren plan list, get and create', () => {
     expect(h.err()).toContain('description: Send a plan description of no more than 4000 characters.');
   });
 
+  it('prints every problem Siren finds in a recipe, two at one path among them, and counts the lines it prints', async () => {
+    // The errors PR 1300 sent for plan-tiny.json in UAT round 1, verbatim.
+    const errors = [
+      { path: 'programs.launchcheck', message: 'The required properties (["description","incentiveResolverType"]) are missing' },
+      { path: 'programs.launchcheck.engagementTypes.0', message: 'The required properties (["type"]) are missing' },
+      { path: 'programs.launchcheck.engagementTypes.0', message: 'Additional object properties are not allowed: ["engagementType"]' },
+    ];
+    const h = signedIn([reply(422, { error: { message: 'Recipe validation failed.', context: { type: 'RECIPE_VALIDATION_FAILED', errors } } })]);
+    h.write('tiny.json', JSON.stringify({ version: 1, name: 'x', description: 'y', programs: { launchcheck: { name: 'x', engagementTypes: [{ engagementType: 'referredSiteVisit' }] } } }));
+    expect(await h.run(['plan', 'create', 'tiny.json', '--name', 'x'])).toBe(1);
+    const lines = h.err().trim().split('\n');
+    expect(lines[0]).toContain('tiny.json has 3 problems.');
+    expect(lines.slice(1)).toEqual(['programs.launchcheck: launchcheck needs description and incentiveResolverType.', 'programs.launchcheck.engagementTypes.0: 0 needs type.', 'programs.launchcheck.engagementTypes.0: 0 takes no engagementType.']);
+  });
+
   it('needs --live to save a plan on a live organization', async () => {
     const h = harness([], { ...UTC, edition: 'production' });
     h.signedIn({ [SANDBOX_BASE_URL]: session({ edition: 'production', baseUrl: SANDBOX_BASE_URL }) });
@@ -93,12 +108,22 @@ describe('siren plan update', () => {
     expect(h.out()).toContain('It is now at version 3.');
   });
 
-  it('says the plan changed when --version is stale, and how to read the new one', async () => {
-    const h = signedIn([reply(409, PLAN_CHANGED)]);
+  it('says the plan changed when --version is stale, and names its version now in the line that sends it again', async () => {
+    // UAT round 1 on PR 1300: the refusal offered the same stale --version 1 back.
+    const h = signedIn([reply(409, PLAN_CHANGED), reply(200, plan({ version: 5 }))]);
     expect(await h.run(['plan', 'update', '7', '--name', 'x', '--version', '1'])).toBe(1);
-    expect(h.paths()).toEqual(['PUT /plans/7']);
-    expect(h.err()).toContain('Plan 7 changed since you read it.');
+    expect(h.paths()).toEqual(['PUT /plans/7', 'GET /plans/7']);
+    expect(h.err()).toContain('Plan 7 changed since you read it. It is at version 5 now.');
+    expect(h.err()).toContain('siren plan update 7 --name x --version 5');
+    expect(h.err()).not.toContain('--version 1');
+  });
+
+  it('puts <version> in the line when Siren cannot say the version now', async () => {
+    const h = signedIn([reply(409, PLAN_CHANGED), reply(500, { error: 'down' })]);
+    expect(await h.run(['plan', 'update', '7', '--name', 'x', '--version', '1'])).toBe(1);
     expect(h.err()).toContain('siren plan get 7');
+    expect(h.err()).toContain('--version <version>');
+    expect(h.err()).not.toContain('--version 1');
   });
 });
 
@@ -156,6 +181,22 @@ describe('siren plan merge', () => {
     expect(bodyAt(h, 1).answers).toEqual({ 'clash.programs.partners': 'replace', 'variables.store': 12 });
   });
 
+  it('names the version now when a merge was sent at a stale one, keeping the answers', async () => {
+    const h = signedIn([reply(409, PLAN_CHANGED), reply(200, plan({ version: 4 }))]);
+    h.write('vip.json', JSON.stringify(recipe));
+    expect(await h.run(['plan', 'merge', '9', 'vip.json', '--version', '1', '--answer', 'clash.programs.partners=rename'])).toBe(1);
+    expect(h.err()).toContain('Plan 9 changed since you read it. It is at version 4 now.');
+    expect(h.err()).toContain('siren plan merge 9 vip.json --version 4 --answer clash.programs.partners=rename');
+  });
+
+  it('says when the merged plan holds two records of one name, as a clash answered rename leaves it', async () => {
+    const twins = { ...PLAN_RECIPE, programs: { affiliate: { name: 'Collaborator Referral Program' }, 'affiliate-2': { name: 'Collaborator Referral Program' } } };
+    const h = signedIn([reply(200, plan({ version: 3, document: twins }))]);
+    h.write('vip.json', JSON.stringify(recipe));
+    expect(await h.run(['plan', 'merge', '9', 'vip.json', '--version', '2', '--answer', 'clash.programs.affiliate=rename']), h.err()).toBe(0);
+    expect(h.out()).toContain('programs affiliate and affiliate-2 are both named "Collaborator Referral Program".');
+  });
+
   it('needs a recipe, and only one of a file and --catalog', async () => {
     const h = signedIn([]);
     expect(await h.run(['plan', 'merge', '7'])).toBe(2);
@@ -195,6 +236,28 @@ describe('siren plan changes', () => {
       ].join('\n'),
     );
     expect(h.err()).toContain('siren plan launch 7');
+  });
+
+  it('names the key of each record that shares its name with another, and says so in a notice', async () => {
+    // UAT round 1 on PR 1300: plan 9 listed two programs named "Collaborator Referral Program" with nothing to tell them apart.
+    const twins = {
+      ...CHANGES,
+      counts: { new: 3 },
+      records: [
+        { kind: 'program', key: 'affiliate', name: 'Collaborator Referral Program', change: 'new', fields: [], meta: [] },
+        { kind: 'program', key: 'affiliate-2', name: 'Collaborator Referral Program', change: 'new', fields: [], meta: [] },
+        { kind: 'collaborator', key: 'maya', name: 'Maya Lin', change: 'new', fields: [], meta: [] },
+      ],
+      links: [{ from: 'maya', label: 'joins', to: 'affiliate-2' }],
+      dated: [],
+      warnings: [],
+    };
+    const lines = changeLines(twins as never);
+    expect(lines).toContain('Makes program "Collaborator Referral Program", key affiliate');
+    expect(lines).toContain('Makes program "Collaborator Referral Program", key affiliate-2');
+    expect(lines).toContain('Makes collaborator "Maya Lin"');
+    expect(lines).toContain('  "Maya Lin" joins "Collaborator Referral Program" (affiliate-2)');
+    expect(lines.slice(lines.indexOf('Notices:'))).toEqual(['Notices:', '  2 programs are named "Collaborator Referral Program": affiliate and affiliate-2. Rename one in the plan\'s recipe so people can tell them apart.']);
   });
 
   it('says a plan with nothing to change changes nothing', () => {
@@ -239,6 +302,26 @@ describe('siren plan launch', () => {
     expect(h.err()).toContain('siren plan launch 7 --version 2 --yes');
   });
 
+  it('refuses a plan that changes nothing without asking, even at a terminal', async () => {
+    // UAT round 1 on PR 1300: plan 10 said "Nothing to change." and still asked to launch.
+    const empty = { ...CHANGES, counts: {}, records: [], links: [], dated: [], warnings: [] };
+    const h = signedIn([reply(200, empty)], { interactive: true, typed: ['y'] });
+    expect(await h.run(['plan', 'launch', '7'])).toBe(1);
+    expect(h.prompts).toEqual([]);
+    expect(h.paths()).toEqual(['GET /plans/7/changes']);
+    expect(h.err()).toContain('Plan 7 changes nothing, so there is nothing to launch.');
+    expect(h.err()).toContain('siren plan merge 7 --catalog basic-affiliate-program');
+    const yes = signedIn([reply(200, empty)]);
+    expect(await yes.run(['plan', 'launch', '7', '--version', '2', '--yes'])).toBe(1);
+    expect(yes.paths()).toEqual(['GET /plans/7/changes']);
+  });
+
+  it('exits 1 when the person answers no at the terminal', async () => {
+    const h = signedIn([reply(200, CHANGES), reply(200, plan())], { interactive: true, typed: ['n'] });
+    expect(await h.run(['plan', 'launch', '7'])).toBe(1);
+    expect(h.err()).toContain('Nothing was sent.');
+  });
+
   it('needs --version with --yes, and names the version to check', async () => {
     const h = signedIn([reply(200, plan())]);
     expect(await h.run(['plan', 'launch', '7', '--yes'])).toBe(1);
@@ -275,6 +358,12 @@ describe('siren plan delete', () => {
     expect(await h.run(['plan', 'delete', '7'])).toBe(1);
     expect(h.paths()).toEqual(['GET /plans/7']);
     expect(h.err()).toContain('siren plan delete 7 --yes');
+  });
+
+  it('exits 1 when the person answers no at the terminal', async () => {
+    const h = signedIn([reply(200, plan())], { interactive: true, typed: ['n'] });
+    expect(await h.run(['plan', 'delete', '7'])).toBe(1);
+    expect(h.paths()).toEqual(['GET /plans/7']);
   });
 
   it('deletes with --yes', async () => {

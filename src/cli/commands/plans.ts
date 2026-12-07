@@ -59,7 +59,7 @@ function planRefusal(run: CommandContext, error: unknown, id: number | undefined
       why: 'Someone saved it after the version you named, so Siren kept their change and saved nothing of yours.',
       fixLead: 'Run',
       fix: run.command(`plan get ${id ?? '<id>'}`),
-      fixWords: `for its version now, then run ${retry} with that version`,
+      fixWords: `for its version now, then run ${retry} with <version> replaced by it`,
     });
   }
   if (error instanceof ValidationError && error.code === 'plan_invalid') {
@@ -86,6 +86,29 @@ function planRefusal(run: CommandContext, error: unknown, id: number | undefined
   }
   if (read !== undefined) return refusalOf(error, read, retry);
   return error;
+}
+
+/**
+ * The refusal of a write Siren turned down. A write at a version someone
+ * moved on reads the plan's version now and puts it in the line that sends
+ * the write again, so the line works as printed. `retryAt` gives that line
+ * for a version, or with `<version>` in its place when Siren can't say.
+ * Any other error is {@link planRefusal}'s.
+ */
+async function writeRefusal(run: CommandContext, error: unknown, id: number, retryAt: (version: number | undefined) => string, read?: ReadRecipe): Promise<unknown> {
+  if (!(error instanceof PlanChangedError)) return planRefusal(run, error, id, retryAt(undefined), read);
+  let now: number | undefined;
+  try {
+    now = (await run.siren().plans.get(id)).version;
+  } catch {
+    now = undefined;
+  }
+  if (now === undefined) return planRefusal(run, error, id, retryAt(undefined), read);
+  return new CliRefusal(`Plan ${id} changed since you read it. It is at version ${now} now.`, {
+    why: 'Someone saved it after the version you named, so Siren kept their change and saved nothing of yours.',
+    fixLead: `Check what it holds with ${run.command(`plan changes ${id}`)}, then run`,
+    fix: retryAt(now),
+  });
 }
 
 function sentence(text: string): string {
@@ -249,7 +272,8 @@ export async function planUpdate(input: CommandInput): Promise<number> {
   try {
     plan = await run.siren().plans.update(id, { version, ...(name === undefined ? {} : { name }), ...(description === undefined ? {} : { description }), ...(read === undefined ? {} : { document: read.recipe }) });
   } catch (error) {
-    throw planRefusal(run, error, id, run.command(`plan update ${id}${input.args[1] === undefined ? '' : ` ${input.args[1]}`}`), read);
+    const flags = `${input.args[1] === undefined ? '' : ` ${input.args[1]}`}${name === undefined ? '' : ` --name ${quoted(name)}`}${description === undefined ? '' : ` --description ${quoted(description)}`}`;
+    throw await writeRefusal(run, error, id, (at) => run.command(`plan update ${id}${flags} --version ${at ?? '<version>'}`), read);
   }
   if (input.values.json === true) {
     run.print(JSON.stringify(plan, null, 2));
@@ -351,7 +375,8 @@ export async function planMerge(input: CommandInput): Promise<number> {
   await run.signedIn();
   const version = await versionFor(run, input, id);
   const source = input.args[1] === undefined ? ` --catalog ${quoted(String(values.catalog))}` : ` ${input.args[1]}`;
-  const again = (extra = '') => run.command(`plan merge ${id}${source} --version ${version}${Object.entries(given).map(([key, value]) => ` --answer ${quoted(`${key}=${value}`)}`).join('')}${extra}`);
+  const againAt = (at: number | string, extra = '') => run.command(`plan merge ${id}${source} --version ${at}${Object.entries(given).map(([key, value]) => ` --answer ${quoted(`${key}=${value}`)}`).join('')}${extra}`);
+  const again = (extra = '') => againAt(version, extra);
   const plans = run.siren().plans;
 
   let asked: PlanQuestion[] = [];
@@ -361,7 +386,7 @@ export async function planMerge(input: CommandInput): Promise<number> {
     try {
       plan = await plans.merge(id, read.recipe, { version, answers });
     } catch (error) {
-      if (!(error instanceof NeedsInputError) || error.questions.length === 0) throw planRefusal(run, error, id, again(), read);
+      if (!(error instanceof NeedsInputError) || error.questions.length === 0) throw await writeRefusal(run, error, id, (at) => againAt(at ?? '<version>'), read);
       asked = error.questions;
       // The answers go to Siren typed by what each question takes, once Siren has said what it asks.
       const byKey = new Map(asked.map((question) => [question.key, question]));
@@ -385,7 +410,8 @@ export async function planMerge(input: CommandInput): Promise<number> {
     const person = typeof people === 'object' && people !== null && !Array.isArray(people) ? Object.keys(people)[0] : undefined;
     run.report(out, {
       headline: `Merged ${out.bold(read.shown)} into plan ${id}. It is now at version ${plan.version}.`,
-      rows: [],
+      // A clash answered "rename" gives the recipe's record a new key and keeps its name, so the plan can hold two of a name.
+      rows: sameNamesIn(plan.document).map((line) => ['Same name', line] as [string, string]),
       next: [
         { text: out.command(run.command(`plan changes ${id}`)), aside: 'shows what launching it would change' },
         ...(person === undefined ? [] : [{ text: out.command(run.command(`plan simulate ${id} --referred-by ${quoted(person)} --line "sku=TEE qty=1 price=8000"`)), aside: 'runs an $80.00 sale against it' }]),
@@ -394,6 +420,28 @@ export async function planMerge(input: CommandInput): Promise<number> {
     return 0;
   }
   throw new CliRefusal('Siren kept asking questions it could not settle. Nothing was merged.', { why: `It asked again after ${MAX_ROUNDS} rounds of answers.`, fixLead: 'Check the answers, then run', fix: again(), fixWords: 'again' });
+}
+
+/** A line for each name two records in one section of a recipe share, such as `programs affiliate and affiliate-2 are both named "Partners".` */
+export function sameNamesIn(document: Recipe): string[] {
+  const lines: string[] = [];
+  for (const [section, records] of Object.entries(document)) {
+    if (typeof records !== 'object' || records === null || Array.isArray(records)) continue;
+    const byName = new Map<string, string[]>();
+    for (const [key, record] of Object.entries(records as Record<string, unknown>)) {
+      if (typeof record !== 'object' || record === null) continue;
+      const fields = record as { name?: unknown; fullName?: unknown };
+      const name = typeof fields.name === 'string' ? fields.name : typeof fields.fullName === 'string' ? fields.fullName : '';
+      if (name.trim() === '') continue;
+      byName.set(name, [...(byName.get(name) ?? []), key]);
+    }
+    for (const [name, keys] of byName) {
+      if (keys.length < 2) continue;
+      const listed = keys.length === 2 ? `${say(keys[0])} and ${say(keys[1])}` : `${keys.slice(0, -1).map(say).join(', ')} and ${say(keys.at(-1))}`;
+      lines.push(`${say(section)} ${listed} are ${keys.length === 2 ? 'both' : 'all'} named "${say(name)}". Rename one in the plan's recipe so people can tell them apart.`);
+    }
+  }
+  return lines;
 }
 
 /** Asks each question at the terminal, one at a time, and keeps each answer as typed in `given`. */
@@ -461,9 +509,12 @@ export function changeLines(report: PlanChanges): string[] {
   if (Object.keys(counts).length > 0) lines.push(parts.length === 0 ? 'Nothing to change.' : `Records: ${parts.join(', ')}.`);
   const records = rows(report.records);
   if (records.length === 0) lines.push('The plan changes no records.');
+  // Two records of a kind with one name can't be told apart by name, so each names its key too.
+  const shared = sharedNames(records);
   for (const record of records) {
     const name = say(record.name);
-    let line = `${VERBS[say(record.change)] ?? 'Uses'} ${say(record.kind).replace(/_/g, ' ')} "${name}"`;
+    let line = `${VERBS[say(record.change)] ?? 'Uses'} ${kindOf(record)} "${name}"`;
+    if (shared.has(nameKey(record)) && say(record.key) !== '') line += `, key ${say(record.key)}`;
     if (typeof record.liveName === 'string' && record.liveName !== '' && record.liveName !== name) line += `, now named "${say(record.liveName)}"`;
     if (typeof record.url === 'string' && record.url !== '') line += ` (${say(record.url)})`;
     lines.push(line);
@@ -471,16 +522,21 @@ export function changeLines(report: PlanChanges): string[] {
     for (const meta of Array.isArray(record.meta) ? record.meta : []) if (typeof meta === 'string' && meta !== '') lines.push(`    ${say(meta)}`);
     if (typeof record.removes === 'string' && record.removes !== '') lines.push(`    ${say(record.removes)}`);
   }
-  // Links and dates name records by key, and a person knows them by name. A key two records share keeps the key.
-  const names = new Map<string, string>();
-  const shared = new Set<string>();
+  // Links and dates name records by key, and a person knows them by name. A key two records share keeps the key, and a
+  // name two records share carries the key beside it.
+  const names = new Map<string, Record<string, unknown>>();
+  const sharedKeys = new Set<string>();
   for (const record of records) {
     const key = say(record.key);
     if (key === '' || say(record.name) === '') continue;
-    if (names.has(key)) shared.add(key);
-    names.set(key, say(record.name));
+    if (names.has(key)) sharedKeys.add(key);
+    names.set(key, record);
   }
-  const named = (key: unknown) => (names.has(say(key)) && !shared.has(say(key)) ? `"${names.get(say(key))}"` : say(key));
+  const named = (key: unknown) => {
+    const record = names.get(say(key));
+    if (record === undefined || sharedKeys.has(say(key))) return say(key);
+    return shared.has(nameKey(record)) ? `"${say(record.name)}" (${say(key)})` : `"${say(record.name)}"`;
+  };
   const dated = rows(report.dated);
   if (dated.length > 0) lines.push('Happens on a date:', ...dated.map((entry) => `  ${say(entry.at)}, ${named(entry.key)}: ${say(entry.text)}`));
   const links = rows(report.links);
@@ -490,7 +546,7 @@ export function changeLines(report: PlanChanges): string[] {
     ['problems', 'Problems that stop a launch:'],
     ['warnings', 'Notices:'],
   ] as const) {
-    const entries = rows(report[section]);
+    const entries = [...rows(report[section]), ...(section === 'warnings' ? sameNameNotices(records) : [])];
     if (entries.length === 0) continue;
     lines.push(heading);
     for (const entry of entries) {
@@ -500,6 +556,43 @@ export function changeLines(report: PlanChanges): string[] {
     }
   }
   return lines;
+}
+
+function kindOf(record: Record<string, unknown>): string {
+  return say(record.kind).replace(/_/g, ' ');
+}
+
+/** A record's kind and name together, which two records sharing makes them hard to tell apart. */
+function nameKey(record: Record<string, unknown>): string {
+  return `${say(record.kind)}\u0000${say(record.name)}`;
+}
+
+/** The kind-and-name pairs that more than one record in a report holds. */
+function sharedNames(records: ReadonlyArray<Record<string, unknown>>): Set<string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const record of records) {
+    if (say(record.name) === '') continue;
+    const at = nameKey(record);
+    if (seen.has(at)) shared.add(at);
+    seen.add(at);
+  }
+  return shared;
+}
+
+/**
+ * A notice for each name two records of a kind share, naming their keys, as
+ * a merge answered "rename" leaves them: Siren renames the key and keeps the
+ * name. It reads as one of Siren's notices.
+ */
+function sameNameNotices(records: ReadonlyArray<Record<string, unknown>>): Array<Record<string, unknown>> {
+  const shared = sharedNames(records);
+  return [...shared].map((at) => {
+    const same = records.filter((record) => nameKey(record) === at);
+    const keys = same.map((record) => say(record.key)).filter((key) => key !== '');
+    const listed = keys.length === 2 ? `${keys[0]} and ${keys[1]}` : `${keys.slice(0, -1).join(', ')} and ${keys.at(-1)}`;
+    return { message: `${same.length} ${kindOf(same[0]!)}s are named "${say(same[0]!.name)}": ${listed}. Rename one in the plan's recipe so people can tell them apart.` };
+  });
 }
 
 async function changesOf(run: CommandContext, id: number): Promise<PlanChanges> {
@@ -524,7 +617,8 @@ export async function planChanges(input: CommandInput): Promise<number> {
   const lines = changeLines(report);
   run.print([out.bold(lines[0]!), ...lines.slice(1)].join('\n'));
   const problems = rows(report.problems);
-  if (problems.length === 0) run.aside(out, out.next(`${out.command(run.command(`plan launch ${id}`))} makes these changes, after asking.`));
+  if (problems.length === 0 && changesNothing(report)) run.aside(out, out.next(`${out.command(run.command(`plan merge ${id} --catalog basic-affiliate-program`))} adds a ready-made recipe to it.`));
+  else if (problems.length === 0) run.aside(out, out.next(`${out.command(run.command(`plan launch ${id}`))} makes these changes, after asking.`));
   return 0;
 }
 
@@ -582,6 +676,12 @@ export async function planSimulate(input: CommandInput): Promise<number> {
   return 0;
 }
 
+/** True when a change report makes, changes and removes no record, and dates and links none. */
+export function changesNothing(report: PlanChanges): boolean {
+  const changing = rows(report.records).filter((record) => ['new', 'changed', 'removed'].includes(say(record.change)));
+  return changing.length === 0 && rows(report.dated).length === 0 && rows(report.links).length === 0;
+}
+
 /** The refusal for a launch or delete with no terminal to ask in and no --yes: nothing sent, and the line that runs it. */
 function noTerminal(input: CommandInput, line: string, verb: 'launch' | 'delete'): number {
   const err = styleFor(input.io, 'stderr', input.values);
@@ -631,6 +731,15 @@ export async function planLaunch(input: CommandInput): Promise<number> {
       fixWords: 'again',
     });
   }
+  // A plan that makes, changes and removes nothing would launch an empty import and delete itself, so it stops here.
+  if (changesNothing(report) && values['dry-run'] !== true) {
+    throw new CliRefusal(`Plan ${id} changes nothing, so there is nothing to launch.`, {
+      why: 'Its recipe makes, changes and removes no records, so Siren was sent nothing.',
+      fixLead: 'Add a recipe with',
+      fix: run.command(`plan merge ${id} --catalog basic-affiliate-program`),
+      fixWords: `or delete the plan with ${run.command(`plan delete ${id}`)}`,
+    });
+  }
   if (version === undefined) version = (await run.siren().plans.get(id)).version;
   if (values.json !== true) {
     const lines = changeLines(report);
@@ -653,7 +762,7 @@ export async function planLaunch(input: CommandInput): Promise<number> {
   try {
     launch = await run.siren().plans.launch(id, { version });
   } catch (error) {
-    throw planRefusal(run, error, id, run.command(`plan launch ${id}`));
+    throw await writeRefusal(run, error, id, (at) => run.command(`plan launch ${id}${at === undefined ? '' : ` --version ${at}`}${values.yes === true ? ' --yes' : ''}`));
   }
   if (values['no-wait'] === true) {
     if (values.json === true) run.print(JSON.stringify(launch, null, 2));
