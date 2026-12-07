@@ -573,7 +573,8 @@ export async function recipesImports(input: CommandInput): Promise<number> {
   const items = await run.siren().recipes.imports(limit === undefined ? {} : { limit });
   if (input.values.json === true) {
     // Times in ISO 8601 with their offset, so a script can sort them (review round 2, C2-11).
-    run.print(JSON.stringify(withIsoTimes(items), null, 2));
+    // Every list's --json puts its rows under items, as the record lists do (test agents, round 4).
+    run.print(JSON.stringify({ items: withIsoTimes(items) }, null, 2));
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);
@@ -715,7 +716,8 @@ export async function recipesCatalog(input: CommandInput): Promise<number> {
   await run.signedIn();
   const catalog = await catalogOf(run, filters);
   if (input.values.json === true) {
-    run.print(JSON.stringify(catalog.recipes.map(({ recipe: _recipe, ...entry }) => entry), null, 2));
+    // Every list's --json puts its rows under items, as the record lists do (test agents, round 4).
+    run.print(JSON.stringify({ items: catalog.recipes.map(({ recipe: _recipe, ...entry }) => entry) }, null, 2));
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);

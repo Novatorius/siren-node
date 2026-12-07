@@ -479,7 +479,8 @@ export async function conditionSetsConditions(input: CommandInput): Promise<numb
     throw gated(error, SETS);
   }
   if (input.values.json === true) {
-    run.print(JSON.stringify(answer.body, null, 2));
+    // Every list's --json puts its rows under items, as the record lists do (test agents, round 4).
+    run.print(JSON.stringify(Array.isArray(answer.body) ? { items: answer.body } : answer.body, null, 2));
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);

@@ -1058,7 +1058,8 @@ export async function appsEvents(input: CommandInput): Promise<number> {
   await run.signedIn();
   const catalog = await run.siren().apps.events();
   if (input.values.json === true) {
-    run.print(JSON.stringify(catalog, null, 2));
+    // Every list's --json puts its rows under items, as the record lists do (test agents, round 4).
+    run.print(JSON.stringify(Array.isArray(catalog) ? { items: catalog } : catalog, null, 2));
     return 0;
   }
   const out = styleFor(input.io, 'stdout', {});
@@ -1080,7 +1081,8 @@ export async function appsEvents(input: CommandInput): Promise<number> {
 export async function appsKinds(input: CommandInput): Promise<number> {
   const { io, values } = input;
   if (values.json === true) {
-    io.stdout(`${JSON.stringify(APP_KINDS.map(({ kind, name, mode, description }) => ({ kind, name, mode, description })), null, 2)}\n`);
+    // Every list's --json puts its rows under items, as the record lists do (test agents, round 4).
+    io.stdout(`${JSON.stringify({ items: APP_KINDS.map(({ kind, name, mode, description }) => ({ kind, name, mode, description })) }, null, 2)}\n`);
     return 0;
   }
   const out = styleFor(io, 'stdout', values);
@@ -1104,7 +1106,8 @@ export async function appsList(input: CommandInput): Promise<number> {
   const apps = newestFirst(await run.siren().apps.list());
   if (input.values.json === true) {
     // Review round 2, C2-11: every time in --json is ISO 8601 with its offset.
-    run.print(JSON.stringify(withIsoTimes(apps), null, 2));
+    // Every list's --json puts its rows under items, as the record lists do (test agents, round 4).
+    run.print(JSON.stringify({ items: withIsoTimes(apps) }, null, 2));
     return 0;
   }
   const out = styleFor(input.io, 'stdout', {});

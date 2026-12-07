@@ -2361,8 +2361,8 @@ A list, such as `siren programs list`, comes newest first where Siren's route ta
 dates read as `Today 13:58`, `Nov 24 19:58` or `Mar 2, 2025`. Through a pipe, standard output holds
 the table alone, and the count, Next and tips go to standard error. `--ids` prints one id a line,
 such as `siren programs list --ids --all`. `--fields id,name,status` shows only those fields, in the
-table and in `--json`, and asks Siren for them where the route takes `fields`. Every list's `--json`
-puts its rows under `items`, with paging and the rest of Siren's answer beside them, even where
+table and in `--json`, and asks Siren for them where the route takes `fields`. Every list's `--json`,
+`siren plan list`, `siren orgs` and the `siren apps` lists among them, puts its rows under `items`, with paging and the rest of Siren's answer beside them, even where
 Siren names the rows otherwise, as `siren notifications list` does with `rules`, or sends a bare
 array. `siren get <path> --json` prints Siren's answer as it came.
 

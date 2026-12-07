@@ -103,10 +103,12 @@ describe('siren orgs', () => {
     const h = harness([reply(200, { memberships: [membershipAcme, membershipTwo] })]);
     h.signedIn();
     expect(await h.run(['orgs', '--json']), h.err()).toBe(0);
-    expect(JSON.parse(h.out())).toEqual([
-      { orgId: 3, orgName: 'Acme', orgSlug: 'acme', role: 'admin' },
-      { orgId: 4, orgName: 'Acme Two', orgSlug: 'acme-two', role: 'admin' },
-    ]);
+    expect(JSON.parse(h.out())).toEqual({
+      items: [
+        { orgId: 3, orgName: 'Acme', orgSlug: 'acme', role: 'admin' },
+        { orgId: 4, orgName: 'Acme Two', orgSlug: 'acme-two', role: 'admin' },
+      ],
+    });
   });
 });
 

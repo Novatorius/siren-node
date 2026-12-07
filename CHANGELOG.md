@@ -471,6 +471,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Every list command's `--json` puts its rows under `items`, as `{"items": [...]}`. `siren plan
+  list`, `siren orgs`, `siren apps list`, `requests`, `events` and `kinds`, `siren recipes catalog`
+  and `imports`, `siren condition-sets conditions` and the record lists whose rows Siren names
+  otherwise, such as `siren notifications list`, printed a bare array or Siren's own key before.
+  `siren get <path> --json` still prints Siren's answer as it came.
 - A Siren date without a zone, such as `2026-11-24 15:51:48`, is read as UTC, as Siren stores it,
   rather than as the machine's own time.
 - The prepare script sends tsup's output to standard error, so `npm pack --json` prints JSON alone

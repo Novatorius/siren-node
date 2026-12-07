@@ -157,7 +157,7 @@ describe('review round 2, C2-34: apps list reads like the other lists', () => {
     expect(h.out().split('\n').slice(1, 3).map((line) => line.split('\t')[0])).toEqual(['newer-app', 'older-app']);
     const before = h.out().length;
     expect(await h.run(['apps', 'list', '--json']), h.err()).toBe(0);
-    const listed = JSON.parse(h.out().slice(before)) as Array<{ key: string; dateCreated: string }>;
+    const listed = (JSON.parse(h.out().slice(before)) as { items: Array<{ key: string; dateCreated: string }> }).items;
     expect(listed.map((app) => app.key)).toEqual(['newer-app', 'older-app']);
     // Review round 2, C2-11: --json times carry their offset.
     expect(listed[0]!.dateCreated).toBe('2026-11-25T23:42:14+00:00');

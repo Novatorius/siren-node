@@ -97,3 +97,18 @@ describe('a recipe refusal names the field to add', () => {
     expect(h.err().replace(/\s+/g, ' ')).toContain('Add description to the recipe, and status and units to programs.p and fix the other problem in two.json, then run');
   });
 });
+
+// Test agents, round 4: `siren plan list --json` printed a bare array while the record lists print {"items": [...]}.
+describe('every list prints its rows under items with --json', () => {
+  it.each([
+    ['plan list', ['plan', 'list'], () => reply(200, [plan()])],
+    ['recipes imports', ['recipes', 'imports'], () => reply(200, { items: [{ jobId: 'job1', status: 'complete', dateCreated: 1795000000 }] })],
+    ['condition-sets conditions', ['condition-sets', 'conditions'], () => reply(200, [{ id: 'inGroup', label: 'In a group' }])],
+  ])('%s', async (_name, argv, answer) => {
+    const h = signedIn([answer()]);
+    expect(await h.run([...argv, '--json']), h.err()).toBe(0);
+    const printed = JSON.parse(h.out()) as { items: unknown[] };
+    expect(Array.isArray(printed.items), h.out()).toBe(true);
+    expect(printed.items).toHaveLength(1);
+  });
+});

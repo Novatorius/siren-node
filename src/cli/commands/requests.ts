@@ -335,7 +335,8 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     // Newest first, as every other list prints (review round 1, C26). --follow keeps the order they came in.
     const newestFirst = [...rows].reverse();
     if (json) {
-      run.print(JSON.stringify(withIsoTimes(newestFirst), null, 2));
+      // Every list's --json puts its rows under items, as the record lists do (test agents, round 4).
+      run.print(JSON.stringify({ items: withIsoTimes(newestFirst) }, null, 2));
       return 0;
     }
     const missing = unlisted();

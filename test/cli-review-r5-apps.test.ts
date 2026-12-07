@@ -210,7 +210,7 @@ describe('review round 5, C5-5: the feature kinds are one command away', () => {
     expect(h.http.requests).toEqual([]);
     const json = harness([]);
     expect(await json.run(['apps', 'kinds', '--json'])).toBe(0);
-    expect(JSON.parse(json.out()).map((one: { kind: string }) => one.kind)).toContain('incentiveResolver');
+    expect(JSON.parse(json.out()).items.map((one: { kind: string }) => one.kind)).toContain('incentiveResolver');
   });
 
   it('in an 80-column terminal, each kind is its key, name and mode on one line and its sentence under them, never a thin wrapped column', async () => {

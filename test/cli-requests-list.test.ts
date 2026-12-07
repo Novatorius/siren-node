@@ -89,7 +89,7 @@ describe('siren apps requests: the list', () => {
     const h = harness([apps(), list(waiting, older), list()], { env: UTC });
     h.signedIn();
     expect(await h.run(['apps', 'requests', '--json']), h.err()).toBe(0);
-    expect(JSON.parse(h.out())).toEqual([waiting, older]);
+    expect(JSON.parse(h.out())).toEqual({ items: [waiting, older] });
   });
 
   it('with --follow: says it is watching, prints the header once and each change as a row, and exits 130 on Ctrl-C', async () => {

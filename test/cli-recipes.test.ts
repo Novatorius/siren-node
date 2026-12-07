@@ -356,7 +356,7 @@ describe('siren recipes status, imports, export, catalog, show and fetch', () =>
     const json = harness([reply(200, { success: true, items: [zoneless] })]);
     json.signedIn();
     expect(await json.run(['recipes', 'imports', '--json']), json.err()).toBe(0);
-    expect(JSON.parse(json.out())[0].dateCreated).toBe('2026-11-28T17:08:17+00:00');
+    expect(JSON.parse(json.out()).items[0].dateCreated).toBe('2026-11-28T17:08:17+00:00');
   });
 
   it('export draws a spinner on standard error in a terminal while Siren reads (review round 2, C2-13)', async () => {

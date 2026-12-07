@@ -141,7 +141,8 @@ export async function planList(input: CommandInput): Promise<number> {
   await run.signedIn();
   const plans = await run.siren().plans.list();
   if (input.values.json === true) {
-    run.print(JSON.stringify(plans, null, 2));
+    // Every list's --json puts its rows under items, as the record lists do (test agents, round 4).
+    run.print(JSON.stringify({ items: plans }, null, 2));
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);

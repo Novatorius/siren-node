@@ -115,7 +115,7 @@ describe('siren apps scopes and siren apps events', () => {
     const json = harness([reply(200, EVENTS)]);
     json.signedIn();
     expect(await json.run(['apps', 'events', '--json'])).toBe(0);
-    expect(JSON.parse(json.out())).toEqual(EVENTS);
+    expect(JSON.parse(json.out())).toEqual({ items: EVENTS });
   });
 
   it('says which list in siren.app.json takes each name, since one event has two (review round 1)', async () => {

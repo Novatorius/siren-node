@@ -534,7 +534,7 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
     expect(h.out()).toContain(KEY);
     expect(h.out()).toContain('app:11');
     // Review round 2, C2-11 (Source 16956): Siren's record, with each time as ISO 8601 and its offset.
-    expect(JSON.parse(h.out().slice(before))).toEqual([withIsoTimes(app)]);
+    expect(JSON.parse(h.out().slice(before))).toEqual({ items: [withIsoTimes(app)] });
   });
 
   it('deletes only with --yes, and explains an app that records still use', async () => {

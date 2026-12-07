@@ -447,7 +447,8 @@ export async function orgs(input: CommandInput): Promise<number> {
   await run.signedIn({ org: false });
   const memberships = await run.withAccessToken((token) => run.auth.memberships(token));
   if (input.values.json === true) {
-    run.print(JSON.stringify(memberships.map(({ orgId, orgName, orgSlug, role }) => ({ orgId, orgName, orgSlug, role })), null, 2));
+    // Every list's --json puts its rows under items, as the record lists do (test agents, round 4).
+    run.print(JSON.stringify({ items: memberships.map(({ orgId, orgName, orgSlug, role }) => ({ orgId, orgName, orgSlug, role })) }, null, 2));
     return 0;
   }
   const style = styleFor(input.io, 'stdout', input.values);
