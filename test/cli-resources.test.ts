@@ -448,3 +448,35 @@ describe("what Siren answers, printed", () => {
     expect(clear(h.err())).toContain('Program not found.');
   });
 });
+
+// Test agents, 2026-12-07: `siren notifications list --json` printed {"rules": [...]}, so a script that read items crashed.
+describe('a list command prints its rows under items with --json', () => {
+  const rules = { rules: [{ id: 4, event: 'conversion.created' }], events: ['conversion.created'], limit: 20 };
+
+  it('puts rows Siren names otherwise under items, and keeps the rest of the answer beside them', async () => {
+    const h = signedIn([reply(200, rules)]);
+    expect(await h.run(['notifications', 'list', '--json']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toEqual({ items: rules.rules, events: rules.events, limit: 20 });
+  });
+
+  it('wraps a bare array, keeps an items answer as it is, and leaves siren get <path> whole', async () => {
+    const h = signedIn([reply(200, [{ id: 1, url: 'https://acme.example/hook' }]), reply(200, { items: [{ id: 2 }], total: 1 }), reply(200, rules)]);
+    expect(await h.run(['webhooks', 'list', '--json']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toEqual({ items: [{ id: 1, url: 'https://acme.example/hook' }] });
+    const before = h.out().length;
+    expect(await h.run(['programs', 'list', '--json']), h.err()).toBe(0);
+    expect(JSON.parse(h.out().slice(before))).toEqual({ items: [{ id: 2 }], total: 1 });
+    const raw = h.out().length;
+    expect(await h.run(['get', '/notifications', '--json']), h.err()).toBe(0);
+    expect(JSON.parse(h.out().slice(raw))).toEqual(rules);
+  });
+
+  it('cuts the rows to --fields, and says the shape in help', async () => {
+    const h = signedIn([reply(200, [{ id: 1, url: 'https://acme.example/hook' }])]);
+    expect(await h.run(['webhooks', 'list', '--json', '--fields', 'id']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toEqual({ items: [{ id: 1 }] });
+    const help = harness([]);
+    expect(await help.run(['notifications', 'list', '--help'])).toBe(0);
+    expect(help.out()).toContain('{"items": [...]}');
+  });
+});

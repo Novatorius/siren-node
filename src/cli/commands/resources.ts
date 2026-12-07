@@ -63,6 +63,7 @@ const FLAG = {
   d: ['-d <key=value>', 'A field, repeatable: a query parameter on a read, a body field on a write, a[b]=1 nested'],
   data: ['--data <json or @file>', 'A JSON body, or @file.json to read one, under any -d fields'],
   json: ['--json', "Print Siren's answer as JSON, and nothing else"],
+  listJson: ['--json', 'Print the list as JSON, as {"items": [...]} with the rest of Siren\'s answer beside it'],
   limit: ['--limit <n>', 'How many records a page holds, sent as number'],
   offset: ['--offset <n>', 'How many records to skip, sent as offset'],
   all: ['--all', 'Read every page of the list'],
@@ -97,7 +98,7 @@ export function resourceNamed(name: string | undefined): ResourceCommand | undef
 }
 
 /** The options of a route's command, and their help lines. */
-function optionsFor(method: HttpMethod, list: boolean): { options: Options; flags: Record<string, readonly [string, string]> } {
+function optionsFor(method: HttpMethod, list: boolean, listOp = list): { options: Options; flags: Record<string, readonly [string, string]> } {
   const keys: Array<keyof typeof FLAG> = ['d'];
   if (method !== 'GET' && method !== 'DELETE') keys.push('data');
   if (list) keys.push('limit', 'offset', 'all', 'ids', 'fields');
@@ -105,7 +106,7 @@ function optionsFor(method: HttpMethod, list: boolean): { options: Options; flag
   if (method === 'DELETE') keys.push('yes', 'confirm');
   return {
     options: Object.fromEntries(keys.map((key) => [key, OPTIONS[key]!])),
-    flags: Object.fromEntries(keys.map((key) => [key, FLAG[key]])),
+    flags: Object.fromEntries(keys.map((key) => [key, key === 'json' && listOp ? FLAG.listJson : FLAG[key]])),
   };
 }
 
@@ -325,7 +326,7 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
   if ((RAW_VERBS as readonly string[]).includes(first ?? '')) {
     const verb = first as RawVerb;
     const method = verb.toUpperCase() as HttpMethod;
-    const { options, flags } = optionsFor(method, method === 'GET');
+    const { options, flags } = optionsFor(method, method === 'GET', false);
     return {
       name: verb,
       spec: {
@@ -385,7 +386,7 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
   }
 
   const takesId = route.param !== undefined;
-  const shaped = optionsFor(route.method, op === 'list' && (route.paginated === true || PAGED_BY_PAGE[resource.name] !== undefined));
+  const shaped = optionsFor(route.method, op === 'list' && (route.paginated === true || PAGED_BY_PAGE[resource.name] !== undefined), op === 'list');
   // A list's query parameters are flags of their own (lean output, section 5).
   const filters = op === 'list' ? filtersOf(route, resource) : [];
   const options: Options = { ...shaped.options, ...Object.fromEntries(filters.map(({ flag }) => [flag, { type: 'string' as const }])) };
@@ -1475,6 +1476,23 @@ function unwrapped(plan: Plan, name: string, body: unknown): unknown {
 }
 
 /**
+ * A list command's answer as --json prints it: the rows under `items`, as
+ * most of Siren's lists answer them, with paging and the answer's other
+ * fields beside them. GET /notifications answers `{rules, events, ...}` and
+ * GET /webhooks a bare array, so a script that read `items` crashed on them
+ * (test agents, 2026-12-07). `siren get <path>` keeps Siren's answer whole.
+ */
+function listJson(answer: unknown, body: unknown): unknown {
+  if (isEnvelope(answer)) return answer;
+  if (Array.isArray(answer)) return { items: answer };
+  if (!isObject(answer) || !isEnvelope(body)) return answer;
+  const rows = body.items;
+  const rest = Object.fromEntries(Object.entries(answer).filter(([, value]) => value !== rows));
+  const { items: _items, ...paging } = body;
+  return { items: rows, ...rest, ...paging };
+}
+
+/**
  * Siren's answer as --json prints it. --fields cuts each record to the
  * fields named, and keeps the answer's shape. A money field named keeps its
  * text beside it.
@@ -1508,7 +1526,8 @@ function print(input: CommandInput, plan: Plan, status: number, answer: unknown,
     return;
   }
   if (plan.json) {
-    out(JSON.stringify(jsonShaped(plan, answer) ?? null, null, 2));
+    const list = plan.resource !== undefined && plan.words.split(' ').at(-1) === 'list';
+    out(JSON.stringify(jsonShaped(plan, list ? listJson(answer, body) : answer) ?? null, null, 2));
     return;
   }
 
