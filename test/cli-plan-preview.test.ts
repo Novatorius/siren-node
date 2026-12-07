@@ -6,6 +6,7 @@ import { harness } from './cli-fakes';
 import { reply } from './http-fakes';
 import { PLAN_12_CHANGES, PLAN_2_CHANGES } from './plan-preview-fixtures';
 import { plan } from './plans-fixtures';
+import schemaCopy from '../siren.recipe.schema.json';
 
 /*
  * `siren plan preview`, read from the change reports PR 1300 sent for plans
@@ -187,6 +188,46 @@ describe('siren recipes schema', () => {
     expect(await h.run(['recipes', 'schema', 'program'])).toBe(1);
     expect(h.err()).toContain('A recipe has no part named program.');
     expect(h.err()).toContain('It has: version, programs.');
+  });
+
+  // GetRecipeSchemaTest and RecipeSchemaGuideTest on Siren's ayria/plans-refs (0ed87eba23): a reference may add links.
+  it("says what an entry naming a record by targetId takes, the values this Siren takes, and what the plan leaves out", async () => {
+    const groups = {
+      parts: [
+        {
+          name: 'collaboratorGroups',
+          required: false,
+          type: 'object',
+          description: 'Collaborator groups keyed by recipe-local identifier.',
+          entryFields: ['name', 'description', 'structure', 'members', 'programKeys', 'distributorKeys'],
+          entryRequired: ['name', 'description', 'structure'],
+          referenceFields: ['targetId', 'changes', 'remove', 'members', 'programKeys', 'distributorKeys'],
+          referenceDescription: 'A collaborator group that already exists, named by its ID (see recordReference). Beside changes, it may add links to the group.',
+          fields: [
+            { name: 'name', required: true, type: 'string', description: '' },
+            { name: 'members', required: false, type: 'array', description: 'Group members.', fields: [{ name: 'collaboratorKey', required: true, type: 'string', description: 'A collaborator key.' }] },
+          ],
+        },
+      ],
+      allowed: {},
+      planLimits: [{ where: 'collaboratorGroups.*.distributorKeys', capability: 'distributors', noun: 'distributors', plan: 'plus' }],
+    };
+    const h = signedIn([reply(200, groups)]);
+    expect(await h.run(['recipes', 'schema', 'collaboratorGroups']), h.err()).toBe(0);
+    expect(h.out()).toContain('An entry may instead name a record this organization has, by targetId. Such an entry takes targetId, changes, remove, members, programKeys and distributorKeys. A collaborator group that already exists, named by its ID (see recordReference).');
+    expect(h.out()).toContain('members.collaboratorKey\tstring\tyes\tA collaborator key.');
+    expect(h.out()).toContain("This organization's plan leaves these out:\n  collaboratorGroups.*.distributorKeys: distributors, on the plus plan");
+
+    const programs = { ...PROGRAMS_GUIDE, allowed: { 'programs.*.engagementTypes[].type': ['sale', 'referredSiteVisit'] } };
+    const p = signedIn([reply(200, programs)]);
+    expect(await p.run(['recipes', 'schema', 'programs']), p.err()).toBe(0);
+    expect(p.out()).toContain('engagementTypes.type\tstring\tyes\tThe engagement. On this Siren it takes sale or referredSiteVisit.');
+  });
+
+  it('reads the bundled schema, copied from ayria/plans-refs, with the fields a group reference adds', () => {
+    const guide = guideFrom(schemaCopy, 'collaboratorGroups')!;
+    expect(guide.parts[0]!.referenceFields).toEqual(expect.arrayContaining(['targetId', 'members', 'programKeys', 'distributorKeys']));
+    expect(guideFrom(schemaCopy, 'programGroups')!.parts[0]!.referenceFields).toEqual(expect.arrayContaining(['targetId', 'programs']));
   });
 
   it('reads a bare JSON Schema too, following each $ref', () => {

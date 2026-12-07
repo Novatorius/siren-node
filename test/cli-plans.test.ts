@@ -286,6 +286,26 @@ describe('siren plan simulate', () => {
     expect(JSON.parse(h.out())).toEqual(SIMULATION);
   });
 
+  it('sends --at as Siren reads it, and says the moment Siren judged the schedules at', async () => {
+    const h = signedIn([reply(200, plan()), reply(200, { ...SIMULATION, simulation: { ...SIMULATION.simulation, at: '2027-03-01T05:00:00Z' } })]);
+    expect(await h.run(['plan', 'simulate', '7', '--referred-by', 'maya', '--line', 'sku=TEE qty=1 price=8000 currency=USD', '--at', '2027-03-01T00:00:00-05:00']), h.err()).toBe(0);
+    expect(bodyAt(h, 1).at).toBe('2027-03-01T00:00:00-05:00');
+    expect(h.out()).toContain('Schedules judged as of 2027-03-01T05:00:00Z.');
+    const now = signedIn([reply(200, plan()), reply(200, SIMULATION)]);
+    expect(await now.run(['plan', 'simulate', '7', '--referred-by', 'maya', '--line', 'sku=TEE qty=1 price=8000 currency=USD']), now.err()).toBe(0);
+    expect(bodyAt(now, 1)).not.toHaveProperty('at');
+  });
+
+  it("passes on Siren's refusal of an --at it can't read, and says when a Siren judged no schedules", async () => {
+    const h = signedIn([reply(200, plan()), reply(400, { error: { message: 'at must be the word now or an ISO 8601 date-time with a time zone, such as 2027-03-01T00:00:00Z.' } })]);
+    expect(await h.run(['plan', 'simulate', '7', '--referred-by', 'maya', '--line', 'sku=TEE qty=1 price=8000 currency=USD', '--at', 'March'])).toBe(1);
+    expect(h.err()).toContain("Siren can't read --at March.");
+    expect(h.err()).toContain('at must be the word now');
+    const old = signedIn([reply(200, plan()), reply(200, SIMULATION)]);
+    expect(await old.run(['plan', 'simulate', '7', '--referred-by', 'maya', '--line', 'sku=TEE qty=1 price=8000 currency=USD', '--at', 'now']), old.err()).toBe(0);
+    expect(old.out()).toContain('This Siren judged no schedules');
+  });
+
   it('needs a scenario, and names a key from the recipe in its example', async () => {
     const h = signedIn([reply(200, plan())]);
     expect(await h.run(['plan', 'simulate', '7'])).toBe(2);

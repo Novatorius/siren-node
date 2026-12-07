@@ -6,7 +6,7 @@ import { RecipesResource, recipeProblems } from '../../resources/recipes';
 import type { Recipe, RecipeCatalogEntry, RecipeCatalogFilters, RecipeImport, RecipePreview, RecipeProblem } from '../../resources/recipes';
 import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
-import { enumProblem, recipeSections, schemaProblem } from '../recipe-schema';
+import { enumProblem, recipeSections, schemaProblem, valueMessage } from '../recipe-schema';
 import { stamp, zoneName } from '../record-view';
 import { REPORT_WIDTH, clean, hanging, styleFor } from '../style';
 import type { NextStep, Style } from '../style';
@@ -112,10 +112,14 @@ export function refusalOf(error: unknown, read: ReadRecipe, again: string): unkn
   if (found.length === 0) return error;
   // A wrong value names the values the field takes, from the bundled schema (review round 2, C2-16). A missing field, a wrong
   // type and an unknown key are put in everyday words, and a problem that only repeats another is dropped (review round 3, C3-6).
-  const worded = found.map((problem) => {
-    const path = typeof problem.path === 'string' ? problem.path : '';
-    const own = schemaProblem(read.recipe, path, typeof problem.message === 'string' ? problem.message : '');
-    return own === null ? undefined : { at: path === '' ? 'recipe' : say(path), message: (path === '' ? undefined : enumProblem(read.recipe, path)) ?? own ?? problemMessage(problem) };
+  // The bundled schema only words what Siren refused. It never refuses on its own, and Siren's words win where they differ.
+  const paths = found.map((problem) => (typeof problem.path === 'string' ? problem.path : ''));
+  const worded = found.map((problem, at) => {
+    const path = paths[at]!;
+    const message = typeof problem.message === 'string' ? problem.message : '';
+    const own = schemaProblem(read.recipe, path, message, paths.filter((_, other) => other !== at));
+    const values = path !== '' && valueMessage(message) ? enumProblem(read.recipe, path) : undefined;
+    return own === null ? undefined : { at: path === '' ? 'recipe' : say(path), message: values ?? own ?? problemMessage(problem) };
   });
   const kept = worded.filter((problem): problem is { at: string; message: string } => problem !== undefined);
   const problems = kept.length > 0 ? kept : found.map((problem) => ({ at: say(problem.path || 'recipe'), message: problemMessage(problem) }));
@@ -581,13 +585,6 @@ function hint(input: CommandInput, out: { rich: boolean }, text: string): void {
 /** `siren recipes export [--include a,b]`: the organization's setup as a recipe, on standard output. */
 export async function recipesExport(input: CommandInput): Promise<number> {
   const run = contextOf(input);
-  // Every-command run, B26: Siren leaves a section it lacks out without a word, so a name that is none is refused first.
-  const named = typeof input.values.include === 'string' ? input.values.include.split(',').map((part) => part.trim()).filter((part) => part !== '') : [];
-  const sections = recipeSections();
-  const unknown = named.filter((part) => !sections.includes(part));
-  if (unknown.length > 0) {
-    throw new CliUsageError(`${unknown.map(say).join(', ')} ${unknown.length === 1 ? "isn't a section" : "aren't sections"} of a recipe, so nothing was sent. --include takes ${sections.join(', ')}.`);
-  }
   await run.signedIn();
   const recipes = run.siren().recipes;
   if (input.values.sizes === true) {
@@ -605,6 +602,17 @@ export async function recipesExport(input: CommandInput): Promise<number> {
     exported = await recipes.export({ include });
   } finally {
     spinner?.cancel();
+  }
+  // Every-command run, B26: Siren leaves out a section it lacks without a word. UAT round 2: the bundled schema lags Siren, so a
+  // name it doesn't know is sent, and refused only when Siren's export, which sends every section it has, left it out.
+  const known = recipeSections();
+  const unknown = include.filter((part) => !known.includes(part) && !(part in exported.recipe));
+  if (unknown.length > 0) {
+    throw new CliRefusal(`${unknown.map(say).join(', ')} ${unknown.length === 1 ? "isn't a section" : "aren't sections"} of a recipe on this Siren, so nothing was printed.`, {
+      why: `Siren sends every section it has, empty ones too, and its export left ${unknown.length === 1 ? 'it' : 'them'} out.`,
+      fix: run.command('recipes export --sizes'),
+      fixWords: 'to list the sections Siren has',
+    });
   }
   run.print(JSON.stringify(exported.recipe, null, 2));
   // What the export left out goes to standard error as a note, so the recipe on standard output stays whole (review round 2, C2-33).

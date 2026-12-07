@@ -993,7 +993,7 @@ const SPECS: Record<Command, CommandSpec> = {
   'plan simulate': {
     usage: 'plan simulate <id> [<scenario.json|->] [flags]',
     summary:
-      "Run a sale, or a scenario file, against a plan's recipe, keep nothing, and say what it would pay and why. --referred-by takes a person by their key in the plan's recipe, or one the organization has. It needs Siren's developer tools.",
+      "Run a sale, or a scenario file, against a plan's recipe, keep nothing, and say what it would pay and why. --referred-by takes a person by their key in the plan's recipe, or one the organization has. Without --at, every program the plan makes counts as switched on. With --at, a program with a schedule pays only when it is switched on at that moment, so --at 2027-03-01T00:00:00Z checks a program that starts in March. It needs Siren's developer tools.",
     group: 'Plans',
     short: 'Show what a sale would pay under a plan',
     options: {
@@ -1003,10 +1003,12 @@ const SPECS: Record<Command, CommandSpec> = {
       line: { type: 'string', multiple: true },
       close: { type: 'string' },
       'print-scenario': { type: 'boolean' },
+      at: { type: 'string' },
       json: { type: 'boolean' },
     },
     flags: {
       'referred-by': ['--referred-by <key|id>', "Who referred the sale: a key in the plan's recipe, an id, or an email"],
+      at: ['--at <now|date-time>', "Judge the plan's schedules at this moment: now, or a date-time with a time zone, such as 2027-03-01T00:00:00Z. A scheduled program pays only when it is on then"],
       direct: ['--direct', 'A sale nobody referred'],
       coupon: ['--coupon <code>', 'A coupon used on the sale'],
       line: ['--line <pairs>', 'A line item, such as "sku=TEE qty=2 price=2500". price is a whole number in the smallest unit: 2500 is $25.00'],
@@ -1014,7 +1016,7 @@ const SPECS: Record<Command, CommandSpec> = {
       'print-scenario': ['--print-scenario', 'Print the scenario the flags write, and run nothing'],
       json: ['--json', "Print Siren's whole result"],
     },
-    examples: ['siren plan simulate 3 --referred-by 39 --line "sku=TEE qty=1 price=8000"', 'siren plan simulate 3 sale.json'],
+    examples: ['siren plan simulate 3 --referred-by 39 --line "sku=TEE qty=1 price=8000"', 'siren plan simulate 3 sale.json --at 2027-03-01T00:00:00Z'],
     positionals: [1, 2],
     readsOnly: true,
     run: plans.planSimulate,

@@ -172,14 +172,27 @@ export interface RecipeSchemaPart {
   entryRequired?: string[];
   /** With a part named: each field in full. */
   fields?: RecipeSchemaField[];
+  /** For a part whose entries may name a record Siren has by `targetId`: the fields such an entry takes, and what it does. */
+  referenceFields?: string[];
+  referenceDescription?: string;
   [key: string]: unknown;
+}
+
+/** A part, field or value this organization's plan leaves out of a recipe, and the plan that includes it. */
+export interface RecipeSchemaPlanLimit {
+  /** Where in a recipe, such as `distributors` or `programs.*.engagementTypes[].type couponUsed`. */
+  where: string;
+  capability: string;
+  noun: string;
+  plan: string | null;
 }
 
 /** What `GET /recipes/schema` answers: the parts a recipe takes on this Siren, and what this site allows. */
 export interface RecipeSchemaGuide {
   parts: RecipeSchemaPart[];
-  allowed?: Record<string, unknown>;
-  planLimits?: Record<string, unknown>;
+  /** The values this Siren takes where a recipe names a registry key, by path, such as `programs.*.incentiveType`. */
+  allowed?: Record<string, string[]>;
+  planLimits?: RecipeSchemaPlanLimit[];
   [key: string]: unknown;
 }
 

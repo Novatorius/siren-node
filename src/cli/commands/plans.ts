@@ -656,12 +656,18 @@ export async function planSimulate(input: CommandInput): Promise<number> {
     run.print(JSON.stringify(document, null, 2));
     return 0;
   }
+  const at = typeof input.values.at === 'string' ? input.values.at.trim() : undefined;
+  if (at === '') throw new CliUsageError('--at takes now, or a date-time with a time zone, such as 2027-03-01T00:00:00Z.');
   let answer: Record<string, unknown>;
   try {
-    answer = await run.siren().plans.simulate(id, document as { actions: Array<Record<string, unknown>> });
+    answer = await run.siren().plans.simulate(id, document as { actions: Array<Record<string, unknown>> }, at === undefined ? {} : { at });
   } catch (error) {
     if (error instanceof SirenError && error.statusCode === 501) {
       throw new CliRefusal("This Siren can't simulate a plan.", { why: say(error.message.replace(/^Siren: /, '')), fixText: 'Simulate on Siren Cloud, which undoes the run.' });
+    }
+    // Siren judges --at, not the tool, so a moment Siren reads is never refused here.
+    if (error instanceof SirenError && error.statusCode === 400 && at !== undefined && /^(Siren: )?at must/.test(error.message)) {
+      throw new CliRefusal(`Siren can't read --at ${say(at)}.`, { why: sentence(say(error.message.replace(/^Siren: /, ''))), fixText: 'Give --at now, or a date-time with a time zone, such as 2027-03-01T00:00:00Z.' });
     }
     if (error instanceof SirenError && error.statusCode === 400) {
       throw new CliRefusal('Siren refused the scenario.', { why: sentence(say(error.message.replace(/^Siren: /, ''))), fixText: 'Fix the scenario, then run it again. --print-scenario shows what the flags write.' });
@@ -675,6 +681,9 @@ export async function planSimulate(input: CommandInput): Promise<number> {
   const out = styleFor(input.io, 'stdout', input.values);
   const simulation = typeof answer.simulation === 'object' && answer.simulation !== null ? (answer.simulation as Record<string, unknown>) : {};
   const lines = [out.bold(say(simulation.summary) || 'The simulation ran.')];
+  // Siren echoes the moment it judged the schedules at, in UTC, or null when the run named none.
+  if (typeof simulation.at === 'string' && simulation.at !== '') lines.push(out.dim(`Schedules judged as of ${say(simulation.at)}.`));
+  else if (at !== undefined) lines.push(out.dim(`This Siren judged no schedules, so every program counted as switched on. It may be older than --at.`));
   const steps = rows(simulation.steps);
   if (steps.length > 0) lines.push('', ...steps.map((step) => out.wrap('  ', say(step.text), '  ')));
   const notes = Array.isArray(simulation.notes) ? simulation.notes.filter((note): note is string => typeof note === 'string' && note !== '') : [];

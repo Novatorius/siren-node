@@ -1697,7 +1697,7 @@ gain each one under the same name. The `siren` command-line tool ships with this
 | `siren.plans.merge()` | `POST /plans/{id}/merge` | Merges a recipe into a plan. Throws `NeedsInputError` with Siren's questions when it needs answers. |
 | `siren.plans.mergeWithAnswers()` | `POST /plans/{id}/merge` | Merges, asking a function you pass for each round of answers, up to 12 rounds. |
 | `siren.plans.changes()` | `GET /plans/{id}/changes` | Says what launching the plan would do to each record. |
-| `siren.plans.simulate()` | `POST /plans/{id}/simulate` | Runs a scenario against the plan's recipe and keeps nothing. |
+| `siren.plans.simulate()` | `POST /plans/{id}/simulate` | Runs a scenario against the plan's recipe and keeps nothing. `{ at }` judges the plan's schedules at a moment, `now` or a date-time with a time zone. |
 | `siren.plans.launch()` | `POST /plans/{id}/launch` | Applies the plan as one recipe import and deletes the plan. |
 
 ## Storefront module (browser)
@@ -2294,7 +2294,7 @@ The commands mirror `wp siren plan` in the WordPress plugin.
 | `siren plan merge <id> [<file\|->]` | Merges a recipe from a file, standard input or `--catalog <slug>` into the plan. When Siren needs answers first, a terminal asks each question in turn. With no terminal it prints the questions and the `--answer key=value` flags that answer them, and exits 2 with nothing merged. |
 | `siren plan changes <id>` | Says what launching the plan would do to each record, in words: what it makes, changes, removes and uses, what happens on a date, how the records connect, and anything that stops a launch. |
 | `siren plan preview <id>` | Lays out the same report to read at a glance: a table for each kind of record, the links drawn as trees, the records nothing links to, the dates in order, then what Siren flags. `--format mermaid` prints the links as a Mermaid flowchart to paste into docs, and `--ascii` draws the trees with plain characters, as a terminal that isn't UTF-8 gets. |
-| `siren plan simulate <id>` | Runs a sale, or a scenario file, against the plan's recipe, keeps nothing, and says what it would pay and why. `--referred-by` takes a person by their key in the plan's recipe, or one the organization has, and the rest of the flags are `siren simulate`'s. |
+| `siren plan simulate <id>` | Runs a sale, or a scenario file, against the plan's recipe, keeps nothing, and says what it would pay and why. `--referred-by` takes a person by their key in the plan's recipe, or one the organization has, and the rest of the flags are `siren simulate`'s. Without `--at`, every program the plan makes counts as switched on. `--at now` or `--at 2027-03-01T00:00:00Z` judges the plan's schedules at that moment, so a program that isn't on yet pays nothing. |
 | `siren plan launch <id>` | Shows the changes, asks, and launches the plan at the version shown, then follows the import to its end and lists what it made. Siren deletes the plan. `--yes` needs `--version`, so a script launches only the plan it checked. `--dry-run` launches nothing. |
 | `siren plan delete <id>` | Deletes a saved plan, after asking. `--yes` skips the question. |
 

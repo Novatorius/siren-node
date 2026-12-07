@@ -72,30 +72,38 @@
     },
     "programs": {
       "type": "object",
-      "description": "Programs keyed by recipe-local identifier. Other stanzas reference programs by this key.",
+      "description": "Programs keyed by recipe-local identifier. Other stanzas reference programs by this key. An entry may instead be a reference, {\"targetId\": <id>}, to one that already exists (see recordReference).",
       "additionalProperties": {
-        "$ref": "#/$defs/program"
+        "if": { "required": ["targetId"] },
+        "then": { "$ref": "#/$defs/recordReference" },
+        "else": { "$ref": "#/$defs/program" }
       }
     },
     "programGroups": {
       "type": "object",
-      "description": "Program groups keyed by recipe-local identifier. Groups reference their member programs by program key.",
+      "description": "Program groups keyed by recipe-local identifier. Groups reference their member programs by program key. An entry may instead be a reference, {\"targetId\": <id>}, to one that already exists, and a reference may add programs to it (see programGroupReference).",
       "additionalProperties": {
-        "$ref": "#/$defs/programGroup"
+        "if": { "required": ["targetId"] },
+        "then": { "$ref": "#/$defs/programGroupReference" },
+        "else": { "$ref": "#/$defs/programGroup" }
       }
     },
     "distributors": {
       "type": "object",
-      "description": "Distributors keyed by recipe-local identifier.",
+      "description": "Distributors keyed by recipe-local identifier. An entry may instead be a reference, {\"targetId\": <id>}, to one that already exists (see recordReference).",
       "additionalProperties": {
-        "$ref": "#/$defs/distributor"
+        "if": { "required": ["targetId"] },
+        "then": { "$ref": "#/$defs/recordReference" },
+        "else": { "$ref": "#/$defs/distributor" }
       }
     },
     "collaboratorGroups": {
       "type": "object",
-      "description": "Collaborator groups keyed by recipe-local identifier. Groups reference their member collaborators by collaborator key, and bind to programs and distributors via programKeys and distributorKeys.",
+      "description": "Collaborator groups keyed by recipe-local identifier. Groups reference their member collaborators by collaborator key, and bind to programs and distributors via programKeys and distributorKeys. An entry may instead be a reference, {\"targetId\": <id>}, to one that already exists, and a reference may add members, programKeys and distributorKeys to it (see collaboratorGroupReference).",
       "additionalProperties": {
-        "$ref": "#/$defs/collaboratorGroup"
+        "if": { "required": ["targetId"] },
+        "then": { "$ref": "#/$defs/collaboratorGroupReference" },
+        "else": { "$ref": "#/$defs/collaboratorGroup" }
       }
     },
     "collaborators": {
@@ -133,15 +141,235 @@
         "$ref": "#/$defs/autofulfiller"
       }
     },
+    "conditionSets": {
+      "type": "object",
+      "description": "Condition sets keyed by recipe-local identifier. Each is a named list of up to three conditions about a person, such as \"in the Standard program for at least 60 days\". An enroller starts from one by naming its key in setKey. A condition setting that names a program, distributor or collaborator group names it by this recipe's key for that record, or by the key of a reference entry, {\"targetId\": <id>}, for one the org already has. Made just before the enrollers, through the same checks as a set a manager makes. Only a build and plan with condition sets (Plus and Pro, and Siren Cloud on a Plus plan or higher) make them. Anywhere else the rest of the recipe applies and each set is reported skipped, with every enroller that starts from it. Applying the recipe again keeps the set an earlier apply made when its conditions, with keys turned into ids, come out the same, as they do for a set that names no record. A set that names a record this apply made is about different records, so a second apply makes a second set.",
+      "maxProperties": 50,
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$" },
+      "additionalProperties": {
+        "$ref": "#/$defs/conditionSet"
+      }
+    },
+    "enrollers": {
+      "type": "object",
+      "description": "Enrollers keyed by recipe-local identifier. Each is a rule that adds a person to programs, distributors and collaborator groups, or takes them out, when its starting moment happens to them. Places are named by the keys of the programs, distributors and collaborator groups this recipe makes. Made last, once every record the recipe makes exists, through the same checks and save as an enroller a manager makes. Only a build and plan with enrollers (Plus and Pro, and Siren Cloud on a Plus plan or higher) make them. Anywhere else the rest of the recipe applies and each enroller is reported skipped. A recipe never changes an enroller that exists. Applying the recipe again makes a second set of programs, distributors and collaborator groups, so it makes a second enroller for them and leaves the first as the merchant left it. Only an enroller an earlier apply made for exactly the same places and condition set is kept as it was, and no apply reuses places today.",
+      "additionalProperties": {
+        "$ref": "#/$defs/enroller"
+      }
+    },
     "notifications": {
       "type": "object",
-      "description": "Notification rules keyed by recipe-local identifier. Each says: when an event happens, email an audience a subject and body. Siren Cloud only. A WordPress site refuses a recipe that holds any. Applying the recipe again updates the rules it made rather than making more. The approval request (applied to org_admins) and the approved and declined emails to the collaborator are one rule each, so an entry for one of them updates the rule the site already has.",
+      "description": "Notification rules keyed by recipe-local identifier. Each says: when an event happens, email an audience a subject and body. Siren Cloud only. A WordPress site refuses a recipe that holds any. Applying the recipe again updates the rules it made rather than making more. The approval request (applied to org_admins) and the approved and declined emails to the collaborator are one rule each, so an entry for one of them updates the rule the site already has. An entry may instead be a reference, {\"targetId\": <id>}, to one that already exists (see recordReference).",
       "additionalProperties": {
-        "$ref": "#/$defs/notification"
+        "if": { "required": ["targetId"] },
+        "then": { "$ref": "#/$defs/recordReference" },
+        "else": { "$ref": "#/$defs/notification" }
       }
     }
   },
   "$defs": {
+    "conditionSet": {
+      "type": "object",
+      "description": "One condition set, with the fields of the condition set record.",
+      "required": [
+        "name",
+        "conditions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "The set's name, as the merchant sees it."
+        },
+        "conditions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "description": "Up to three conditions, all of which a person must meet.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The condition's id, such as in_program_for_days or last_conversion_days. A condition this site doesn't have skips the set."
+              },
+              "args": {
+                "type": "object",
+                "description": "The condition's settings, as the condition set record takes them. A setting that names programs, distributors or collaborator groups holds this recipe's keys for them, or the keys of reference entries, never ids."
+              }
+            }
+          }
+        }
+      }
+    },
+    "enroller": {
+      "type": "object",
+      "description": "One enroller, with the fields of the enroller record. The save checks what the schema leaves open, such as the starting moment's settings, the longest time limit and a place no list may hold.",
+      "required": [
+        "name",
+        "triggerId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The enroller's name, as the merchant sees it. The enroller save checks its length."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "active", "inactive"],
+          "description": "The status it arrives with: draft does nothing yet, active acts each time its trigger happens, inactive is paused. Defaults to active. It acts only on what happens after it is made, so applying the recipe moves no one."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "The switch recipes carried before statuses, read when status is absent. true makes the enroller active, and false makes it a draft, since it has never run on this site."
+        },
+        "triggerId": {
+          "type": "string",
+          "description": "The starting moment, a rule trigger id such as approved. A moment this site doesn't offer skips the enroller."
+        },
+        "triggerArgs": {
+          "type": "object",
+          "description": "The starting moment's settings, as the enroller record takes them. Defaults to none. A setting that picks programs, distributors or collaborator groups, such as reward_earned's programs, may name this recipe's own records by key, which the import turns into their ids. A key this recipe doesn't hold skips the enroller. Name the condition set a moment starts from with setKey, not here."
+        },
+        "setKey": {
+          "type": "string",
+          "description": "The condition set the starting moment watches, by its key in recipe.conditionSets, for a moment such as condition_set_entered that takes one. The import puts the id of the set it made or kept into the moment's condition set setting. When the set isn't made, the enroller isn't either."
+        },
+        "addProgramKeys": {
+          "type": "array",
+          "description": "Programs to add people to, referenced by key into recipe.programs.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "addDistributorKeys": {
+          "type": "array",
+          "description": "Distributors to add people to, referenced by key into recipe.distributors.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "addGroupKeys": {
+          "type": "array",
+          "description": "Collaborator groups to add people to, referenced by key into recipe.collaboratorGroups.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removeProgramKeys": {
+          "type": "array",
+          "description": "Programs to take people out of, referenced by key into recipe.programs.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removeDistributorKeys": {
+          "type": "array",
+          "description": "Distributors to take people out of, referenced by key into recipe.distributors.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removeGroupKeys": {
+          "type": "array",
+          "description": "Collaborator groups to take people out of, referenced by key into recipe.collaboratorGroups.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "addForDays": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many days what the enroller adds stays. Omit it for no limit."
+        },
+        "onlyWhileMatching": {
+          "type": "boolean",
+          "description": "Whether the enroller acts only while the person matches. When they stop matching, it takes them out of what it added them to and puts them back where it took them from. Defaults to false."
+        },
+        "runOnceAt": {
+          "type": "string",
+          "description": "When Siren runs the enroller once over everyone who matches then: an ISO 8601 date-time with a time zone, such as 2027-01-04T00:00:00-05:00, or the word launch for as soon as the import finishes. It must be a future time. Only an enroller that starts from a condition set can run this way. An enroller that is off is switched on for the run and switched off when it ends. One that is on stays on. The run happens once, however many times the task arrives. An enroller kept from an earlier apply schedules nothing. An export never writes it."
+        }
+      }
+    },
+    "recordReference": {
+      "type": "object",
+      "required": [
+        "targetId"
+      ],
+      "additionalProperties": false,
+      "description": "A record that already exists in the org the recipe is applied to, named by its ID, in place of a definition. A program, program group, distributor, collaborator group or notification entry may be one. Apply makes nothing for it, and changes nothing unless the entry carries changes or remove, or, for a collaborator group or program group, links to add (see collaboratorGroupReference and programGroupReference). Validation refuses an ID the org doesn't have, another org's among them. Only a condition set's condition may name its key, to watch the members of the record. No other entry may: a binding names an existing record by its own targetId, and a program limit by a variable. A filtered export (GET /recipes/export with ids) writes these records this way, so applying it back to the same org changes nothing.",
+      "properties": {
+        "targetId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The ID of the existing record."
+        },
+        "changes": {
+          "type": "object",
+          "description": "Fields to set on the existing record, named as the stanza's own create definition names them and held to the same rules. Only some of a stanza's fields can change, and validation refuses any other by name: programs take name, description, status, activatesAt and deactivatesAt. Program groups take name, description and sorter. Distributors take name and description. Collaborator groups take name and description. Notifications take enabled, subject, body, name, description, teaser, delay, conditions, triggerSettings and customAddress. Siren sets each one through the domain that owns the record. A field that already holds the value changes nothing. An export never writes it."
+        },
+        "remove": {
+          "type": "boolean",
+          "const": true,
+          "description": "True to remove the existing record, as the domain's own delete does: a program or distributor goes to the trash, a program group or collaborator group is deleted, and a notification you made is deleted. A built-in notification can't be removed. Removing a program that another entry of the recipe still names is refused. Not together with changes. An export never writes it."
+        }
+      },
+      "not": {
+        "required": ["changes", "remove"]
+      }
+    },
+    "collaboratorGroupReference": {
+      "type": "object",
+      "required": [
+        "targetId"
+      ],
+      "additionalProperties": false,
+      "description": "A collaborator group that already exists, named by its ID (see recordReference). Beside changes, it may add links to the group: members puts people the recipe makes or matches into it, programKeys opens programs the recipe makes to its members, and distributorKeys does the same for distributors. Each list names entries of this recipe by key, as on a new group. Apply only adds. People already in the group stay, with no second row, and a program or distributor already open to it stays as it is, so applying twice adds nothing twice. Not together with remove. An export never writes these lists on a reference.",
+      "properties": {
+        "targetId": { "$ref": "#/$defs/recordReference/properties/targetId" },
+        "changes": { "$ref": "#/$defs/recordReference/properties/changes" },
+        "remove": { "$ref": "#/$defs/recordReference/properties/remove" },
+        "members": { "$ref": "#/$defs/collaboratorGroup/properties/members" },
+        "programKeys": { "$ref": "#/$defs/collaboratorGroup/properties/programKeys" },
+        "distributorKeys": { "$ref": "#/$defs/collaboratorGroup/properties/distributorKeys" }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["changes", "remove"] },
+          { "required": ["remove", "members"] },
+          { "required": ["remove", "programKeys"] },
+          { "required": ["remove", "distributorKeys"] }
+        ]
+      }
+    },
+    "programGroupReference": {
+      "type": "object",
+      "required": [
+        "targetId"
+      ],
+      "additionalProperties": false,
+      "description": "A program group that already exists, named by its ID (see recordReference). Beside changes, it may carry programs, naming programs the recipe makes by key, to add them to the group. Apply only adds, and a program already in the group stays as it is, so applying twice adds nothing twice. Not together with remove. An export never writes the list on a reference.",
+      "properties": {
+        "targetId": { "$ref": "#/$defs/recordReference/properties/targetId" },
+        "changes": { "$ref": "#/$defs/recordReference/properties/changes" },
+        "remove": { "$ref": "#/$defs/recordReference/properties/remove" },
+        "programs": { "$ref": "#/$defs/programGroup/properties/programs" }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["changes", "remove"] },
+          { "required": ["remove", "programs"] }
+        ]
+      }
+    },
     "notification": {
       "type": "object",
       "required": [
@@ -161,13 +389,15 @@
             "joined",
             "reward_earned",
             "reward_approved",
+            "reward_reversed",
             "payout_sent",
             "reward_held",
             "payout_failed",
             "payout_waiting",
-            "payout_setup"
+            "payout_setup",
+            "store_connection_broken"
           ],
-          "description": "When the email goes: someone applies, an application is approved or declined, a collaborator joins more, a reward is earned, approved or held for review, a payout is sent, an automatic payout fails, a payout waits on the collaborator's Stripe or PayPal setup, or a collaborator needs to set up payouts."
+          "description": "When the email goes: someone applies, an application is approved or declined, a collaborator joins more, a reward is earned, approved, reversed or held for review, a payout is sent, an automatic payout fails, a payout waits on the collaborator's Stripe or PayPal setup, a collaborator needs to set up payouts, or a store connection breaks."
         },
         "audience": {
           "type": "string",
@@ -211,6 +441,65 @@
         "customAddress": {
           "type": "string",
           "description": "The address a custom audience rule goes to. Required while a custom rule is on."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional. The title the merchant sees for this rule in their own notifications list, in plain text. The list keeps the generated sentence beside it. It never goes in an email. Applying the recipe again leaves a saved rule's name alone when the entry has none, and an empty name clears it."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "Optional. A short note for the merchant's own list, in plain text. It never goes in an email."
+        },
+        "teaser": {
+          "type": ["string", "null"],
+          "maxLength": 140,
+          "description": "Optional. The short text an inbox shows as the preview line, and a portal notice shows as its summary. Plain text that may carry merge tags such as {org.name}. Applying the recipe again leaves a saved rule's teaser alone when the entry has none, and null counts as none, the same as leaving the field out. An empty teaser clears it."
+        },
+        "triggerSettings": {
+          "type": "object",
+          "description": "Optional settings for this notification's event, in the same shape as the Notifications screen saves them. A setting that names programs, distributors or collaborator groups may name this recipe's own entries by key, such as {\"programs\": [\"bonus\"]} on the joined event, so the email sends when someone joins a program the recipe makes. An entry with settings, a scope, conditions or a delay makes its own rule beside Siren's default email for its event."
+        },
+        "delay": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["amount", "unit"],
+          "description": "Optional delay before this notification sends.",
+          "properties": {
+            "amount": { "type": "integer", "minimum": 1 },
+            "unit": { "type": "string", "enum": ["hours", "days"] }
+          }
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["dimension", "records"],
+          "description": "Optional audience limit. Records name keys in the recipe's matching stanza, including entries that use targetId.",
+          "properties": {
+            "dimension": { "type": "string" },
+            "records": {
+              "type": "array",
+              "description": "Keys into the stanza the dimension names: programs, programGroups, distributors or collaboratorGroups.",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "conditions": {
+          "type": "array",
+          "maxItems": 3,
+          "description": "Optional send-time conditions, in the same shape as the Notifications screen saves them.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "args": { "type": "object" }
+            }
+          }
         }
       }
     },
@@ -315,7 +604,8 @@
           "type": "string"
         },
         "description": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 255
         },
         "status": {
           "type": "string",
@@ -387,6 +677,32 @@
           "items": {
             "type": "string"
           }
+        },
+        "propertyIds": {
+          "type": "array",
+          "description": "Optional store ids this program runs on. An empty list makes it run on every store.",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "activatesAt": {
+          "type": "string",
+          "description": "When Siren switches the program on: an ISO 8601 date-time with a time zone, such as 2027-01-04T00:00:00-05:00. It must be a future time. A program with activatesAt is created inactive, whatever its status says, and Siren makes it active at that time unless someone has changed its status since. Siren has no program start date of its own, so the date is kept with the program until it passes."
+        },
+        "deactivatesAt": {
+          "type": "string",
+          "description": "When Siren switches the program off: an ISO 8601 date-time with a time zone. It must be a future time, and after activatesAt when the program has both. Siren makes the program inactive at that time unless someone has changed its status since. Siren has no program end date of its own, so the date is kept with the program until it passes."
+        },
+        "excludeOwnPurchases": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether the program leaves out a collaborator's own purchases and the leads or events they send themselves, matched by their store account or email. Left out, the program leaves them out. A points or loyalty program that rewards members for what they buy sets it to false."
+        },
+        "excludeOtherCollaboratorsPurchases": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the program credits nobody on an order another collaborator placed, matched by that collaborator's store account. Left out, the program pays the referrer of a collaborator as it would any customer's."
         }
       }
     },
@@ -503,6 +819,16 @@
           "items": {
             "type": "string"
           }
+        },
+        "excludeOwnPurchases": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether the distributor leaves out a collaborator's own purchases, matched by their store account or email. Left out, the distributor leaves them out."
+        },
+        "excludeOtherCollaboratorsPurchases": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the distributor counts nothing for anyone on an order another collaborator placed, matched by that collaborator's store account. Left out, the distributor counts it as it would any customer's."
         },
         "conditions": {
           "type": "array",

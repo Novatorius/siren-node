@@ -175,6 +175,7 @@ export type {
   PlanChangeRecord,
   PlanChangeNote,
   PlanScenario,
+  PlanSimulateOptions,
   PlanLaunch,
   PlanAnswerer,
 } from './resources/plans';
@@ -196,6 +197,7 @@ export type {
   RecipeSchemaField,
   RecipeSchemaGuide,
   RecipeSchemaPart,
+  RecipeSchemaPlanLimit,
   RecipeProblem,
   RecipeSource,
   RecipeVariable,

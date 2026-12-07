@@ -91,6 +91,32 @@ describe('siren recipes preview', () => {
     expect(h.err()).not.toContain('not allowed');
   });
 
+  // UAT round 2 on PR 1300, verbatim: Siren refused the members a group reference held, and the tool named targetId,
+  // from the bundled schema, which had no references.
+  it("names the keys Siren refused, not the ones the bundled schema doesn't know", async () => {
+    const recipe = { version: 1, name: 'ref check', description: 'x', collaborators: { lena: { email: 'lena@stockists.example', fullName: 'Lena Ortiz' } }, collaboratorGroups: { wholesale: { targetId: 1, members: [{ collaboratorKey: 'lena' }] } } };
+    const errors = [
+      { path: 'collaboratorGroups.wholesale', message: 'Additional object properties are not allowed: ["members"]' },
+      { path: 'collaborators.lena', message: 'The required properties (["status"]) are missing' },
+    ];
+    const h = harness([reply(422, { error: { message: 'Recipe validation failed.', context: { type: 'RECIPE_VALIDATION_FAILED', errors } } })]);
+    h.signedIn();
+    h.write(FILE, JSON.stringify(recipe));
+    expect(await h.run(['recipes', 'preview', FILE])).toBe(1);
+    expect(h.err()).toContain('collaboratorGroups.wholesale: wholesale takes no members.');
+    expect(h.err()).not.toContain('targetId');
+    expect(h.err()).toContain('collaborators.lena: lena needs status.');
+  });
+
+  it('keeps a lone unknown-key problem the bundled schema thinks is fine, in Siren\'s words', async () => {
+    const errors = [{ path: 'programs.gold', message: 'Additional object properties are not allowed: ["name"]' }];
+    const h = harness([reply(422, { error: { message: 'Recipe validation failed.', context: { type: 'RECIPE_VALIDATION_FAILED', errors } } })]);
+    h.signedIn();
+    h.write(FILE, JSON.stringify(RECIPE));
+    expect(await h.run(['recipes', 'preview', FILE])).toBe(1);
+    expect(h.err()).toContain('programs.gold: gold takes no name.');
+  });
+
   it('reads the recipe from standard input with -', async () => {
     const h = harness([previewed, noPrograms], { stdin: JSON.stringify(RECIPE) });
     h.signedIn();
@@ -305,6 +331,19 @@ describe('siren recipes status, imports, export, catalog, show and fetch', () =>
     expect(h.err()).not.toContain('siren:');
     // Review round 2, C2-13: standard error says what it is reading before Siren answers.
     expect(h.err().indexOf('Reading the setup of Acme (3), sandbox (programs, collaborators)...')).toBe(0);
+  });
+
+  it('sends a section the bundled schema lacks, and refuses it only when Siren leaves it out too', async () => {
+    const h = harness([reply(200, { success: true, recipe: { ...RECIPE, conditionSets: {} }, skipped: {} })]);
+    h.signedIn();
+    expect(await h.run(['recipes', 'export', '--include', 'programs,conditionSets']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toHaveProperty('conditionSets');
+    const missing = harness([reply(200, { success: true, recipe: RECIPE, skipped: {} })]);
+    missing.signedIn();
+    expect(await missing.run(['recipes', 'export', '--include', 'programs,enrolments'])).toBe(1);
+    expect(missing.out()).toBe('');
+    expect(missing.err()).toContain("enrolments isn't a section of a recipe on this Siren");
+    expect(missing.err()).toContain('siren recipes export --sizes');
   });
 
   it('imports names the zone in a terminal, and --json gives each time with its offset (review round 2, C2-11)', async () => {

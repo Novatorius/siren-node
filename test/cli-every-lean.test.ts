@@ -111,12 +111,15 @@ describe('B4, B27 and B37: help that runs as printed', () => {
 });
 
 describe('B26: recipes export with a section that is none', () => {
-  it('refuses before sending, and names the sections', async () => {
-    const h = signedIn([]);
-    expect(await h.run(['recipes', 'export', '--include', 'programs,nope'])).toBe(2);
-    expect(flat(h.err())).toContain('nope');
-    expect(flat(h.err())).toContain('programGroups');
-    expect(h.paths()).toEqual([]);
+  // UAT round 2 changed this: the bundled schema lags Siren, so a section it doesn't know is sent, and refused only when Siren's
+  // export, which sends every section it has, leaves it out. It used to be refused before sending, with the bundled list.
+  it('refuses a section Siren leaves out, prints no recipe, and names how to list the sections', async () => {
+    const h = signedIn([reply(200, { success: true, recipe: { version: 1, name: 'Acme', description: '', programs: {} }, skipped: {} })]);
+    expect(await h.run(['recipes', 'export', '--include', 'programs,nope'])).toBe(1);
+    expect(flat(h.err())).toContain("nope isn't a section of a recipe on this Siren");
+    expect(flat(h.err())).toContain('siren recipes export --sizes');
+    expect(h.out()).toBe('');
+    expect(h.paths()).toEqual(['GET /recipes/export']);
   });
 });
 

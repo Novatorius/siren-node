@@ -98,6 +98,16 @@ export interface PlanScenario {
   [detail: string]: unknown;
 }
 
+/**
+ * Options for `plans.simulate()`. `at` judges the plan's schedules at that
+ * moment: the word `now`, or an ISO 8601 date-time with a time zone. A new
+ * program that isn't switched on at `at` pays nothing. Siren answers 400
+ * for any other value. Left out, each program counts as switched on.
+ */
+export interface PlanSimulateOptions {
+  at?: string;
+}
+
 /** What `POST /plans/{id}/launch` answers: the recipe import it queued. Siren deleted the plan. */
 export interface PlanLaunch {
   jobId: string;
@@ -234,10 +244,11 @@ export class PlansResource {
    * and rolls back every row it writes. Answers what `siren simulate` prints:
    * the transactions, conversions, obligations and why.
    */
-  async simulate(id: number, scenario: PlanScenario): Promise<Record<string, unknown>> {
+  async simulate(id: number, scenario: PlanScenario, options: PlanSimulateOptions = {}): Promise<Record<string, unknown>> {
     const planId = recordId(id, 'plans.simulate()');
     if (!isJsonObject(scenario) || !Array.isArray(scenario.actions)) throw new SirenError('plans.simulate() takes a scenario with a list of actions.');
-    return writeRecordResent<Record<string, unknown>>(this.http, 'POST', `/plans/${planId}/simulate`, { scenario });
+    if (options.at !== undefined && (typeof options.at !== 'string' || options.at.trim() === '')) throw new SirenError('plans.simulate() takes at as the word now or a date-time with a time zone, such as 2027-03-01T00:00:00Z.');
+    return writeRecordResent<Record<string, unknown>>(this.http, 'POST', `/plans/${planId}/simulate`, { scenario, ...(options.at === undefined ? {} : { at: options.at.trim() }) });
   }
 
   /**
