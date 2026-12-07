@@ -68,7 +68,7 @@ const FLAG = {
   all: ['--all', 'Read every page of the list'],
   'dry-run': ['--dry-run', 'Print the request and send nothing'],
   yes: ['--yes', 'Delete without asking. Needed on a live organization with no terminal'],
-  confirm: ['--confirm <id>', 'The id again, in place of --yes, so a script names the record twice'],
+  confirm: ['--confirm <id>', 'The same yes as --yes, with the id again. A wrong id deletes nothing'],
   ids: ['--ids', 'Print one id a line and nothing else'],
   fields: ['--fields <a,b,c>', 'Show only these fields, in the table and in --json'],
 } as const satisfies Record<string, readonly [string, string]>;
@@ -329,7 +329,7 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
     return {
       name: verb,
       spec: {
-        usage: `${verb} <path> ${method === 'GET' ? '[-d key=value] [--limit <n>] [--all]' : method === 'DELETE' ? '[--confirm <id>]' : '[-d key=value] [--data <json or @file>]'} [--json] [--dry-run]`,
+        usage: `${verb} <path> ${method === 'GET' ? '[-d key=value] [--limit <n>] [--all]' : method === 'DELETE' ? '[--yes]' : '[-d key=value] [--data <json or @file>]'} [--json] [--dry-run]`,
         // Review round 5, C5-5: a sale that asks the organization's apps goes through POST /event/sale, which no record command sends.
         summary: `Send ${method} to any of Siren's routes, such as /programs.${method === 'POST' ? ' POST /event/sale records a sale that asks your apps. Its trackingId is the opportunity id of an earlier visit, such as a test sale\'s, and its total is in whole units.' : ''}`,
         short: `Send ${method} to any route`,
@@ -401,7 +401,8 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
       group: 'Records',
       options,
       flags,
-      examples: [example],
+      // Every delete takes --yes, so its help shows it (test agents, 2026-12-07).
+      examples: route.method === 'DELETE' ? [example, `${example} --yes`] : [example],
       ...(writes && bodyFields(resource, route).length > 0 ? { fields: fieldRows(resource, route) } : {}),
       positionals: takesId ? [1, 1] : [0, 0],
       readsOnly: route.method === 'GET',

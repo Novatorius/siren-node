@@ -112,6 +112,19 @@ describe('siren plan list, get and create', () => {
   });
 });
 
+// Test agents, 2026-12-07: every delete reads the same, so plan delete takes --confirm <id> as the record deletes do.
+describe('siren plan delete --confirm', () => {
+  it('deletes with the id again, and sends nothing with a wrong one', async () => {
+    const h = signedIn([reply(200, plan()), reply(204)]);
+    expect(await h.run(['plan', 'delete', '7', '--confirm', '7']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['GET /plans/7', 'DELETE /plans/7']);
+    const wrong = signedIn([reply(200, plan())]);
+    expect(await wrong.run(['plan', 'delete', '7', '--confirm', '8'])).toBe(1);
+    expect(wrong.err()).toContain('Nothing was deleted.');
+    expect(wrong.paths()).toEqual(['GET /plans/7']);
+  });
+});
+
 describe('siren plan update', () => {
   it("sends the plan's version now when --version is left out", async () => {
     const h = signedIn([reply(200, plan()), reply(200, plan({ version: 3, name: 'Renamed' }))]);

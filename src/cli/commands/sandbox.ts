@@ -546,19 +546,20 @@ export async function reset(input: CommandInput): Promise<number> {
   const json = input.values.json === true;
   const org = await orgScope(run, input, await onSandbox(run, 'sandbox reset', false, 'sandboxReset'), 'sandbox reset');
   const slug = org.orgSlug;
-  let typed = text(input.values.confirm);
+  // --yes is the yes, as on every delete. --confirm <slug> still counts, and a wrong slug clears nothing (test agents, 2026-12-07).
+  let typed = text(input.values.confirm) ?? (input.values.yes === true ? slug : undefined);
   if (typed === undefined) {
     if (!input.io.interactive) {
-      throw new CliRefusal(`siren sandbox reset needs the organization's slug typed to confirm.`, {
-        why: 'With no terminal, nothing can ask. Nothing was cleared.',
-        fix: input.command(`sandbox reset${org.flag} --confirm ${slug}`),
+      throw new CliRefusal(`siren sandbox reset needs a yes, and there is no terminal to ask in.`, {
+        why: 'Nothing was cleared.',
+        fix: input.command(`sandbox reset${org.flag} --yes`),
       });
     }
     input.io.stderr(`This clears every conversion, obligation, transaction, payout, request and delivery in ${clean(org.orgName)} (${clean(slug)}). Its setup stays.\n`);
     typed = (await input.io.prompt(`Type ${slug} to confirm: `)).trim();
   }
   if (typed !== slug) {
-    throw new CliRefusal(`${typed === '' ? 'Nothing' : typed} is not ${slug}, so nothing was cleared.`, { why: 'A reset needs the organization typed, so a slip clears nothing.', fix: input.command(`sandbox reset${org.flag} --confirm ${slug}`) });
+    throw new CliRefusal(`${typed === '' ? 'Nothing' : typed} is not ${slug}, so nothing was cleared.`, { why: 'A reset needs the organization typed, so a slip clears nothing.', fix: input.command(`sandbox reset${org.flag} --yes`) });
   }
 
   const answer = await orNotYet(run, 'sandboxReset', () => writeRecord<ResetAnswer>(org.http, 'POST', '/sandbox/reset', { confirm: typed }));

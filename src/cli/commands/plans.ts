@@ -811,7 +811,11 @@ export async function planDelete(input: CommandInput): Promise<number> {
     else run.print(`Would delete plan ${id}, ${out.bold(say(plan.name))}, at version ${plan.version}. Nothing else changes.`);
     return 0;
   }
-  if (values.yes !== true) {
+  // Every delete reads the same: --yes, or --confirm <id> as the record deletes take it (test agents, 2026-12-07).
+  if (typeof values.confirm === 'string' && values.confirm.trim() !== String(id)) {
+    throw new CliRefusal('Nothing was deleted.', { why: `--confirm names ${JSON.stringify(say(values.confirm))}, and the plan is ${id}.`, fix: run.command(`plan delete ${id} --yes`) });
+  }
+  if (values.yes !== true && typeof values.confirm !== 'string') {
     if (!io.interactive) return noTerminal(input, run.command(`plan delete ${id} --yes`), 'delete');
     const typed = (await io.prompt(`Delete plan ${id}, "${say(plan.name)}"? It can't be undone. [y/N] `)).trim().toLowerCase();
     if (typed !== 'y' && typed !== 'yes') {

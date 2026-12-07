@@ -337,6 +337,20 @@ describe('the live guard', () => {
     expect(h.paths()).toEqual(['DELETE /programs/7', 'DELETE /programs/7']);
   });
 
+  // Test agents, 2026-12-07: one rule for every delete. --yes is the yes, and help shows it, on raw deletes too.
+  it('takes --yes on a raw delete, and every delete help shows --yes', async () => {
+    const h = signedInLive([reply(200, { id: 7 })], { env: { SIREN_BASE_URL: LIVE } });
+    expect(await h.run(['delete', '/programs/7', '--live', '--yes']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['DELETE /programs/7']);
+    const raw = harness([]);
+    expect(await raw.run(['delete', '--help'])).toBe(0);
+    expect(raw.out()).toContain('siren delete <path> [--yes]');
+    const record = harness([]);
+    expect(await record.run(['programs', 'delete', '--help'])).toBe(0);
+    expect(record.out()).toContain('$ siren programs delete 12 --yes');
+    expect(record.out()).toMatch(/--confirm <id> +The same yes as --yes, with the id again/);
+  });
+
   it('asks nothing before a sandbox delete', async () => {
     const h = signedIn([reply(200, { id: 7 })], { interactive: true });
     expect(await h.run(['programs', 'delete', '7'])).toBe(0);
