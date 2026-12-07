@@ -192,6 +192,8 @@ export interface RecipeSchemaGuide {
   parts: RecipeSchemaPart[];
   /** The values this Siren takes where a recipe names a registry key, by path, such as `programs.*.incentiveType`. */
   allowed?: Record<string, string[]>;
+  /** What each allowed value does, by the same path, such as `{ scoreTotal: 'Pays out of the scores...' }` under `distributors.*.distributionPoolResolver`. */
+  valueDescriptions?: Record<string, Record<string, string>>;
   planLimits?: RecipeSchemaPlanLimit[];
   [key: string]: unknown;
 }

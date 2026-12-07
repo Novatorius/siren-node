@@ -112,3 +112,48 @@ describe('every list prints its rows under items with --json', () => {
     expect(printed.items).toHaveLength(1);
   });
 });
+
+// GET /recipes/schema on PR 1300 carries valueDescriptions, path to value to words, beside allowed.
+describe('siren recipes schema <part> with valueDescriptions', () => {
+  const guide = {
+    parts: [
+      {
+        name: 'distributors',
+        required: false,
+        type: 'object',
+        description: 'Distributors keyed by recipe-local identifier.',
+        entryFields: ['distributionPoolResolver', 'engagementTypes', 'units'],
+        entryRequired: ['distributionPoolResolver'],
+        fields: [
+          { name: 'distributionPoolResolver', required: true, type: 'string', description: 'Pool source key.' },
+          { name: 'engagementTypes', required: false, type: 'array', description: 'Metrics.', fields: [{ name: 'type', required: true, type: 'string', description: '' }] },
+          { name: 'units', required: true, type: 'string', description: 'Currency identifier.' },
+        ],
+      },
+    ],
+    allowed: {
+      'distributors.*.distributionPoolResolver': ['revenueSinceLastDistribution', 'scoreTotal'],
+      'distributors.*.engagementTypes[].type': ['awardedSale', 'manual'],
+      'distributors.*.units': ['USD', 'EUR'],
+      'programs.*.incentiveType': ['leadFixed'],
+    },
+    valueDescriptions: {
+      'distributors.*.distributionPoolResolver': { revenueSinceLastDistribution: 'Pays a share of the revenue counted since the last payout.', scoreTotal: 'Pays a share of the total score.' },
+      'distributors.*.engagementTypes[].type': { awardedSale: 'Triggers when a program awards a sale.', manual: 'Triggers when credited by hand.' },
+      'programs.*.incentiveType': { leadFixed: 'Pays a fixed amount per lead.' },
+    },
+    planLimits: [],
+  };
+
+  it("lists each value a field takes with what it does, under the fields, and points the field's row at it", async () => {
+    const h = signedIn([reply(200, guide)]);
+    expect(await h.run(['recipes', 'schema', 'distributors']), h.err()).toBe(0);
+    const out = h.out();
+    expect(out).toContain('distributionPoolResolver\tstring\tyes\tPool source key. The values it takes on this Siren are below, each with what it does.\n');
+    expect(out).toContain('distributionPoolResolver takes\nVALUE\tWHAT IT DOES\nrevenueSinceLastDistribution\tPays a share of the revenue counted since the last payout.\nscoreTotal\tPays a share of the total score.\n');
+    expect(out).toContain('engagementTypes.type takes\nVALUE\tWHAT IT DOES\nawardedSale\tTriggers when a program awards a sale.\nmanual\tTriggers when credited by hand.\n');
+    // A field Siren lists values for but doesn't describe keeps them in its row, and another part's values stay out.
+    expect(out).toContain('units\tstring\tyes\tCurrency identifier. On this Siren it takes USD or EUR.\n');
+    expect(out).not.toContain('leadFixed');
+  });
+});

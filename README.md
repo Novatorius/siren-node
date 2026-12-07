@@ -2272,7 +2272,7 @@ siren apps requests --follow         # watch what Siren sends and what comes bac
 | `siren recipes imports` | Lists the organization's recent imports, newest first. |
 | `siren recipes export [--include <sections>]` | Prints the organization's setup as a recipe on standard output, and names what it left out, such as drafts, on standard error. |
 | `siren recipes catalog` and `siren recipes show <id>` | List Beacon's ready-made recipes with whether each fits the organization's store and plan, and print one to save, edit and apply. |
-| `siren recipes schema [<part>]` | Says what a recipe takes on this Siren: each part, such as `programs`, with what it is for. Name a part for each field its entries take, with Siren's whole description, the values a field takes, and which fields an entry needs. `siren recipes schema distributors` lists the pool sources a distributor takes, for example. A Siren too old to answer is pointed at `siren recipes export`, a worked example. |
+| `siren recipes schema [<part>]` | Says what a recipe takes on this Siren: each part, such as `programs`, with what it is for. Name a part for each field its entries take, with Siren's whole description, the values a field takes, and which fields an entry needs. Where Siren describes a field's values, such as a distributor's resolver, pool source and metric types, a table under the fields lists each value with what it does, so `siren recipes schema distributors` shows which pool source to pick. A Siren too old to answer is pointed at `siren recipes export`, a worked example. |
 | `siren recipes fetch <token\|link>` | Prints the recipe a Beacon handoff carries. |
 
 Recipes need a signed-in session, from `siren login`. An API key can't use them yet. A recipe file

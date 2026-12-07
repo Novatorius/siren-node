@@ -143,16 +143,37 @@ function orList(values: readonly unknown[]): string {
  * Siren takes by Siren's path, such as `programs.*.engagementTypes[].type`,
  * and `pattern` is that path up to the field.
  */
-function fieldRows(fields: readonly RecipeSchemaField[], allowed: Readonly<Record<string, unknown>>, pattern: string, prefix = ''): string[][] {
+function fieldRows(fields: readonly RecipeSchemaField[], allowed: Readonly<Record<string, unknown>>, pattern: string, prefix = '', described: ReadonlySet<string> = new Set()): string[][] {
   return fields.flatMap((field) => {
     const listed = Array.isArray(field.enum) && field.enum.length > 0 ? field.enum : undefined;
     const site = allowed[`${pattern}${field.name}`] ?? allowed[`${pattern}${field.name}[]`];
     const values = listed ?? (Array.isArray(site) && site.length > 0 ? site : undefined);
-    const words = [about(field.description, field.name, FIELD_WORDS, false), ...(values === undefined ? [] : [`${listed === undefined ? 'On this Siren it takes' : 'Takes'} ${orList(values)}.`])].filter((part) => part !== '').join(' ');
     const name = `${prefix}${field.name}`;
+    // A field whose values Siren describes points at the table of them under the fields, rather than listing them twice.
+    const takes = described.has(name) ? ['The values it takes on this Siren are below, each with what it does.'] : values === undefined ? [] : [`${listed === undefined ? 'On this Siren it takes' : 'Takes'} ${orList(values)}.`];
+    const words = [about(field.description, field.name, FIELD_WORDS, false), ...takes].filter((part) => part !== '').join(' ');
     const inner = `${pattern}${field.name}${field.type.split('|').includes('array') ? '[]' : ''}.`;
-    return [[say(name), say(field.type), field.required ? 'yes' : '', say(words)], ...(Array.isArray(field.fields) ? fieldRows(field.fields, allowed, inner, `${name}.`) : [])];
+    return [[say(name), say(field.type), field.required ? 'yes' : '', say(words)], ...(Array.isArray(field.fields) ? fieldRows(field.fields, allowed, inner, `${name}.`, described) : [])];
   });
+}
+
+/**
+ * The values Siren describes under one part, from the guide's
+ * `valueDescriptions` (path to value to words), keyed by the field's name in
+ * the table, such as engagementTypes.type for
+ * `distributors.*.engagementTypes[].type`. They let a person pick a
+ * distributor's resolver or pool source without guessing.
+ */
+function describedValues(guide: RecipeSchemaGuide, pattern: string): Map<string, Array<[string, string]>> {
+  const found = new Map<string, Array<[string, string]>>();
+  const all = guide.valueDescriptions;
+  if (typeof all !== 'object' || all === null) return found;
+  for (const [path, values] of Object.entries(all)) {
+    if (!path.startsWith(pattern) || typeof values !== 'object' || values === null || Array.isArray(values)) continue;
+    const rows = Object.entries(values).filter(([value]) => value !== '').map(([value, words]): [string, string] => [value, typeof words === 'string' ? words : '']);
+    if (rows.length > 0) found.set(path.slice(pattern.length).replace(/\[\]/g, ''), rows);
+  }
+  return found;
 }
 
 /** What this organization's plan leaves out, as lines, only those under `part` when one is named. */
@@ -213,7 +234,14 @@ export async function recipesSchema(input: CommandInput): Promise<number> {
     return 0;
   }
   run.print(Array.isArray(one.entryFields) ? 'Each entry, under a key of your own, takes:' : 'It takes:');
-  for (const line of out.table(['FIELD', 'TYPE', 'NEEDED', 'WHAT IT IS'], fieldRows(fields, guide.allowed ?? {}, Array.isArray(one.entryFields) ? `${one.name}.*.` : `${one.name}.`), width)) run.print(line);
+  const pattern = Array.isArray(one.entryFields) ? `${one.name}.*.` : `${one.name}.`;
+  const values = describedValues(guide, pattern);
+  for (const line of out.table(['FIELD', 'TYPE', 'NEEDED', 'WHAT IT IS'], fieldRows(fields, guide.allowed ?? {}, pattern, '', new Set(values.keys())), width)) run.print(line);
+  for (const [field, rows] of values) {
+    run.print('');
+    run.print(out.rich ? out.bold(`${say(field)} takes`) : `${say(field)} takes`);
+    for (const line of out.table(['VALUE', 'WHAT IT DOES'], rows.map(([value, words]) => [say(value), say(words)]), width)) run.print(line);
+  }
   if (Array.isArray(one.referenceFields) && one.referenceFields.length > 0) {
     const words = firstSentence(one.referenceDescription);
     run.print(['', `An entry may instead name a record this organization has, by targetId. Such an entry takes ${andList(one.referenceFields.map(say))}.${words === '' ? '' : ` ${say(words)}`}`].map((line) => (line === '' ? line : out.wrap('', line, ''))).join('\n'));
