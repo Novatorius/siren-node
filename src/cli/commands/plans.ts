@@ -205,12 +205,26 @@ async function recipeNamed(run: CommandContext, input: CommandInput, given: stri
   return { recipe, shown: say(titleOf(entry) || slug) };
 }
 
-/** `siren plan create [<file|->] --name <name>`: saves a new plan, empty or holding a recipe. Changes nothing else. */
+/**
+ * `siren plan create [<file|->] [--name <name>]`: saves a new plan, empty or
+ * holding a recipe. Changes nothing else. The recipe's own name and
+ * description name the plan when --name and --description don't, so only a
+ * plan with neither is refused (sample plan build, 2026-12-07).
+ */
 export async function planCreate(input: CommandInput): Promise<number> {
   const run = contextOf(input);
-  const name = typeof input.values.name === 'string' ? input.values.name.trim() : '';
-  if (name === '') throw new CliUsageError('siren plan create needs --name, such as --name "Spring partners".');
+  const given = typeof input.values.name === 'string' ? input.values.name.trim() : '';
+  const fromCatalog = typeof input.values.catalog === 'string';
   const read = await recipeNamed(run, input, input.args[0]);
+  const recipeName = typeof read?.recipe.name === 'string' ? read.recipe.name.trim() : '';
+  const name = given || recipeName || (fromCatalog ? (read?.shown ?? '') : '');
+  if (name === '') {
+    throw new CliUsageError(
+      read === undefined
+        ? 'siren plan create needs --name, such as --name "Spring partners".'
+        : `siren plan create needs --name, such as --name "Spring partners", since the recipe has no "name" of its own.`,
+    );
+  }
   await run.signedIn();
   let plan: Plan;
   try {

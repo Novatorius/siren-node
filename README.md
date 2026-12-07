@@ -2291,7 +2291,7 @@ The commands mirror `wp siren plan` in the WordPress plugin, and `siren plans` i
 | Command | What it does |
 |---|---|
 | `siren plan list` | Lists the saved plans, each with its id, name and version. |
-| `siren plan create [<file\|->] --name <name>` | Saves a new plan, empty or holding a recipe from a file, standard input or `--catalog <slug>`. |
+| `siren plan create [<file\|->] [--name <name>]` | Saves a new plan, empty or holding a recipe from a file, standard input or `--catalog <slug>`. The recipe's own `name` and `description` name the plan when `--name` and `--description` are left out, so `--name` is needed only when the recipe has none. |
 | `siren plan get <id>` | Shows one plan, its version and how many records each part of its recipe holds. `--json` prints the recipe too. |
 | `siren plan update <id> [<file\|->]` | Renames a plan, changes its description, or replaces its recipe. |
 | `siren plan merge <id> [<file\|->]` | Merges a recipe from a file, standard input or `--catalog <slug>` into the plan. When Siren needs answers first, a terminal asks each question in turn. With no terminal it prints the questions and the `--answer key=value` flags that answer them, and exits 2 with nothing merged. |

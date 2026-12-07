@@ -905,14 +905,14 @@ const SPECS: Record<Command, CommandSpec> = {
     run: plans.planList,
   },
   'plan create': {
-    usage: 'plan create [<file|->] --name <name> [flags]',
-    summary: 'Save a new plan, empty or holding a recipe from a file, standard input with -, or the catalog. Nothing else in the organization changes until you launch it. siren recipes schema says what a recipe takes.',
+    usage: 'plan create [<file|->] [--name <name>] [flags]',
+    summary: "Save a new plan, empty or holding a recipe from a file, standard input with -, or the catalog. The recipe's own name and description name the plan when --name and --description are left out. Nothing else in the organization changes until you launch it. siren recipes schema says what a recipe takes.",
     group: 'Plans',
     short: 'Save a new plan',
     options: { name: { type: 'string' }, description: { type: 'string' }, catalog: { type: 'string' }, json: { type: 'boolean' } },
     flags: {
-      name: ['--name <name>', "The plan's name"],
-      description: ['--description <text>', 'What the plan is for'],
+      name: ['--name <name>', "The plan's name. Needed when the recipe has no name of its own"],
+      description: ['--description <text>', "What the plan is for. The recipe's description when left out"],
       catalog: ['--catalog <slug>', 'Start from a ready-made recipe, in place of a file'],
       json: ['--json', 'Print the plan, with its recipe, as JSON'],
     },

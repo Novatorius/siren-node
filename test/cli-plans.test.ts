@@ -68,6 +68,23 @@ describe('siren plan list, get and create', () => {
     expect(nameless.err()).toContain('--name');
   });
 
+  // Sample plan build, 2026-12-07: `siren plan create merge-base.json` refused for want of --name though the recipe had one.
+  it("names the plan from the recipe's own name and description when --name and --description are left out", async () => {
+    const named = { ...recipe, name: 'Merge base', description: 'The base the samples merge into.' };
+    const h = signedIn([reply(201, plan({ version: 1 })), reply(201, plan({ version: 1 }))]);
+    h.write('merge-base.json', JSON.stringify(named));
+    expect(await h.run(['plan', 'create', 'merge-base.json']), h.err()).toBe(0);
+    expect(bodyAt(h, 0)).toMatchObject({ name: 'Merge base', description: 'The base the samples merge into.', document: named });
+    expect(await h.run(['plan', 'create', 'merge-base.json', '--name', 'Spring partners', '--description', 'Ours']), h.err()).toBe(0);
+    expect(bodyAt(h, 1)).toMatchObject({ name: 'Spring partners', description: 'Ours' });
+
+    const bare = signedIn([]);
+    bare.write('vip.json', JSON.stringify(recipe));
+    expect(await bare.run(['plan', 'create', 'vip.json'])).toBe(2);
+    expect(bare.err()).toContain('since the recipe has no "name" of its own');
+    expect(bare.paths()).toEqual([]);
+  });
+
   it("names each problem Siren finds in a plan, which it sends as a map of field to message", async () => {
     const h = signedIn([reply(422, { error: { message: 'Plan validation failed.', code: 'plan_invalid', context: { problems: { description: 'Send a plan description of no more than 4000 characters.' } } } })]);
     expect(await h.run(['plan', 'create', '--name', 'x'])).toBe(1);
