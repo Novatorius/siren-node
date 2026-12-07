@@ -482,6 +482,9 @@ function bodyFields(resource: ResourceCommand, route: ResourceRoute): readonly s
  * whose fields openapi leaves open is left alone.
  */
 function warnUnknownFields(input: CommandInput, resource: ResourceCommand, route: ResourceRoute, words: string, body: unknown): void {
+  // Only Siren's own spec says what a route drops. A list the tool keeps for an open body is a guide for help, and
+  // warned of fields Siren saves, such as triggerArgs on notifications create (test agents, round 4).
+  if (route.fields === undefined) return;
   const known = bodyFields(resource, route);
   if (known.length === 0 || typeof body !== 'object' || body === null || Array.isArray(body)) return;
   const top = new Set(known.map((field) => field.split('.')[0]!));

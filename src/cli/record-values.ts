@@ -199,6 +199,19 @@ export const FIELD_GUIDES: Readonly<Record<string, Readonly<Record<string, Field
  * help still lists what Siren reads (review round 2, C2-14): coupons, from
  * CreateCoupon. Each field is in FIELD_GUIDES's form.
  */
+/**
+ * The settings CreateNotification and UpdateNotification pass on whenever a
+ * request names them, null included (siren saas/Notifications/Rest, ayria/plans
+ * 7e844faf36). A test agent's `--data` carried triggerArgs and conditions,
+ * Siren saved both, and the tool had warned that Siren might drop them.
+ */
+const NOTIFICATION_SETTINGS: ReadonlyArray<readonly [string, FieldGuide]> = [
+  ['triggerArgs', { words: "The event's own settings as JSON, such as the programs it fires for. null clears them" }],
+  ['timing', { words: 'When it sends, as {"type": ..., "args": {...}}, such as a wait of up to 90 days' }],
+  ['scope', { words: 'Who it reaches, as {"dimension": ..., "recordIds": [...]}, or null for everyone' }],
+  ['conditions', { words: 'Up to 3 conditions it checks first, as [{"id": ..., "args": {...}}]' }],
+];
+
 export const OPEN_BODY_FIELDS: Readonly<Record<string, ReadonlyArray<readonly [string, FieldGuide & { required?: boolean }]>>> = {
   // AddCoupon: a code the store hasn't sent yet, at one of the organization's stores.
   'coupons POST': [
@@ -227,7 +240,9 @@ export const OPEN_BODY_FIELDS: Readonly<Record<string, ReadonlyArray<readonly [s
     ['event', { words: 'The event that sends it, such as applied. siren get /notifications --json lists the events', sample: 'applied', required: true }],
     ['audience', { words: 'Who it emails, such as custom with customAddress', sample: 'custom' }],
     ['customAddress', { words: 'The email address a custom audience gets', sample: 'team@example.com' }],
-    ['name', { words: 'Text, the name the dashboard shows' }],
+    ['name', { words: 'Text, up to 80 characters, the name the dashboard shows' }],
+    ['description', { words: 'Text, up to 280 characters, what the rule is for, in your own list' }],
+    ['teaser', { words: 'Text, up to 140 characters, the preview line an inbox shows' }],
     ['subject', { words: 'Text, the email subject', sample: 'New application', required: true }],
     [
       'body',
@@ -238,6 +253,18 @@ export const OPEN_BODY_FIELDS: Readonly<Record<string, ReadonlyArray<readonly [s
       },
     ],
     ['enabled', { words: 'true or false' }],
+    ...NOTIFICATION_SETTINGS,
+  ],
+  // UpdateNotification: the same fields as CreateNotification, apart from event and audience, which a rule keeps.
+  'notifications PUT': [
+    ['name', { words: 'Text, up to 80 characters, the name the dashboard shows' }],
+    ['description', { words: 'Text, up to 280 characters, what the rule is for, in your own list' }],
+    ['teaser', { words: 'Text, up to 140 characters, the preview line an inbox shows' }],
+    ['subject', { words: 'Text, the email subject' }],
+    ['body', { words: 'An editor document as JSON. --data @file.json is easier' }],
+    ['customAddress', { words: 'The email address a custom audience gets' }],
+    ['enabled', { words: 'true or false' }],
+    ...NOTIFICATION_SETTINGS,
   ],
   // UpdateCoupon: who the coupon credits, or the code the merchant knows it by.
   'coupons PATCH': [
