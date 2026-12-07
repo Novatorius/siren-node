@@ -2231,6 +2231,7 @@ siren apps requests --follow         # watch what Siren sends and what comes bac
 | `siren signup` | Makes an organization and logs you in. It asks for the organization's name, your email, the terms and a password, or takes `--org-name`, `--email`, `--accept-terms` and `--password-stdin`. |
 | `siren login` | Logs you in by a code you approve in the browser: it opens the dashboard's approval page, prints the code, the link and the Siren it polls in case the browser does not open, and waits up to 15 minutes. It opens no page on another host than the Siren it logs in to, except the dashboard beside a Siren Cloud API, and no plain http page off this machine. It logs in you, not one organization, and keeps every organization you belong to. `--password` or `--password-stdin` logs in with your email and password instead, on a machine with no browser. On a Siren with no browser login yet, it says so in one line and asks for your email and password in the same run. It needs no `--live` on a live Siren, since logging in changes nothing there. The commands after it talk to the Siren it logged in to, unless `--base-url`, `--sandbox` or `SIREN_BASE_URL` names another. |
 | `siren whoami` | Prints which credential the commands use, who it acts as, the organization and role, and the Siren and whether it is live. With `SIREN_TOKEN` set it names the token and asks Siren about it. Otherwise it reads the session file, sends nothing, and exits 1 when you are signed out. `--json` prints the same for a script, with `source` set to `SIREN_TOKEN` or `session`. |
+| `siren docs get <slug>` | Prints one page of Siren's documentation as Markdown. The slug is the part of the page's address after `https://www.sirenaffiliates.com/documentation/`, such as `general/what-is-a-collaborator`, and the whole address works too. Siren has no list of its pages, so find one on that site. `--json` prints Siren's whole answer. |
 | `siren logout` | Signs out and forgets the session on this machine, even when Siren refuses. A session made when the Siren was the other edition is forgotten here and its tokens are not sent. |
 | `siren orgs` | Lists your organizations as a table, and marks the one `--org`, `SIREN_ORG` or the app file picks. `--json` prints them. |
 | `siren apps init` | Writes siren.app.json, a Siren recipe for one app, with one Post-conversion action, a description that says it is a recipe, and a `$schema` your editor completes from, asks which organization the app belongs to when you have several and writes it as `org`, adds `.env.sandbox`, `.env.live` and `.env.*.tmp` to .gitignore, and never overwrites a file. |
@@ -2270,7 +2271,7 @@ siren apps requests --follow         # watch what Siren sends and what comes bac
 | `siren recipes imports` | Lists the organization's recent imports, newest first. |
 | `siren recipes export [--include <sections>]` | Prints the organization's setup as a recipe on standard output, and names what it left out, such as drafts, on standard error. |
 | `siren recipes catalog` and `siren recipes show <id>` | List Beacon's ready-made recipes with whether each fits the organization's store and plan, and print one to save, edit and apply. |
-| `siren recipes schema [<part>]` | Says what a recipe takes on this Siren: each part, such as `programs`, with what it is for. Name a part for each field its entries take, the values a field takes, and which fields an entry needs. A Siren too old to answer is pointed at `siren recipes export`, a worked example. |
+| `siren recipes schema [<part>]` | Says what a recipe takes on this Siren: each part, such as `programs`, with what it is for. Name a part for each field its entries take, with Siren's whole description, the values a field takes, and which fields an entry needs. `siren recipes schema distributors` lists the pool sources a distributor takes, for example. A Siren too old to answer is pointed at `siren recipes export`, a worked example. |
 | `siren recipes fetch <token\|link>` | Prints the recipe a Beacon handoff carries. |
 
 Recipes need a signed-in session, from `siren login`. An API key can't use them yet. A recipe file
@@ -2283,7 +2284,8 @@ top. In code, `siren.recipes` makes the same calls: `preview`, `apply`, `import`
 
 A plan is a setup change saved as a recipe. Nothing in the organization changes until it launches,
 so you can merge recipes into it, read what it would change and simulate a sale against it first.
-The commands mirror `wp siren plan` in the WordPress plugin.
+The commands mirror `wp siren plan` in the WordPress plugin, and `siren plans` is another name for
+`siren plan`.
 
 | Command | What it does |
 |---|---|
@@ -2294,13 +2296,14 @@ The commands mirror `wp siren plan` in the WordPress plugin.
 | `siren plan merge <id> [<file\|->]` | Merges a recipe from a file, standard input or `--catalog <slug>` into the plan. When Siren needs answers first, a terminal asks each question in turn. With no terminal it prints the questions and the `--answer key=value` flags that answer them, and exits 2 with nothing merged. |
 | `siren plan changes <id>` | Says what launching the plan would do to each record, in words: what it makes, changes, removes and uses, what happens on a date, how the records connect, and anything that stops a launch. |
 | `siren plan preview <id>` | Lays out the same report to read at a glance: a table for each kind of record, the links drawn as trees, the records nothing links to, the dates in order, then what Siren flags. `--format mermaid` prints the links as a Mermaid flowchart to paste into docs, and `--ascii` draws the trees with plain characters, as a terminal that isn't UTF-8 gets. |
-| `siren plan simulate <id>` | Runs a sale, or a scenario file, against the plan's recipe, keeps nothing, and says what it would pay and why. `--referred-by` takes a person by their key in the plan's recipe, or one the organization has, and the rest of the flags are `siren simulate`'s. Without `--at`, every program the plan makes counts as switched on. `--at now` or `--at 2027-03-01T00:00:00Z` judges the plan's schedules at that moment, so a program that isn't on yet pays nothing. |
+| `siren plan simulate <id>` | Runs a sale, or a scenario file, against the plan's recipe, keeps nothing, and says what it would pay and why. `--referred-by` takes a person by their key in the plan's recipe, or one the organization has, and the rest of the flags are `siren simulate`'s. Without `--at`, every program the plan makes counts as switched on. `--at now` or `--at 2027-03-01T00:00:00Z` judges the plan's schedules at that moment, so a program that isn't on yet pays nothing. Siren's steps give each date in the organization's time zone, and `--json` carries the moment it judged at, in UTC. |
 | `siren plan launch <id>` | Shows the changes, asks, and launches the plan at the version shown, then follows the import to its end and lists what it made. Siren deletes the plan. `--yes` needs `--version`, so a script launches only the plan it checked. `--dry-run` launches nothing. |
 | `siren plan delete <id>` | Deletes a saved plan, after asking. `--yes` skips the question. |
 
 update, merge and launch name the version you read with `--version`, and Siren refuses one that
-someone moved on. update and merge read the plan's version now when you leave it out. Every command
-but list, get, changes and simulate needs `--live` on a live organization. In code, `siren.plans`
+someone moved on. update and merge read the plan's version now when you leave it out. A plan only
+holds changes until it launches, so create, update and merge need no `--live`, even on a live
+organization. launch and delete do. In code, `siren.plans`
 makes the same calls, and `mergeWithAnswers()` runs the question loop with a function you pass:
 
 ```ts
@@ -2419,7 +2422,8 @@ session made when it was the other, so a sandbox session never reaches a Siren t
 The session lives in credentials.json in `SIREN_CONFIG_DIR`, else your config folder's `siren` folder,
 readable by you alone. It never holds your password, an app's key or its secret. The first time you
 run the tool in a terminal it plays Siren's logo animation, under three seconds, with its text printed at once beside it. It plays once per machine, `siren` alone included, so every later run answers at once. Any key skips it, and it never
-plays under `--quiet`, `--json`, `NO_COLOR`, `CI` or a pipe. The tool answers 0
+plays under `--quiet`, `--json`, `NO_COLOR`, `CI` or a pipe. `--quiet`, or `-q`, also drops the Next
+steps and hints, and prints the result alone. The tool answers 0
 when it did what you asked, 1 when Siren or the tool refused, and 2 for a command line it cannot
 read.
 

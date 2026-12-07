@@ -12,6 +12,7 @@ import * as simulate from './commands/simulate';
 import * as conditionSets from './commands/condition-sets';
 import * as enrollers from './commands/enrollers';
 import * as recipes from './commands/recipes';
+import * as docs from './commands/docs';
 import * as planPreview from './commands/plan-preview';
 import * as recipeSchema from './commands/recipe-schema-command';
 import * as plans from './commands/plans';
@@ -106,6 +107,7 @@ export const COMMANDS = [
   'plan simulate',
   'plan launch',
   'plan delete',
+  'docs get',
   'condition-sets list',
   'condition-sets get',
   'condition-sets matches',
@@ -155,6 +157,8 @@ interface CommandSpec {
   offline?: boolean;
   /** True for a command that changes nothing, which a live organization serves without `--live`. */
   readsOnly?: boolean;
+  /** True for a write that changes only a saved plan, which a live organization takes without `--live` too. Launch and delete aren't. */
+  stagesOnly?: boolean;
   /** True for a command whose route takes no personal access token, so it needs a signed-in session even with SIREN_TOKEN set. */
   sessionOnly?: boolean;
   run: CommandHandler;
@@ -177,7 +181,7 @@ const GLOBAL_FLAGS: ReadonlyArray<readonly [string, string]> = [
   ['--live', 'Change a live organization. Every change there needs it'],
   ['--base-url <url>', 'Use another Siren, such as siren.example.com'],
   ['--org <slug>', 'The organization to act in, when you have several'],
-  ['-q, --quiet', 'Skip the logo animation'],
+  ['-q, --quiet', 'Print the result alone, without the logo or Next steps'],
   ['--verbose', 'Show the detail behind an error'],
   ['-h, --help', 'Show help for a command'],
 ];
@@ -914,6 +918,7 @@ const SPECS: Record<Command, CommandSpec> = {
     },
     examples: ['siren plan create --name "Spring partners"', 'siren plan create launch.recipe.json --name "Partner launch"'],
     positionals: [0, 1],
+    stagesOnly: true,
     run: plans.planCreate,
   },
   'plan get': {
@@ -942,6 +947,7 @@ const SPECS: Record<Command, CommandSpec> = {
     },
     examples: ['siren plan update 3 --name "Spring partners, final"', 'siren plan update 3 launch.recipe.json --version 2'],
     positionals: [1, 2],
+    stagesOnly: true,
     run: plans.planUpdate,
   },
   'plan merge': {
@@ -959,6 +965,7 @@ const SPECS: Record<Command, CommandSpec> = {
     },
     examples: ['siren plan merge 3 --catalog basic-affiliate-program', 'siren plan merge 3 launch.recipe.json --answer clash.programs.gold=keep'],
     positionals: [1, 2],
+    stagesOnly: true,
     run: plans.planMerge,
   },
   'plan changes': {
@@ -1049,6 +1056,18 @@ const SPECS: Record<Command, CommandSpec> = {
     examples: ['siren plan delete 3', 'siren plan delete 3 --yes'],
     positionals: [1, 1],
     run: plans.planDelete,
+  },
+  'docs get': {
+    usage: 'docs get <slug> [--json]',
+    summary: "Print one page of Siren's documentation as Markdown, by its slug: the part of its address after https://www.sirenaffiliates.com/documentation/, such as general/what-is-a-collaborator. The whole address works too.",
+    group: 'Account',
+    short: "Print a page of Siren's documentation",
+    options: { json: { type: 'boolean' } },
+    flags: { json: ['--json', "Print Siren's whole answer, with the page's excerpt and when it changed"] },
+    examples: ['siren docs get general/what-is-a-collaborator'],
+    positionals: [1, 1],
+    readsOnly: true,
+    run: docs.docsGet,
   },
   'condition-sets list': {
     usage: 'condition-sets list [--limit <n>] [--json]',
@@ -1475,6 +1494,18 @@ function commandNamed(words: readonly string[]): Command {
   throw new CommandUnknown(group, word, guesses);
 }
 
+/** Words a command line may use for a command group, such as `plans` for `plan`, which agents reach for (UAT round 3). */
+const GROUP_ALIASES: Readonly<Record<string, string>> = { plans: 'plan' };
+
+/** The command line with its first word, when it is an alias in {@link GROUP_ALIASES}, as the group's own word. */
+function withAliases(argv: readonly string[]): readonly string[] {
+  const { tokens } = parseArgs({ args: [...argv], options: ALL_OPTIONS, strict: false, allowPositionals: true, tokens: true });
+  const first = tokens.find((token) => token.kind === 'positional');
+  if (first === undefined || first.kind !== 'positional' || GROUP_ALIASES[first.value] === undefined) return argv;
+  return argv.map((arg, at) => (at === first.index ? GROUP_ALIASES[first.value]! : arg));
+}
+
+
 /**
  * Runs one `siren` command line and answers its exit code: 0 when it did
  * what was asked, 1 when Siren or the tool refused it, 2 for a command line
@@ -1495,7 +1526,8 @@ function commandNamed(words: readonly string[]): Command {
  * architecture note names: a key and secret that Siren showed once and the
  * env file could not hold.
  */
-export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
+export async function runCli(given: readonly string[], io: CliIo): Promise<number> {
+  const argv = withAliases(given);
   let spec: CommandSpec | undefined;
   let name: string | undefined;
   let login = 'siren login';
@@ -1586,8 +1618,11 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     const flags = targetFlags(values);
     const context = spec.offline
       ? null
-      : new CommandContext(io, resolveTarget(flags, io.env, await remembered(io)), spec.readsOnly === true, spec.sessionOnly === true ? name : undefined, retryLine(typedLine(argv, name), values, spec, io.interactive));
-    if (context !== null) context.orgFlag = typeof values.org === 'string' ? values.org : undefined;
+      : new CommandContext(io, resolveTarget(flags, io.env, await remembered(io)), spec.readsOnly === true, spec.sessionOnly === true ? name : undefined, retryLine(typedLine(argv, name), values, spec, io.interactive), spec.stagesOnly === true);
+    if (context !== null) {
+      context.orgFlag = typeof values.org === 'string' ? values.org : undefined;
+      context.quiet = values.quiet === true;
+    }
     contextInUse = context;
     targetUrl = context?.target.baseUrl;
     // A command that sends nothing names the Siren the next command would reach, the one logged in to included,
@@ -1619,7 +1654,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     const style = styleFor(io, 'stderr', { json: argv.includes('--json') });
     if (error instanceof CommandUnknown) {
       // Catalog mockup 5: the word in bold, the nearest command, and where help is. No usage block.
-      const help = error.group === 'siren apps' ? 'siren apps --help lists the app commands.' : 'siren --help lists them.';
+      // Siren lists no documentation pages, so `siren docs list` says how to find a slug (UAT round 3).
+      const help =
+        error.group === 'siren apps'
+          ? 'siren apps --help lists the app commands.'
+          : error.word === 'docs'
+            ? `siren docs get <slug> reads one page. ${docs.SLUG_WORDS} siren --help lists the rest.`
+            : 'siren --help lists them.';
       if (!style.rich) {
         io.stderr(`siren: ${error.message}\n${help}\n`);
         return 2;

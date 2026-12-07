@@ -147,13 +147,13 @@ export async function planList(input: CommandInput): Promise<number> {
   const out = styleFor(input.io, 'stdout', input.values);
   if (plans.length === 0) {
     run.aside(out, `No plans in ${orgNamed(run.current())} yet.`);
-    run.aside(out, out.next(`${out.command(run.command('plan create --name "Spring partners"'))} saves an empty one to build up.`));
+    run.hint(out, `${out.command(run.command('plan create --name "Spring partners"'))} saves an empty one to build up.`);
     return 0;
   }
   const zone = input.io.env.TZ;
   const rows = plans.map((plan) => [String(plan.id), say(plan.name), String(plan.version), out.rich ? stamp(plan.modified, zone, input.io.now()) : say(plan.modified)]);
   for (const line of out.table(['ID', 'NAME', 'VERSION', 'SAVED'], rows, out.rich ? out.width : Number.POSITIVE_INFINITY)) run.print(line);
-  run.aside(out, out.next(`${out.command(run.command(`plan changes ${plans[0]!.id}`))} shows what launching a plan would change.`));
+  run.hint(out, `${out.command(run.command(`plan changes ${plans[0]!.id}`))} shows what launching a plan would change.`);
   return 0;
 }
 
@@ -624,8 +624,8 @@ export async function planChanges(input: CommandInput): Promise<number> {
   const lines = changeLines(report);
   run.print([out.bold(lines[0]!), ...lines.slice(1)].join('\n'));
   const problems = rows(report.problems);
-  if (problems.length === 0 && changesNothing(report)) run.aside(out, out.next(`${out.command(run.command(`plan merge ${id} --catalog basic-affiliate-program`))} adds a ready-made recipe to it.`));
-  else if (problems.length === 0) run.aside(out, out.next(`${out.command(run.command(`plan launch ${id}`))} makes these changes, after asking.`));
+  if (problems.length === 0 && changesNothing(report)) run.hint(out, `${out.command(run.command(`plan merge ${id} --catalog basic-affiliate-program`))} adds a ready-made recipe to it.`);
+  else if (problems.length === 0) run.hint(out, `${out.command(run.command(`plan launch ${id}`))} makes these changes, after asking.`);
   return 0;
 }
 
@@ -681,9 +681,10 @@ export async function planSimulate(input: CommandInput): Promise<number> {
   const out = styleFor(input.io, 'stdout', input.values);
   const simulation = typeof answer.simulation === 'object' && answer.simulation !== null ? (answer.simulation as Record<string, unknown>) : {};
   const lines = [out.bold(say(simulation.summary) || 'The simulation ran.')];
-  // Siren echoes the moment it judged the schedules at, in UTC, or null when the run named none.
-  if (typeof simulation.at === 'string' && simulation.at !== '') lines.push(out.dim(`Schedules judged as of ${say(simulation.at)}.`));
-  else if (at !== undefined) lines.push(out.dim(`This Siren judged no schedules, so every program counted as switched on. It may be older than --at.`));
+  // Siren echoes the moment it judged the schedules at, in UTC, or null when the run named none. Its steps
+  // already say each schedule's date in the org's time zone ("switched off on 2026-12-07"), so the text
+  // leaves the UTC moment to --json (UAT round 3). A null echo after --at means a Siren older than the field.
+  if (at !== undefined && (typeof simulation.at !== 'string' || simulation.at === '')) lines.push(out.dim(`This Siren judged no schedules, so every program counted as switched on. It may be older than --at.`));
   const steps = rows(simulation.steps);
   if (steps.length > 0) lines.push('', ...steps.map((step) => out.wrap('  ', say(step.text), '  ')));
   const notes = Array.isArray(simulation.notes) ? simulation.notes.filter((note): note is string => typeof note === 'string' && note !== '') : [];
@@ -763,7 +764,7 @@ export async function planLaunch(input: CommandInput): Promise<number> {
   }
   if (values['dry-run'] === true) {
     if (values.json === true) run.print(JSON.stringify({ launched: false, version, changes: report }, null, 2));
-    else run.aside(out, out.next(`${out.command(run.command(`plan launch ${id} --version ${version}${io.interactive ? '' : ' --yes'}`))} launches it${io.interactive ? ', after asking' : ''}.`));
+    else run.hint(out, `${out.command(run.command(`plan launch ${id} --version ${version}${io.interactive ? '' : ' --yes'}`))} launches it${io.interactive ? ', after asking' : ''}.`);
     return 0;
   }
   if (values.yes !== true) {
@@ -784,7 +785,7 @@ export async function planLaunch(input: CommandInput): Promise<number> {
     if (values.json === true) run.print(JSON.stringify(launch, null, 2));
     else {
       run.print(out.success(`Launched plan ${id} and deleted it. The import is job ${launch.jobId}.`));
-      run.print(out.next(`${out.command(run.command(`recipes status ${launch.jobId}`))} shows how far it got.`));
+      if (!run.quiet) run.print(out.next(`${out.command(run.command(`recipes status ${launch.jobId}`))} shows how far it got.`));
     }
     return 0;
   }

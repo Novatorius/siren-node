@@ -99,6 +99,33 @@ export function guideFrom(body: unknown, part: string | undefined): RecipeSchema
   return { parts };
 }
 
+/**
+ * Words for the parts and fields Siren's schema describes with none, so no
+ * row reads blank (UAT round 3: the name and description parts did).
+ */
+const PART_WORDS: Readonly<Record<string, string>> = {
+  version: "The recipe format's version, 1.",
+  name: "The recipe's name.",
+  description: 'What the recipe sets up.',
+  recipeId: "Beacon's id for a recipe fetched from Beacon.",
+};
+const FIELD_WORDS: Readonly<Record<string, string>> = {
+  name: 'Its name.',
+  description: 'What it is for.',
+  targetId: 'The id of a record this organization has, in place of a new one.',
+};
+
+/**
+ * A part's or field's description, its first sentence when `brief`, or the
+ * tool's own words for it when Siren gave none. A part's own fields print
+ * whole, since the values a field takes are often in its later sentences,
+ * such as the two pool sources a distributor takes (UAT round 3).
+ */
+function about(description: unknown, name: string, words: Readonly<Record<string, string>>, brief = true): string {
+  const said = brief ? firstSentence(description) : typeof description === 'string' ? description.replace(/\s+/g, ' ').trim() : '';
+  return said !== '' ? said : (words[name] ?? '');
+}
+
 /** `["a", "b", "c"]` as `a, b and c`. */
 function andList(words: readonly string[]): string {
   return words.length <= 1 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
@@ -121,10 +148,10 @@ function fieldRows(fields: readonly RecipeSchemaField[], allowed: Readonly<Recor
     const listed = Array.isArray(field.enum) && field.enum.length > 0 ? field.enum : undefined;
     const site = allowed[`${pattern}${field.name}`] ?? allowed[`${pattern}${field.name}[]`];
     const values = listed ?? (Array.isArray(site) && site.length > 0 ? site : undefined);
-    const about = [firstSentence(field.description), ...(values === undefined ? [] : [`${listed === undefined ? 'On this Siren it takes' : 'Takes'} ${orList(values)}.`])].filter((part) => part !== '').join(' ');
+    const words = [about(field.description, field.name, FIELD_WORDS, false), ...(values === undefined ? [] : [`${listed === undefined ? 'On this Siren it takes' : 'Takes'} ${orList(values)}.`])].filter((part) => part !== '').join(' ');
     const name = `${prefix}${field.name}`;
     const inner = `${pattern}${field.name}${field.type.split('|').includes('array') ? '[]' : ''}.`;
-    return [[say(name), say(field.type), field.required ? 'yes' : '', say(about)], ...(Array.isArray(field.fields) ? fieldRows(field.fields, allowed, inner, `${name}.`) : [])];
+    return [[say(name), say(field.type), field.required ? 'yes' : '', say(words)], ...(Array.isArray(field.fields) ? fieldRows(field.fields, allowed, inner, `${name}.`) : [])];
   });
 }
 
@@ -169,16 +196,16 @@ export async function recipesSchema(input: CommandInput): Promise<number> {
   const width = out.rich ? out.width : Number.POSITIVE_INFINITY;
   if (part === undefined) {
     run.print(out.rich ? out.bold("A recipe's parts on this Siren") : "A recipe's parts on this Siren");
-    const rows = guide.parts.map((one) => [say(one.name), say(one.type), one.required ? 'yes' : '', say(firstSentence(one.description))]);
+    const rows = guide.parts.map((one) => [say(one.name), say(one.type), one.required ? 'yes' : '', say(about(one.description, one.name, PART_WORDS))]);
     for (const line of out.table(['PART', 'TYPE', 'NEEDED', 'WHAT IT IS'], rows, width)) run.print(line);
     const limits = limitLines(guide, undefined);
     if (limits.length > 0) run.print(['', "This organization's plan leaves these out of a recipe:", ...limits].join('\n'));
-    const example = guide.parts.find((one) => Array.isArray(one.entryFields) && one.entryFields.length > 0)?.name ?? 'programs';
-    run.aside(out, out.next(`${out.command(run.command(`recipes schema ${example}`))} lists what each entry of a part takes.`));
+    const example = guide.parts.some((one) => one.name === 'programs') ? 'programs' : (guide.parts.find((one) => Array.isArray(one.entryFields) && one.entryFields.length > 0)?.name ?? 'programs');
+    run.hint(out, `${out.command(run.command(`recipes schema ${example}`))} lists what each entry of a part takes.`);
     return 0;
   }
   const one = guide.parts.find((candidate) => candidate.name === part) ?? guide.parts[0]!;
-  const head = `${say(one.name)}: ${say(firstSentence(one.description)) || `a ${say(one.type)}`}`;
+  const head = `${say(one.name)}: ${say(about(one.description, one.name, PART_WORDS)) || `a ${say(one.type)}`}`;
   run.print(out.rich ? out.bold(head) : head);
   const fields = Array.isArray(one.fields) ? one.fields : [];
   if (fields.length === 0) {
@@ -193,6 +220,6 @@ export async function recipesSchema(input: CommandInput): Promise<number> {
   }
   const limits = limitLines(guide, one.name);
   if (limits.length > 0) run.print(['', "This organization's plan leaves these out:", ...limits].join('\n'));
-  run.aside(out, out.next(`${out.command(run.command(`recipes schema ${say(one.name)} --json`))} prints every description in full.`));
+  run.hint(out, `${out.command(run.command(`recipes schema ${say(one.name)} --json`))} prints Siren's whole answer.`);
   return 0;
 }

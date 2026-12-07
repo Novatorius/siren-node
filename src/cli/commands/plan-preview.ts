@@ -282,6 +282,6 @@ export async function planPreview(input: CommandInput): Promise<number> {
   }
   run.print(lines.join('\n'));
   const problems = rows(report.problems);
-  if (problems.length === 0 && !changesNothing(report)) run.aside(out, out.next(`${out.command(run.command(`plan launch ${id}`))} makes these changes, after asking.`));
+  if (problems.length === 0 && !changesNothing(report)) run.hint(out, `${out.command(run.command(`plan launch ${id}`))} makes these changes, after asking.`);
   return 0;
 }

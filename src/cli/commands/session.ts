@@ -392,7 +392,7 @@ export async function whoami(input: CommandInput): Promise<number> {
     ['Session', out.rich ? homeShort(run.store.path, input.io.env.HOME) : run.store.path],
   ];
   run.print(out.report({ headline: `Logged in as ${out.bold(clean(session.email))}`, rows }).replace(/\n$/, ''));
-  if (org === undefined) run.aside(out, out.next('Each command picks one with --org <slug>, SIREN_ORG, or "org" in siren.app.json.'));
+  if (org === undefined) run.hint(out, 'Each command picks one with --org <slug>, SIREN_ORG, or "org" in siren.app.json.');
   return 0;
 }
 
@@ -469,7 +469,7 @@ export async function orgs(input: CommandInput): Promise<number> {
   }
   if (inUse === undefined && memberships.length > 1) {
     if (style.rich) run.print('');
-    run.aside(style, style.next('Each command picks one with --org <slug>, SIREN_ORG, or "org" in siren.app.json.'));
+    run.hint(style, 'Each command picks one with --org <slug>, SIREN_ORG, or "org" in siren.app.json.');
   }
   return 0;
 }

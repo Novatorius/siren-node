@@ -580,7 +580,7 @@ export async function reset(input: CommandInput): Promise<number> {
         ['Kept', 'programs, apps, collaborators, groups, settings'],
       ],
       next: [{ text: style.command(input.command(`seed${org.flag} --sales 50`)), aside: 'sample sales' }],
-    });
+    }, input.values.quiet === true);
   return 0;
 }
 

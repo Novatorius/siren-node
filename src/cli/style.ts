@@ -471,7 +471,9 @@ export class Style {
  * no rows is all notes, so through a pipe nothing of it reaches standard
  * output.
  */
-export function printReport(io: Pick<CliIo, 'stdout' | 'stderr'>, out: Style, report: Report): void {
+export function printReport(io: Pick<CliIo, 'stdout' | 'stderr'>, out: Style, given: Report, quiet = false): void {
+  // --quiet drops the Next steps and tips, never the result (UAT round 3).
+  const report = quiet ? { ...given, next: [], tips: [] } : given;
   if (out.rich) {
     io.stdout(out.report(report));
     return;

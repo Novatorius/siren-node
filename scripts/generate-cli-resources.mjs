@@ -41,6 +41,8 @@ export const SKIPPED_TAGS = [
   'apps', 'auth', 'get', 'post', 'put', 'patch', 'delete', 'help', 'version', 'login', 'logout', 'signup', 'whoami', 'orgs', 'use',
   'listen', 'listen-sessions', 'logs', 'trigger', 'test-activity', 'simulate', 'simulations', 'fixtures', 'sandbox', 'seed',
   'notes', 'condition-sets', 'enrollers', 'enroller-triggers', 'recipes', 'resources',
+  // GET /docs reads one page by its slug and lists nothing, so `siren docs get <slug>` is written by hand (UAT round 3).
+  'docs',
 ];
 
 const OPS = ['list', 'get', 'create', 'update', 'delete'];

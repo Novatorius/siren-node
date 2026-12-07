@@ -35,7 +35,7 @@ export interface ResourceCommand {
   readonly bulk?: { readonly path: string; readonly actions: readonly string[] };
 }
 
-/** Every generated resource, by name, from openapi.json (48 resources). */
+/** Every generated resource, by name, from openapi.json (47 resources). */
 export const RESOURCE_COMMANDS: readonly ResourceCommand[] = [
   {
     "name": "application-forms",
@@ -1211,24 +1211,6 @@ export const RESOURCE_COMMANDS: readonly ResourceCommand[] = [
         "delete",
         "permanent_delete"
       ]
-    }
-  },
-  {
-    "name": "docs",
-    "ops": {
-      "list": {
-        "method": "GET",
-        "path": "/docs",
-        "query": [
-          "slug"
-        ],
-        "filters": [
-          {
-            "name": "slug",
-            "type": "string"
-          }
-        ]
-      }
     }
   },
   {

@@ -611,18 +611,16 @@ async function listResources(input: CommandInput): Promise<number> {
     // Through a pipe, standard output holds one resource a line with its operations, and the rest goes to standard error (review round 1, C12).
     input.io.stdout(`${RESOURCE_COMMANDS.map((resource) => `${resource.name.padEnd(width)}  ${RESOURCE_OPS.filter((op) => resource.ops[op]).join(' ')}`).join('\n')}\n`);
     // A single Next step carries no number (review round 2, C2-18).
-    input.io.stderr(`${RESOURCE_COMMANDS.length} resources, generated from Siren's API\n\nNext\n  siren programs list\n\nsiren get <path> reaches any other route.\n`);
+    input.io.stderr(`${RESOURCE_COMMANDS.length} resources, generated from Siren's API\n${input.values.quiet === true ? '' : '\nNext\n  siren programs list\n\nsiren get <path> reaches any other route.\n'}`);
     return 0;
   }
   const lines = [
     style.success(`${style.bold(String(RESOURCE_COMMANDS.length))} resources, generated from Siren's API`),
     '',
     ...RESOURCE_COMMANDS.map((resource) => style.fold(`  ${style.bold(resource.name.padEnd(width))}  ${RESOURCE_OPS.filter((op) => resource.ops[op]).join(' ')}`)),
-    '',
-    style.bold('Next'),
-    `  ${style.command(`siren ${RESOURCE_COMMANDS.find((resource) => resource.name === 'programs')?.name ?? RESOURCE_COMMANDS[0]?.name ?? 'programs'} list`)}`,
-    '',
-    style.next(style.dim('siren get <path> reaches any other route.')),
+    ...(input.values.quiet === true
+      ? []
+      : ['', style.bold('Next'), `  ${style.command(`siren ${RESOURCE_COMMANDS.find((resource) => resource.name === 'programs')?.name ?? RESOURCE_COMMANDS[0]?.name ?? 'programs'} list`)}`, '', style.next(style.dim('siren get <path> reaches any other route.'))]),
   ];
   input.io.stdout(`${lines.join('\n')}\n`);
   return 0;
@@ -1158,7 +1156,7 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     // Review round 13, R13-1: a record a delete moved to the trash is removed for good by the same delete again, which
     // Siren refuses while a program's asks wait, so the lines above come first then.
     if (outgoing.method === 'DELETE' && !plan.json && !held && isObject(body) && inTrash(body)) {
-      run.aside(asideOut, asideOut.next(`${asideOut.command(unbroken(run.command(typedLine(input, plan.words))))} again deletes it for good.`));
+      run.hint(asideOut, `${asideOut.command(unbroken(run.command(typedLine(input, plan.words))))} again deletes it for good.`);
     }
     return 0;
   } catch (error) {
@@ -1531,7 +1529,8 @@ function print(input: CommandInput, plan: Plan, status: number, answer: unknown,
     // Review round 5, C5-n10: --all is named only for a list it can read in a few pages. A long one names the next page.
     const pages = paged ? (body as Envelope).totalPages! : 0;
     const nextOffset = Number(plan.outgoing.query.offset ?? 0) + rows.length;
-    const more = !paged ? [] : pages <= 10 ? ['', '--all reads every page.'] : ((body as Envelope).page ?? 1) >= pages ? [] : ['', `--offset ${nextOffset} reads the next page.`];
+    // --quiet keeps the count, which says the page is part of a longer list, and drops the hint (UAT round 3).
+    const more = !paged || input.values.quiet === true ? [] : pages <= 10 ? ['', '--all reads every page.'] : ((body as Envelope).page ?? 1) >= pages ? [] : ['', `--offset ${nextOffset} reads the next page.`];
     if (!style.rich) {
       // Through a pipe, standard output carries the table alone, and the count and Next go to standard error (lean output, section 5).
       const shown = records.length === rows.length ? table(style, records, { ...dated, indent: false }) : rows.map((row) => cell(row));
@@ -1602,7 +1601,7 @@ function print(input: CommandInput, plan: Plan, status: number, answer: unknown,
     }
     // A record read prints as a record view (lean-output.md, section 1).
     const view = recordView(style, record, viewOptions);
-    const next = view.next;
+    const next = input.values.quiet === true ? [] : view.next;
     out(view.lines.join('\n'));
     if (next.length > 0) {
       const steps = ['', style.bold('Next'), ...next.map((words, at) => `  ${next.length === 1 ? '' : `${at + 1}  `}${style.command(input.command(words))}`)].join('\n');
@@ -1672,7 +1671,7 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
   if (group !== undefined) {
     const which = asks.length === 1 ? `its ask ${shortId(String(asks[0]!.id))}'s sale` : `its ${asks.length} asks' sales`;
     run.aside(style, style.wrap('', `Program ${id} is in the trash, and it sits in program group ${group}, so Siren may pay ${which} at another program in that group. An answer or a send that can't pay names the program to turn on.`, ''));
-    run.aside(style, style.next(`${style.command(unbroken(run.command(asks.length === 1 ? `apps requests ${shortId(String(asks[0]!.id))}` : 'apps requests --attention')))} ${asks.length === 1 ? 'shows it' : 'lists the ones that need you'}.`));
+    run.hint(style, `${style.command(unbroken(run.command(asks.length === 1 ? `apps requests ${shortId(String(asks[0]!.id))}` : 'apps requests --attention')))} ${asks.length === 1 ? 'shows it' : 'lists the ones that need you'}.`);
     return true;
   }
   if (asks.length === 1) {
@@ -1685,7 +1684,7 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
     const holds = held ? `keeps the answer its ask ${short} about sale ${String(sale)} holds and doesn't apply it` : `holds its ask ${short} about sale ${String(sale)} and takes no answer for it`;
     run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. ${nextSays(next, held)}`, ''));
     for (const one of nextSteps(next, Number(id), short, (words) => run.command(words), undefined, held)) run.aside(style, step(one));
-    run.aside(style, style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`));
+    run.hint(style, `${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`);
     return true;
   }
   // Each ask's last step hangs on its status, so the program's steps print once, and the list shows each ask's own.
@@ -1710,7 +1709,7 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
         : `holds its ${asks.length} asks about its sales. It doesn't apply the ${heldCount === 1 ? 'answer one already holds' : `answers ${heldCount} already hold`}, and takes no answer for the ${asks.length - heldCount === 1 ? 'other' : `other ${asks.length - heldCount}`}`;
   run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. Restore the program and turn it on, ${then}.`, ''));
   for (const one of programSteps(next, Number(id), (words) => run.command(words))) run.aside(style, step(one));
-  run.aside(style, style.next(`${style.command(unbroken(run.command('apps requests --attention')))} lists the ones that need you.`));
+  run.hint(style, `${style.command(unbroken(run.command('apps requests --attention')))} lists the ones that need you.`);
   return true;
 }
 
@@ -1736,7 +1735,7 @@ async function realSaleLine(input: CommandInput, run: CommandContext, sent: unkn
   if (!Number.isSafeInteger(value) || definition === undefined) return;
   const total = toShownAmount(value, definition).toFixed(currencyDecimalPlaces(definition));
   const style = styleFor(input.io, 'stdout', {});
-  run.aside(style, style.next('A real sale on the same visit asks the app:'));
+  run.hint(style, 'A real sale on the same visit asks the app:');
   run.aside(style, `  ${unbroken(input.command(`post /event/sale -d source=siren-cli -d externalId=real-sale-${id} -d total=${total} -d currency=${definition.code} -d trackingId=${String(opportunity)}`))}`.replace(/\u00a0/g, ' '));
 }
 

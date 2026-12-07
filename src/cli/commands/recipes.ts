@@ -253,7 +253,9 @@ function copySteps(run: CommandContext, out: Style, given: string, copies: reado
  * lists do (review round 1, C12, and round 2, C2-17).
  */
 function printReport(run: CommandContext, input: CommandInput, out: Style, report: Parameters<Style['report']>[0]): void {
-  const next = report.next ?? [];
+  // --quiet prints the result without its Next steps (UAT round 3). It used to print nothing from recipes preview.
+  const next = run.quiet ? [] : (report.next ?? []);
+  if (run.quiet) report = { ...report, next: [] };
   if (out.rich || next.length === 0) {
     run.print(out.report(report).replace(/\n$/, ''));
     return;
@@ -279,7 +281,6 @@ export async function recipesPreview(input: CommandInput): Promise<number> {
     run.print(JSON.stringify(preview, null, 2));
     return 0;
   }
-  if (input.values.quiet === true) return 0;
   const out = styleFor(input.io, 'stdout', input.values);
   const copies = await copiesOf(run, read.recipe);
   // Review round 4, C4-6: with no terminal to ask in, the step carries --yes, so it runs as printed.
@@ -420,7 +421,7 @@ export async function recipesApply(input: CommandInput): Promise<number> {
     if (json) run.print(JSON.stringify(job, null, 2));
     else {
       run.print(out.success(`Started importing ${out.bold(read.shown)} as ${job.jobId}.`));
-      run.print(out.next(`${out.command(run.command(`recipes status ${job.jobId}`))} shows how far it got.`));
+      if (!run.quiet) run.print(out.next(`${out.command(run.command(`recipes status ${job.jobId}`))} shows how far it got.`));
     }
     return 0;
   }
@@ -561,7 +562,7 @@ export async function recipesImports(input: CommandInput): Promise<number> {
   const out = styleFor(input.io, 'stdout', input.values);
   if (items.length === 0) {
     run.print(`No recipe imports in ${orgNamed(run.current())} yet.`);
-    run.print(out.next(`${out.command(run.command('recipes apply <file>'))} applies one.`));
+    if (!run.quiet) run.print(out.next(`${out.command(run.command('recipes apply <file>'))} applies one.`));
     return 0;
   }
   const width = out.rich ? Math.min(input.io.screen?.size?.columns ?? REPORT_WIDTH, REPORT_WIDTH) : Number.POSITIVE_INFINITY;
@@ -572,7 +573,7 @@ export async function recipesImports(input: CommandInput): Promise<number> {
   const rows = items.map((item) => [item.jobId, started(item.dateCreated), say(item.status), `${item.processedItems}/${item.totalItems}`, say(item.source?.fileName ?? item.source?.kind ?? '')]);
   for (const line of out.table(['ID', out.rich ? `STARTED (${zoneName(zone)})` : 'STARTED', 'STATUS', 'DONE', 'FROM'], rows, width)) run.print(line);
   // Through a pipe, standard output holds the table alone (review of PR 94).
-  hint(input, out, out.next(`${out.command(run.command(`recipes status ${items[0]!.jobId}`))} shows one.`));
+  run.hint(out, `${out.command(run.command(`recipes status ${items[0]!.jobId}`))} shows one.`);
   return 0;
 }
 
@@ -728,7 +729,7 @@ export async function recipesCatalog(input: CommandInput): Promise<number> {
     for (const line of out.table(['RECIPE', 'NAME', 'WHAT IT DOES', ...(someDontFit ? ['FITS'] : [])], rows, width)) run.print(line);
   }
   const first = catalog.recipes.find((entry) => entry.slug !== undefined || entry.id !== undefined);
-  if (first !== undefined) hint(input, out, out.next(`${out.command(run.command(`recipes show ${say(String(first.slug ?? first.id))} > recipe.json`))} saves one to edit and apply.`));
+  if (first !== undefined) run.hint(out, `${out.command(run.command(`recipes show ${say(String(first.slug ?? first.id))} > recipe.json`))} saves one to edit and apply.`);
   return 0;
 }
 
@@ -741,8 +742,15 @@ export function titleOf(entry: RecipeCatalogEntry): string {
 export function firstSentence(text: unknown): string {
   if (typeof text !== 'string') return '';
   const flat = text.replace(/\s+/g, ' ').trim();
-  const end = /[.!?](?=\s|$)/.exec(flat);
-  return end === null ? flat : flat.slice(0, end.index + 1);
+  // A stop inside brackets, or after e.g., i.e. or etc., ends no sentence (UAT round 3: "resolver key (e.g." was cut there).
+  let depth = 0;
+  for (let at = 0; at < flat.length; at++) {
+    const char = flat[at]!;
+    if (char === '(' || char === '[') depth++;
+    else if ((char === ')' || char === ']') && depth > 0) depth--;
+    else if (depth === 0 && /[.!?]/.test(char) && (at === flat.length - 1 || flat[at + 1] === ' ') && !/\b(?:e\.g|i\.e|etc|vs)$/i.test(flat.slice(0, at))) return flat.slice(0, at + 1);
+  }
+  return flat;
 }
 
 /** True when `given` names the entry: its id, as text or a number, or its slug. */

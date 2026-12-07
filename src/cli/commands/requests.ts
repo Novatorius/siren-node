@@ -346,7 +346,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     if (rows.length === 0) {
       if (appKey !== undefined) {
         run.aside(out, attention ? `No request of ${appKey} needs you.` : `No requests for ${appKey} yet.`);
-        run.aside(out, out.next(`${out.command(run.command(`apps requests --app ${appKey} --follow`))} watches for them.`));
+        run.hint(out, `${out.command(run.command(`apps requests --app ${appKey} --follow`))} watches for them.`);
       } else run.aside(out, attention ? `Nothing needs you in ${org}.` : `No requests in ${org} yet.`);
       return 0;
     }
@@ -385,7 +385,7 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     if (hidden > 0) run.aside(out, out.dim(`${hidden} older ${hidden === 1 ? 'request is' : 'requests are'} not shown. --json prints them all.`));
     const one = out.command(unbroken(run.command(`apps requests ${newest}`)));
     // Review round 5, C5-4: each command on its own line.
-    run.aside(out, out.next(`${one} shows ${attention ? 'it' : 'one'}.`));
+    run.hint(out, `${one} shows ${attention ? 'it' : 'one'}.`);
     const newestApp = appsById.get(rows.at(-1)!.appId);
     const resend = `${out.command(unbroken(run.command(`apps resend ${newest}`)))} ${rows.at(-1)!.sendCount === 0 ? 'sends it' : 'sends it again'}`;
     // Review round 8, C8-n3: Siren refuses to send an ask whose feature is archived, so the tip brings the feature back first.
@@ -399,15 +399,15 @@ export async function appsRequests(input: CommandInput): Promise<number> {
     // off, so the tip brings it back, then answers only an ask that needs a person, as Siren's next code says.
     if (attention && cantPay(newestStanding)) {
       const next = nextFor(newestStanding, rows.at(-1)!.status, holdsHeldAnswer(rows.at(-1)!));
-      for (const step of nextSteps(next, standings.get(rows.at(-1)!.id)!.program, newest, (words) => run.command(words), undefined, holdsHeldAnswer(rows.at(-1)!))) run.aside(out, out.next(stepLine(out, step)));
+      for (const step of nextSteps(next, standings.get(rows.at(-1)!.id)!.program, newest, (words) => run.command(words), undefined, holdsHeldAnswer(rows.at(-1)!))) run.hint(out, stepLine(out, step));
     }
-    if (attention && newestStanding === 'grouped' && holdsHeldAnswer(rows.at(-1)!)) run.aside(out, out.next(`${out.command(unbroken(run.command(`apps resend ${newest}`)))} applies the answer it holds now, or its refusal names the program to turn on.`));
-    if (gone && sirenCloses(rows.at(-1)!)) run.aside(out, out.next(`${out.command(unbroken(run.command(`apps close ${newest} --yes`)))} closes it.`));
+    if (attention && newestStanding === 'grouped' && holdsHeldAnswer(rows.at(-1)!)) run.hint(out, `${out.command(unbroken(run.command(`apps resend ${newest}`)))} applies the answer it holds now, or its refusal names the program to turn on.`);
+    if (gone && sirenCloses(rows.at(-1)!)) run.hint(out, `${out.command(unbroken(run.command(`apps close ${newest} --yes`)))} closes it.`);
     if (offered && newestApp?.status === 'active' && archived !== undefined) {
-      run.aside(out, out.next(`${out.command(unbroken(run.command('apps apply')))} brings back ${clean(archived.key)} once ${APP_FILE_NAME} names it again.`));
-      run.aside(out, out.next(`Then ${resend}.`));
-    } else if (offered && newestApp?.status === 'active') run.aside(out, out.next(`${resend}.`));
-    if (fromFile !== undefined) run.aside(out, out.next(`${out.command(run.command('apps requests --all'))} lists every app's.`));
+      run.hint(out, `${out.command(unbroken(run.command('apps apply')))} brings back ${clean(archived.key)} once ${APP_FILE_NAME} names it again.`);
+      run.hint(out, `Then ${resend}.`);
+    } else if (offered && newestApp?.status === 'active') run.hint(out, `${resend}.`);
+    if (fromFile !== undefined) run.hint(out, `${out.command(run.command('apps requests --all'))} lists every app's.`);
     if (missing.length > 0) run.aside(out, ['', ...missing].join('\n'));
     return 0;
   }

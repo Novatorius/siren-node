@@ -122,7 +122,7 @@ export async function appsInit(input: CommandInput): Promise<number> {
         // the features yet, and the tip names the command that lists the kinds a feature takes.
         `Add features in ${APP_FILE_NAME}. ${input.command('apps kinds')} lists the kinds.`,
       ],
-    });
+    }, values.quiet === true);
   return 0;
 }
 
@@ -431,7 +431,7 @@ export async function appsApply(input: CommandInput): Promise<number> {
       // Review round 2, C2-12: a fresh checkout matches Siren but holds no key, since the env file stays out of git.
       const current = plan.current;
       const tip = current === undefined || current === null ? undefined : await missingKeyTip(run, key, shortPath(io.cwd, envPath), envPath, current.apiKey !== null && current.apiKey !== undefined);
-      if (tip !== undefined) run.aside(out, out.next(tip));
+      if (tip !== undefined) run.hint(out, tip);
     }
     return 0;
   }
@@ -972,7 +972,7 @@ export async function appsDiff(input: CommandInput): Promise<number> {
   }
   printPlan(run, out, plan);
   // Through a pipe the hint goes to standard error, so standard output holds the plan alone (review round 2, C2-17).
-  run.aside(out, out.next(`${out.command(run.command(input.args[0] === undefined ? 'apps apply' : `apps apply ${plan.shown}`))} makes these changes.`));
+  run.hint(out, `${out.command(run.command(input.args[0] === undefined ? 'apps apply' : `apps apply ${plan.shown}`))} makes these changes.`);
   return 3;
 }
 
@@ -1044,7 +1044,7 @@ export async function appsScopes(input: CommandInput): Promise<number> {
   for (const line of out.table(['SCOPE', 'ALLOWS'], rows, widthOf(input, out))) run.print(line);
   // The review's question on two names for one event (review round 1): say which list each name goes in.
   run.aside(out, '');
-  run.aside(out, out.next(out.dim(`siren.app.json lists these under "scopes". An event: scope, such as event:sale, lets the key send that event to Siren. The events Siren sends your app have other names, such as sale.created, and go under "events", which ${unbroken(run.command('apps events'))} lists.`)));
+  run.hint(out, out.dim(`siren.app.json lists these under "scopes". An event: scope, such as event:sale, lets the key send that event to Siren. The events Siren sends your app have other names, such as sale.created, and go under "events", which ${unbroken(run.command('apps events'))} lists.`));
   return 0;
 }
 
@@ -1065,7 +1065,7 @@ export async function appsEvents(input: CommandInput): Promise<number> {
   const rows = catalog.map((entry) => [clean(entry.event), clean(entry.label)]);
   for (const line of out.table(['EVENT', 'MEANS'], rows, widthOf(input, out))) run.print(line);
   run.aside(out, '');
-  run.aside(out, out.next(out.dim(`siren.app.json lists these under "events", and Siren sends each to the app's url. Sending an event to Siren takes a scope with another name, such as event:sale for a sale, which goes under "scopes" and ${unbroken(run.command('apps scopes'))} lists.`)));
+  run.hint(out, out.dim(`siren.app.json lists these under "events", and Siren sends each to the app's url. Sending an event to Siren takes a scope with another name, such as event:sale for a sale, which goes under "scopes" and ${unbroken(run.command('apps scopes'))} lists.`));
   return 0;
 }
 
@@ -1142,7 +1142,7 @@ export async function appsList(input: CommandInput): Promise<number> {
   if (waiting.length === 1) attentionTip(run, out, waiting[0]!);
   else if (waiting.length > 1) {
     if (out.rich) run.print('');
-    run.aside(out, out.next(`${out.command(run.command('apps requests --attention'))} lists the requests that need you.`));
+    run.hint(out, `${out.command(run.command('apps requests --attention'))} lists the requests that need you.`);
   }
   return 0;
 }
@@ -1285,7 +1285,7 @@ export async function appsShow(input: CommandInput): Promise<number> {
   const unpicked = unpickedSummary(quiet.filter((item) => !told.includes(item)));
   const stillAsked = counted ? app.features.filter((item) => item.status === 'active' && recordsPicking(item) === 0 && asking(item) > 0) : [];
   if ((unpicked !== undefined || stillAsked.length > 0 || told.length > 0) && out.rich) run.print('');
-  if (unpicked !== undefined) run.aside(out, out.next(clean(unpicked)));
+  if (unpicked !== undefined) run.hint(out, clean(unpicked));
   for (const item of told) {
     const mine = tells.filter((tell) => tell.feature === item.ref);
     const one = mine.length === 1;
@@ -1301,7 +1301,7 @@ export async function appsShow(input: CommandInput): Promise<number> {
     const count = asking(item);
     // An incentive type's asks for programs that pay another way now are dropped by Siren (PR 1188's 289fa1603d).
     if (item.kind === 'incentiveType') {
-      run.aside(out, out.next(`No program pays through ${clean(item.key)} now, so Siren drops its ${count === 1 ? 'open ask' : `${count} open asks`}, and ${count === 1 ? 'that sale earns' : 'those sales earn'} nothing from the app.`));
+      run.hint(out, `No program pays through ${clean(item.key)} now, so Siren drops its ${count === 1 ? 'open ask' : `${count} open asks`}, and ${count === 1 ? 'that sale earns' : 'those sales earn'} nothing from the app.`);
       continue;
     }
     run.aside(
@@ -1412,7 +1412,7 @@ function widthOf(_input: CommandInput, style: Style): number {
 function attentionTip(run: CommandContext, out: Style, app: App): void {
   const count = attentionCount(app);
   if (out.rich) run.print('');
-  run.aside(out, out.next(`${out.command(run.command(`apps requests --app ${app.key} --attention`))} lists the ${count} that ${count === 1 ? 'needs' : 'need'} you.`));
+  run.hint(out, `${out.command(run.command(`apps requests --app ${app.key} --attention`))} lists the ${count} that ${count === 1 ? 'needs' : 'need'} you.`);
 }
 
 /** `siren apps on <key>`: turns the app on. */
@@ -1660,7 +1660,7 @@ export async function appsDelete(input: CommandInput): Promise<number> {
   if (envPath !== undefined) {
     const where = shortPath(io.cwd, envPath);
     try {
-      if (await dropEnvLines(envPath, ['SIREN_API_KEY', 'SIREN_SIGNING_SECRET'])) run.aside(out, out.next(`Took the revoked key and signing secret out of ${where}.`));
+      if (await dropEnvLines(envPath, ['SIREN_API_KEY', 'SIREN_SIGNING_SECRET'])) run.hint(out, `Took the revoked key and signing secret out of ${where}.`);
     } catch {
       run.aside(out, out.warning(`${where} still holds the revoked key and signing secret. Take out SIREN_API_KEY and SIREN_SIGNING_SECRET there.`));
     }
@@ -1790,7 +1790,7 @@ async function setStatus(input: CommandInput, status: 'active' | 'inactive'): Pr
       // Review round 5, C5-4: the command goes on its own line, whole, never inside wrapped words.
       const line = `${held === 1 ? '1 request waits' : `${held} requests wait`} for you, and turning it on doesn't send ${held === 1 ? 'it' : 'them'}.`;
       run.print(out.rich ? out.wrap('  ', line) : line);
-      run.aside(out, out.next(`${out.command(unbroken(run.command(`apps requests --app ${clean(app.key)} --attention`)))} lists ${held === 1 ? 'it' : 'them'}.`));
+      run.hint(out, `${out.command(unbroken(run.command(`apps requests --app ${clean(app.key)} --attention`)))} lists ${held === 1 ? 'it' : 'them'}.`);
     }
     return 0;
   }
@@ -1798,7 +1798,7 @@ async function setStatus(input: CommandInput, status: 'active' | 'inactive'): Pr
   // Review round 4, C4-7: the waiting line is part of the answer, so through a pipe it goes to standard output with it.
   if (words !== undefined) run.print(out.rich ? out.wrap('  ', words) : words);
   // Pass 3 re-check, should-fix 12: the command that undoes it goes on a tip, as other commands' do.
-  run.aside(out, out.next(`${out.command(run.command(`apps on ${clean(app.key)}`))} turns it back on.`));
+  run.hint(out, `${out.command(run.command(`apps on ${clean(app.key)}`))} turns it back on.`);
   return 0;
 }
 

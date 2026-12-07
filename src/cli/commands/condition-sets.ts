@@ -126,7 +126,8 @@ export function fieldRefusal(error: unknown, headline: string, help: string): un
 
 /** Lines for Next, printed to standard output in a terminal and to standard error through a pipe. */
 export function printNext(input: CommandInput, style: Style, next: readonly string[]): void {
-  if (next.length === 0) return;
+  // --quiet drops the Next steps, never the result (UAT round 3).
+  if (next.length === 0 || input.values.quiet === true) return;
   const err = styleFor(input.io, 'stderr', input.values);
   // A single step carries no number, as every other Next block (review round 1, C24, and round 2, C2-18).
   const lead = (at: number) => (next.length === 1 ? '  ' : `  ${at + 1}  `);

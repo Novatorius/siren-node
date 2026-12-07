@@ -90,12 +90,25 @@ describe('siren plan list, get and create', () => {
     expect(lines.slice(1)).toEqual(['programs.launchcheck: launchcheck needs description and incentiveResolverType.', 'programs.launchcheck.engagementTypes.0: 0 needs type.', 'programs.launchcheck.engagementTypes.0: 0 takes no engagementType.']);
   });
 
-  it('needs --live to save a plan on a live organization', async () => {
-    const h = harness([], { ...UTC, edition: 'production' });
-    h.signedIn({ [SANDBOX_BASE_URL]: session({ edition: 'production', baseUrl: SANDBOX_BASE_URL }) });
-    expect(await h.run(['plan', 'create', '--name', 'x'])).toBe(1);
-    expect(h.err()).toContain('--live');
-    expect(h.paths()).toEqual([]);
+  // UAT round 3: a plan only stages changes, so create, update and merge need no --live. Launch and delete still do.
+  it('saves, updates and merges a plan on a live organization without --live, and still asks for it to launch or delete one', async () => {
+    const live = (replies: Parameters<typeof harness>[0]) => {
+      const h = harness(replies, { ...UTC, edition: 'production' });
+      h.signedIn({ [SANDBOX_BASE_URL]: session({ edition: 'production', baseUrl: SANDBOX_BASE_URL }) });
+      return h;
+    };
+    const create = live([reply(201, plan({ version: 1 }))]);
+    expect(await create.run(['plan', 'create', '--name', 'x']), create.err()).toBe(0);
+    expect(create.paths()).toEqual(['POST /plans']);
+    const update = live([reply(200, plan()), reply(200, plan({ version: 3, name: 'y' }))]);
+    expect(await update.run(['plan', 'update', '7', '--name', 'y']), update.err()).toBe(0);
+    expect(update.paths()).toContain('PUT /plans/7');
+    for (const argv of [['plan', 'launch', '7', '--yes'], ['plan', 'delete', '7', '--yes']]) {
+      const h = live([]);
+      expect(await h.run(argv)).toBe(1);
+      expect(h.err()).toContain('--live');
+      expect(h.paths()).toEqual([]);
+    }
   });
 });
 
@@ -286,11 +299,19 @@ describe('siren plan simulate', () => {
     expect(JSON.parse(h.out())).toEqual(SIMULATION);
   });
 
-  it('sends --at as Siren reads it, and says the moment Siren judged the schedules at', async () => {
-    const h = signedIn([reply(200, plan()), reply(200, { ...SIMULATION, simulation: { ...SIMULATION.simulation, at: '2027-03-01T05:00:00Z' } })]);
+  // UAT round 3: Siren's steps say each schedule's date in the org's time zone, so the text prints no UTC moment of its own. --json keeps it.
+  it('sends --at as Siren reads it, leaves the UTC moment Siren echoes to --json, and prints the steps that date the schedules', async () => {
+    const step = { text: 'Spring Bonus Check is switched off on 2027-02-28, so it pays nothing. It switches on 2027-03-01.' };
+    const answer = { ...SIMULATION, simulation: { ...SIMULATION.simulation, at: '2027-03-01T05:00:00Z', steps: [step] } };
+    const h = signedIn([reply(200, plan()), reply(200, answer)]);
     expect(await h.run(['plan', 'simulate', '7', '--referred-by', 'maya', '--line', 'sku=TEE qty=1 price=8000 currency=USD', '--at', '2027-03-01T00:00:00-05:00']), h.err()).toBe(0);
     expect(bodyAt(h, 1).at).toBe('2027-03-01T00:00:00-05:00');
-    expect(h.out()).toContain('Schedules judged as of 2027-03-01T05:00:00Z.');
+    expect(h.out()).toContain(step.text);
+    expect(h.out()).not.toContain('2027-03-01T05:00:00Z');
+    expect(h.out()).not.toContain('judged');
+    const json = signedIn([reply(200, plan()), reply(200, answer)]);
+    expect(await json.run(['plan', 'simulate', '7', '--referred-by', 'maya', '--line', 'sku=TEE qty=1 price=8000 currency=USD', '--at', '2027-03-01T00:00:00-05:00', '--json']), json.err()).toBe(0);
+    expect(JSON.parse(json.out()).simulation.at).toBe('2027-03-01T05:00:00Z');
     const now = signedIn([reply(200, plan()), reply(200, SIMULATION)]);
     expect(await now.run(['plan', 'simulate', '7', '--referred-by', 'maya', '--line', 'sku=TEE qty=1 price=8000 currency=USD']), now.err()).toBe(0);
     expect(bodyAt(now, 1)).not.toHaveProperty('at');
