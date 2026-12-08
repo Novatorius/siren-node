@@ -21,6 +21,18 @@ export interface PlanSummary {
 export interface Plan extends PlanSummary {
   /** The recipe the plan launches, as recipe.schema.json describes. */
   document: Recipe;
+  /**
+   * What launch would refuse in the plan as saved, each at the path launch names, where a save, update or merge
+   * answers. A plan saves while it has problems, since people build it in pieces, and launch refuses until they're fixed.
+   */
+  problems?: PlanProblem[];
+}
+
+/** One thing launch would refuse in a plan: the recipe path, the record's key where there is one, and Siren's words. */
+export interface PlanProblem {
+  key?: string | null;
+  path: string;
+  message: string;
 }
 
 /** What `create()` sends: a name, and a recipe to start from if there is one. */

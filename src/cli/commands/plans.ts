@@ -244,14 +244,29 @@ export async function planCreate(input: CommandInput): Promise<number> {
   }
   const out = styleFor(input.io, 'stdout', input.values);
   run.report(out, {
-    headline: `Saved plan ${plan.id}, ${out.bold(say(plan.name))}, at version ${plan.version}. Nothing else changes until you launch it.`,
-    rows: [],
+    headline: `Saved plan ${plan.id}, ${out.bold(say(plan.name))}, at version ${plan.version}. Nothing else changes until you launch it.${launchWord(plan)}`,
+    rows: problemRows(plan),
     next: [
       { text: out.command(run.command(`plan merge ${plan.id} --catalog basic-affiliate-program`)), aside: 'adds a ready-made recipe' },
       { text: out.command(run.command(`plan changes ${plan.id}`)), aside: 'shows what launching it would change' },
     ],
   });
   return 0;
+}
+
+/**
+ * A row for each thing launch would refuse in a plan as Siren saved it, from the `problems` a save, update or merge
+ * answers with. The plan is saved either way, so these say what to fix before launch, not that the save failed.
+ */
+function problemRows(plan: Plan): Array<[string, string]> {
+  const problems = (Array.isArray(plan.problems) ? plan.problems : []).filter((one) => typeof one === 'object' && one !== null && say(one.message ?? '') !== '');
+  return problems.map((one, at) => [at === 0 ? "Can't launch" : '', say(one.path ?? '') === '' ? say(one.message) : `${say(one.path)}: ${say(one.message)}`]);
+}
+
+/** A headline's last sentence for a saved plan: that launch would refuse it yet, when Siren names problems. */
+function launchWord(plan: Plan): string {
+  const count = Array.isArray(plan.problems) ? plan.problems.length : 0;
+  return count === 0 ? '' : ` Launch would refuse it until ${count === 1 ? 'the problem below is' : `the ${count} problems below are`} fixed.`;
 }
 
 /** A word for a shell line, quoted when it holds anything but plain characters. */
@@ -295,7 +310,7 @@ export async function planUpdate(input: CommandInput): Promise<number> {
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);
-  run.report(out, { headline: `Saved plan ${plan.id}, ${out.bold(say(plan.name))}. It is now at version ${plan.version}.`, rows: [], next: [{ text: out.command(run.command(`plan changes ${plan.id}`)), aside: 'shows what launching it would change' }] });
+  run.report(out, { headline: `Saved plan ${plan.id}, ${out.bold(say(plan.name))}. It is now at version ${plan.version}.${launchWord(plan)}`, rows: problemRows(plan), next: [{ text: out.command(run.command(`plan changes ${plan.id}`)), aside: 'shows what launching it would change' }] });
   return 0;
 }
 
@@ -424,9 +439,9 @@ export async function planMerge(input: CommandInput): Promise<number> {
     const people = plan.document.collaborators;
     const person = typeof people === 'object' && people !== null && !Array.isArray(people) ? Object.keys(people)[0] : undefined;
     run.report(out, {
-      headline: `Merged ${out.bold(read.shown)} into plan ${id}. It is now at version ${plan.version}.`,
+      headline: `Merged ${out.bold(read.shown)} into plan ${id}. It is now at version ${plan.version}.${launchWord(plan)}`,
       // A clash answered "rename" gives the recipe's record a new key and keeps its name, so the plan can hold two of a name.
-      rows: sameNamesIn(plan.document).map((line) => ['Same name', line] as [string, string]),
+      rows: [...sameNamesIn(plan.document).map((line) => ['Same name', line] as [string, string]), ...problemRows(plan)],
       next: [
         { text: out.command(run.command(`plan changes ${id}`)), aside: 'shows what launching it would change' },
         ...(person === undefined ? [] : [{ text: out.command(run.command(`plan simulate ${id} --referred-by ${quoted(person)} --line "sku=TEE qty=1 price=8000"`)), aside: 'runs an $80.00 sale against it' }]),
@@ -576,6 +591,18 @@ function zoneOf(offset: string | undefined): string {
   const parts = offset === undefined || offset === 'Z' ? null : /^([+-])(\d\d):?(\d\d)$/.exec(offset);
   if (parts === null || (parts[2] === '00' && parts[3] === '00')) return 'UTC';
   return `UTC${parts[1]}${Number(parts[2])}${parts[3] === '00' ? '' : `:${parts[3]}`}`;
+}
+
+/**
+ * Lines of a change report wrapped to a terminal's width, each under its own indent with two more spaces for the lines
+ * it wraps onto, so a long line such as "Nobody this plan moves gets this email: ..." reads whole. Through a pipe
+ * nothing wraps.
+ */
+export function wrapped(out: { wrap(lead: string, text: string, indent?: string): string }, lines: string[]): string[] {
+  return lines.map((line) => {
+    const [, lead = '', text = ''] = /^(\s*)(.*)$/.exec(line) ?? [];
+    return text === '' ? line : out.wrap(lead, text, `${lead}  `);
+  });
 }
 
 /** A record's name in quotes, unless Siren already quotes part of it, as in: The "Welcome" email. */
@@ -768,7 +795,7 @@ async function printUndo(run: CommandContext, input: CommandInput, undo: PlanUnd
   }
   const report = await changesOf(run, undo.id);
   const lines = changeLines(report);
-  run.print(['', out.bold(lines[0]!), ...lines.slice(1)].join('\n'));
+  run.print(['', out.bold(lines[0]!), ...wrapped(out, lines.slice(1))].join('\n'));
   if (rows(report.problems).length === 0) run.hint(out, `${out.command(run.command(`plan launch ${undo.id} --version ${undo.version}`))} makes these changes, after asking.`);
   return 0;
 }
@@ -785,7 +812,7 @@ export async function planChanges(input: CommandInput): Promise<number> {
   }
   const out = styleFor(input.io, 'stdout', input.values);
   const lines = changeLines(report);
-  run.print([out.bold(lines[0]!), ...lines.slice(1)].join('\n'));
+  run.print([out.bold(lines[0]!), ...wrapped(out, lines.slice(1))].join('\n'));
   const problems = rows(report.problems);
   if (problems.length === 0 && changesNothing(report)) run.hint(out, `${out.command(run.command(`plan merge ${id} --catalog basic-affiliate-program`))} adds a ready-made recipe to it.`);
   else if (problems.length === 0) run.hint(out, `${out.command(run.command(`plan launch ${id}`))} makes these changes, after asking.`);

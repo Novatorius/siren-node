@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SANDBOX_BASE_URL } from '../src/http';
+import { runCli } from '../src/cli/run';
 import { connectionTrees, mermaidOf } from '../src/cli/commands/plan-preview';
 import { datedWhen } from '../src/cli/commands/plans';
 import { emailRows, madeRows, progressLine } from '../src/cli/commands/recipes';
@@ -743,5 +744,59 @@ describe('a launch summary lists the emails by what sent them', () => {
     const rows = emailRows({ emails: [{ email: 'Hi', audience: 'the collaborator', by: 'this import', now: 1, later: 0 }, { email: 'Hi', audience: 'admins', by: 'this import', now: 1, later: 0 }] });
     expect(rows).toEqual([['Emails', '"Hi" (the collaborator) 1 now · "Hi" (admins) 1 now, all by this import']]);
     expect(emailRows({ emails: [], emailNotes: [], emailRuns: [] })).toEqual([]);
+  });
+});
+
+// ayria/plans 9249182a80 and 8fd20cc8d3: a save answers with what launch would refuse, and the change report has two
+// long plain lines that must read whole.
+describe('a saved plan says what launch would refuse, and long report lines read whole', () => {
+  const PROBLEMS = [
+    { key: 'lastWeek', path: 'enrollers.lastWeek.conditionSetKey', message: 'The enroller names a condition set the plan neither makes nor names by targetId, so launch has nothing for it to watch.' },
+    { key: null, path: 'collaboratorGroups.circle.programKeys', message: 'No program in the plan has the key "summer".' },
+  ];
+
+  it('plan create, update and merge list each problem in full, after the saved line', async () => {
+    const created = signedIn([reply(201, plan({ id: 90, version: 1, problems: PROBLEMS }))]);
+    created.write('draft.json', JSON.stringify({ version: 1, name: 'Draft' }));
+    expect(await created.run(['plan', 'create', 'draft.json']), created.err()).toBe(0);
+    const out = created.out();
+    expect(out).toContain('Launch would refuse it until the 2 problems below are fixed.');
+    expect(out).toMatch(/Can't launch +enrollers\.lastWeek\.conditionSetKey: The enroller names a condition set the plan neither makes nor names by targetId, so launch has nothing for it to watch\.\n +collaboratorGroups\.circle\.programKeys: No program in the plan has the key "summer"\./);
+    const updated = signedIn([reply(200, plan({ id: 90, version: 2, problems: PROBLEMS.slice(1) }))]);
+    expect(await updated.run(['plan', 'update', '90', '--name', 'Draft two', '--version', '1']), updated.err()).toBe(0);
+    expect(updated.out()).toContain('Launch would refuse it until the problem below is fixed.');
+    expect(updated.out()).toContain('collaboratorGroups.circle.programKeys: No program in the plan has the key "summer".');
+    const catalog = { recipes: [{ id: 2117, title: 'Basic Affiliate Program', slug: 'basic-affiliate-program', description: 'Pays a partner.', fits: true, payload: JSON.stringify({ version: 1, name: 'Basic' }) }] };
+    const merged = signedIn([reply(200, catalog), reply(200, plan({ id: 90, version: 3, problems: PROBLEMS.slice(0, 1) }))]);
+    expect(await merged.run(['plan', 'merge', '90', '--catalog', 'basic-affiliate-program', '--version', '2']), merged.err()).toBe(0);
+    expect(merged.out()).toContain('enrollers.lastWeek.conditionSetKey: The enroller names a condition set');
+    const clean = signedIn([reply(201, plan({ id: 91, version: 1, problems: [] }))]);
+    clean.write('draft.json', JSON.stringify({ version: 1, name: 'Draft' }));
+    expect(await clean.run(['plan', 'create', 'draft.json']), clean.err()).toBe(0);
+    expect(clean.out()).not.toContain("Can't launch");
+  });
+
+  it('plan changes wraps a long line to the terminal under its indent, and cuts nothing', async () => {
+    const nobody = 'Nobody this plan moves gets this email: they join "R8 Summer Ambassadors", and it only sends for joining "R8 Summer 2027 Ambassador" directly.';
+    const report = {
+      planId: 53,
+      name: 'Live check r8',
+      counts: { new: 1, changed: 0, removed: 0, existing: 0, dated: 0, changes: 1 },
+      records: [{ kind: 'notification', key: 'welcome', name: 'Summer welcome', change: 'new', meta: [nobody] }],
+      links: [],
+      dated: [],
+      stale: [],
+      problems: [],
+      warnings: [],
+    };
+    const h = signedIn([reply(200, report)]);
+    const io = { ...h.io, stdoutTty: true, stderrTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } };
+    expect(await runCli(['plan', 'changes', '53'], io as never), h.err()).toBe(0);
+    const plain = h.out().replace(/\u001b\[[0-9;]*m/g, '');
+    const lines = plain.split('\n').filter((line) => line.trim() !== '');
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(80);
+    expect(plain.replace(/\s+/g, ' ')).toContain(nobody);
+    expect(lines.some((line) => line.startsWith('    Nobody this plan moves'))).toBe(true);
+    expect(lines.some((line) => /^ {6}\S/.test(line))).toBe(true);
   });
 });
