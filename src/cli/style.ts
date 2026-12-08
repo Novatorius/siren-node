@@ -403,7 +403,9 @@ export class Style {
     // and down to `least` until every other column is as narrow as it goes. Then `least` gives way too.
     let keepLeast = least.length > 0;
     while (total() > width) {
-      const floor = (column: number) => Math.min(natural[column]!, Math.max(visibleLength(headers[column] ?? ''), MIN_COLUMN, longestWord[column]!, keepLeast ? (least[column] ?? 0) : 0));
+      // A column with a `least` width breaks a word longer than it (round 10), so its longest word sets no floor.
+      const word = (column: number) => ((least[column] ?? 0) > 0 ? 0 : longestWord[column]!);
+      const floor = (column: number) => Math.min(natural[column]!, Math.max(visibleLength(headers[column] ?? ''), MIN_COLUMN, word(column), keepLeast ? (least[column] ?? 0) : 0));
       const candidates = widths.map((one, column) => [one - floor(column), column] as const).filter(([room]) => room > 0);
       if (candidates.length === 0 && keepLeast) {
         keepLeast = false;
@@ -414,7 +416,12 @@ export class Style {
       widths[widest] = Math.max(floor(widest), widths[widest]! - (total() - width));
     }
     const lines = (row: readonly string[]): string[] => {
-      const cells = row.map((cell, column) => (visibleLength(cell) <= widths[column]! ? [cell] : cell.includes('://') ? wrapPieces(cell, widths[column]!) : wrapWords(cell, widths[column]!)));
+      const cells = row.map((cell, column) => {
+        const width = widths[column]!;
+        if (visibleLength(cell) <= width) return [cell];
+        if (cell.includes('://')) return wrapPieces(cell, width);
+        return wrapWords((least[column] ?? 0) > 0 ? brokenWords(cell, width) : cell, width);
+      });
       const height = Math.max(1, ...cells.map((cell) => cell.length));
       return Array.from({ length: height }, (_, at) =>
         cells
@@ -504,6 +511,29 @@ export function printReport(io: Pick<CliIo, 'stdout' | 'stderr'>, out: Style, gi
  */
 function cellPieces(cell: string): Array<{ text: string; space: boolean }> {
   return cell.split(' ').flatMap((word, at) => (word.includes('://') ? word.split(/(?<=[/.])(?=[^/.])/) : [word]).map((text, part) => ({ text, space: at > 0 && part === 0 })));
+}
+
+/**
+ * `cell` with each word longer than `width` broken into pieces that fit, after a comma, colon or slash where one
+ * falls inside the width and at the width where none does, such as a record's raw JSON value in DETAILS (round 10).
+ */
+function brokenWords(cell: string, width: number): string {
+  return cell
+    .split(' ')
+    .map((word) => {
+      if (visibleLength(word) <= width || word.includes('\u001b')) return word;
+      const pieces: string[] = [];
+      let rest = word;
+      while (rest.length > width) {
+        const head = rest.slice(0, width);
+        const at = Math.max(head.lastIndexOf(','), head.lastIndexOf(':'), head.lastIndexOf('/'));
+        const cutAt = at > 0 ? at + 1 : width;
+        pieces.push(rest.slice(0, cutAt));
+        rest = rest.slice(cutAt);
+      }
+      return [...pieces, rest].filter((piece) => piece !== '').join(' ');
+    })
+    .join(' ');
 }
 
 /** A cell that holds an address, wrapped to `width` at spaces and after slashes and dots. A piece wider than `width` keeps its own line. */

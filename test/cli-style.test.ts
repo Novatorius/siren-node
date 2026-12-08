@@ -177,6 +177,15 @@ describe('style: tables', () => {
     expect(tight.slice(1).map((line) => line.slice(start)).join(' ')).toBe(sentences[0]![1]);
   });
 
+  it('breaks a word longer than a `least` column after a comma or colon, so a raw JSON value keeps the table in the width (round 10)', () => {
+    const json = [['changed', 'Scope: {"dimension":"programs","records":[61]} to {"dimension":"programs","records":["bonus"]}']];
+    const lines = rich.table(['CHANGE', 'DETAILS'], json, 40, [0, 30]);
+    for (const line of lines) expect(visibleLength(line)).toBeLessThanOrEqual(40);
+    const start = lines[0]!.replace(/\u001b\[[\d;]*m/g, '').indexOf('DETAILS');
+    expect(lines.slice(1).map((line) => line.slice(start)).join('').replace(/\s+/g, '')).toBe(json[0]![1]!.replace(/\s+/g, ''));
+    expect(lines.length).toBeGreaterThan(2);
+  });
+
   it('never narrows a column below its longest word, so a key with no spaces keeps the columns after it in line', () => {
     const keys = [
       ['acme-crm', 'on', 'a short address'],

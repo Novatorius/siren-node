@@ -917,8 +917,8 @@ describe('three new server outputs read in full and wrapped (round 9)', () => {
     fits(out);
     const lines = out.split('\n');
     expect(lines.find((line) => line.startsWith('    Pia and Teo get this email twice:'))).toBeDefined();
-    expect(lines.filter((line) => /^ {6}(To send it once, |Or )/.test(line))).toHaveLength(3);
-    expect(out.replace(/\s+/g, ' ')).toContain(TWICE);
+    expect(lines.filter((line) => /^ {6}- (To send it once, |Or )/.test(line))).toHaveLength(3);
+    expect(out.replace(/\s+- /g, ' ').replace(/\s+/g, ' ')).toContain(TWICE);
     // The changed email's fields, then the email as it will read.
     expect(out.replace(/\s+/g, ' ')).toContain('Scope: Every program, distributor and group to Programs: Live crew bonus');
     expect(out.replace(/\s+/g, ' ')).toContain('Subject: How is it going? to How is it going, {collaborator.nickname}?');

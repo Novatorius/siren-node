@@ -612,13 +612,14 @@ function nameInQuotes(name: string): string {
 
 /**
  * A record's line from the change report, under its record. An email two joins send names who gets it twice, then up
- * to three ways to send it once ("To send it once, …", "Or …"), and each way goes on its own line under the warning so
- * it reads as a choice (round 9).
+ * to three ways to send it once ("To send it once, …", "Or …"), and each way goes on its own dashed line under the
+ * warning so it reads as a choice (round 9).
  */
 function metaLines(meta: string): string[] {
   if (!/ this email twice: /.test(meta)) return [`    ${meta}`];
   const [warning = meta, ...fixes] = meta.split(/(?<=\.) (?=To send it once, |Or )/);
-  return [`    ${warning}`, ...fixes.map((fix) => `      ${fix}`)];
+  // A dash marks each way, so its wrapped lines, two spaces further in, never read as more of the warning.
+  return [`    ${warning}`, ...fixes.map((fix) => `      - ${fix}`)];
 }
 
 export function changeLines(report: PlanChanges): string[] {
