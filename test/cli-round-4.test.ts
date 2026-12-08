@@ -363,6 +363,23 @@ describe("a plan's emails, as each person would read them", () => {
     expect(emails.slice(tags).join(' ').replace(/\s+/g, ' ')).toContain("Every other merge tag shows this organization's own value.");
   });
 
+  it("prints Siren's sampleNote when it sends one, and the tool's own sentence only when it doesn't (round 11)", async () => {
+    const note = 'Sample values fill {collaborator.referral_link} and {links.portal}, since Jun Park has none until the plan launches. Every other merge tag shows this organization\'s own value.';
+    const record = EMAIL_CHANGES.records[0]!;
+    const withNote = { ...EMAIL_CHANGES, records: [{ ...record, email: { ...record.email, sampleNote: note } }] };
+    const h = signedIn([reply(200, withNote)]);
+    expect(await h.run(['plan', 'changes', '49']), h.err()).toBe(0);
+    expect(h.out()).toContain(`\n    ${note}`);
+    expect(h.out()).not.toContain('since nobody is named yet');
+    const preview = signedIn([reply(200, withNote), reply(200, plan({ id: 49, version: 1 }))]);
+    expect(await preview.run(['plan', 'preview', '49']), preview.err()).toBe(0);
+    expect(preview.out()).toContain(note);
+    // An older Siren sends sampleTags alone, and the tool words them.
+    const older = signedIn([reply(200, EMAIL_CHANGES)]);
+    expect(await older.run(['plan', 'changes', '49']), older.err()).toBe(0);
+    expect(older.out()).toContain(tagsLine);
+  });
+
   it('prints nothing more for a record with no sample', async () => {
     const { email: _email, ...bare } = EMAIL_CHANGES.records[0]!;
     const h = signedIn([reply(200, { ...EMAIL_CHANGES, records: [bare] })]);

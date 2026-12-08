@@ -554,7 +554,8 @@ export function countsLine(report: PlanChanges): string | undefined {
  * A notification's email as the person would read it, from the sample Siren
  * draws into its change record (`email`: subject, preview line, text and the
  * merge tags it filled with sample values), indented by `indent`, then one
- * line naming those sample tags. A test agent asked to show every email as
+ * line naming those sample tags: Siren's `sampleNote`, or the tool's own
+ * sentence from `sampleTags` when an older Siren sends none. A test agent asked to show every email as
  * each person gets it found no way to (UAT round 5). Empty when the record
  * carries no sample.
  */
@@ -567,6 +568,12 @@ export function emailLines(email: unknown, indent: string): string[] {
   if (typeof sample.previewLine === 'string' && sample.previewLine !== '') lines.push(`${inner}Preview: ${say(sample.previewLine)}`);
   if (typeof sample.text === 'string' && sample.text !== '') {
     lines.push('', ...sample.text.split(/\r?\n/).map((line) => (say(line).trim() === '' ? '' : `${inner}${say(line)}`)), '');
+  }
+  // Siren words which merge tags hold sample values, and why, such as "since Jun Park has none until the plan launches".
+  // A Siren older than sampleNote gets the tool's own sentence.
+  if (typeof sample.sampleNote === 'string' && sample.sampleNote.trim() !== '') {
+    lines.push(`${indent}${say(sample.sampleNote.trim())}`);
+    return lines;
   }
   const tags = Array.isArray(sample.sampleTags) ? sample.sampleTags.filter((tag): tag is string => typeof tag === 'string' && tag !== '') : [];
   lines.push(
