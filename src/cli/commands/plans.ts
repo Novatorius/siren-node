@@ -811,6 +811,17 @@ export async function planSimulate(input: CommandInput): Promise<number> {
   const people = typeof plan.document.collaborators === 'object' && plan.document.collaborators !== null && !Array.isArray(plan.document.collaborators) ? (plan.document.collaborators as Record<string, unknown>) : {};
   const keyOf = (given: string) => (Object.prototype.hasOwnProperty.call(people, given) ? given : undefined);
   if (input.args[1] === undefined && !SCENARIO_FLAGS.some((flag) => input.values[flag] !== undefined)) {
+    // A plan with no program it keeps, such as an undo plan, pays no one, so a sale has nothing to show (round 8).
+    if (!paysAnyone(plan.document)) {
+      const said = `Plan ${id} pays no one: its recipe makes or keeps no program, so there's nothing to simulate.`;
+      if (input.values.json === true) run.print(JSON.stringify({ planId: id, simulated: false, reason: said }, null, 2));
+      else {
+        const out = styleFor(input.io, 'stdout', input.values);
+        run.print(said);
+        run.hint(out, `${out.command(run.command(`plan changes ${id}`))} shows what launching it would change.`);
+      }
+      return 0;
+    }
     const first = Object.keys(people)[0];
     throw new CliUsageError(`Give a scenario file, or describe a sale with --referred-by and --line, such as --referred-by ${first ?? '<id>'} --line "sku=TEE qty=1 price=8000".`);
   }
@@ -854,6 +865,13 @@ export async function planSimulate(input: CommandInput): Promise<number> {
   if (notes.length > 0) lines.push('', ...notes.map((note) => out.dim(out.wrap('', say(note), ''))));
   run.print(lines.join('\n'));
   return 0;
+}
+
+/** True when a plan's recipe makes a program, or names one the organization has without removing it. Only a program pays. */
+function paysAnyone(document: Record<string, unknown>): boolean {
+  const programs = document.programs;
+  if (typeof programs !== 'object' || programs === null) return false;
+  return Object.values(programs as Record<string, unknown>).some((entry) => typeof entry === 'object' && entry !== null && (entry as Record<string, unknown>).remove !== true);
 }
 
 /** True when a change report makes, changes and removes no record, and dates and links none. */

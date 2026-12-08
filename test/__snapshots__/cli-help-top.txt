@@ -1,4 +1,4 @@
-Declare Siren apps, and watch and answer what Siren sends them.
+Set up and change Siren's affiliate programs, plans and people, and its apps.
 
 USAGE
   siren <command> [flags]
@@ -19,13 +19,14 @@ PLANS
   plan preview        Lay out a plan as tables and a graph
   plan simulate       Show what a sale would pay under a plan
   plan launch         Show the changes, ask, then launch a plan
-  plan undo           Undo, roll back or reverse a launch or import
+  plan undo           Undo, roll back or reverse a plan's launch
   plan delete         Delete a saved plan
 
   A launch can be undone: siren plan undo <id> saves a plan that rolls back what
-  launching plan <id> made and changed. A plan also changes or removes what is
-  there by naming a record by targetId with changes or remove: true, and siren
-  plan --help shows an example.
+  launching plan <id> made and changed. siren recipes imports lists what ran,
+  newest first, and siren recipes undo <import id> undoes one. A plan also
+  changes or removes what is there by naming a record by targetId with changes
+  or remove: true, and siren plan --help shows an example.
 
 RECIPES
   recipes preview     Show what a recipe would make

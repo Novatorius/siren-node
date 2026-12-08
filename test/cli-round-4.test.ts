@@ -530,7 +530,7 @@ describe('an import a plan launched names the plan and the command that undoes i
     expect(listed[1].undo).toBeUndefined();
     const plain = signedIn([reply(200, { items: [importDetail()] })]);
     expect(await plain.run(['recipes', 'imports']), plain.err()).toBe(0);
-    expect(plain.err()).toContain('siren recipes undo <import id> undoes, rolls back or reverses an import.');
+    expect(plain.err()).toContain('siren recipes undo job7f3a undoes, rolls back or reverses the newest finished one.');
   });
 
   it('help finds plan undo by undo, roll back and reverse, and the root help lists the plans second', async () => {
@@ -544,7 +544,7 @@ describe('an import a plan launched names the plan and the command that undoes i
     expect(text.indexOf('PLANS')).toBeGreaterThan(text.indexOf('GETTING STARTED'));
     expect(text.indexOf('PLANS')).toBeLessThan(text.indexOf('RECIPES'));
     expect(text.indexOf('PLANS')).toBeLessThan(text.indexOf('APPS'));
-    expect(text).toContain('plan undo           Undo, roll back or reverse a launch or import');
+    expect(text).toContain("plan undo           Undo, roll back or reverse a plan's launch");
     expect(text.replace(/\s+/g, ' ')).toContain('A launch can be undone: siren plan undo <id> saves a plan that rolls back what launching plan <id> made and changed.');
   });
 });
@@ -649,5 +649,56 @@ describe('siren recipes undo, and what recipes status says about undoing', () =>
     const root = harness([]);
     expect(await root.run(['--help'])).toBe(0);
     expect(root.out()).toContain('recipes undo        Undo, roll back or reverse an import');
+  });
+});
+
+// Round 8 follow-ups: what a stranger types to take back what ran, and help that says what the tool is for.
+describe('a stranger who wants to roll back what just happened', () => {
+  it.each([['undo'], ['rollback'], ['revert'], ['roll', 'back']])('siren %s points at recipes imports and recipes undo', async (...words) => {
+    const h = harness([]);
+    expect(await h.run(words)).toBe(2);
+    expect(h.err().replace(/\s+/g, ' ')).toContain('To undo, roll back or reverse what ran, siren recipes imports lists the imports, newest first, and siren recipes undo <import id> undoes one.');
+  });
+
+  it('reads in the root help what the tool is for, and both steps under the plans', async () => {
+    const h = harness([]);
+    expect(await h.run(['--help'])).toBe(0);
+    const text = h.out();
+    expect(text.split('\n')[0]).toBe("Set up and change Siren's affiliate programs, plans and people, and its apps.");
+    expect(text.replace(/\s+/g, ' ')).toContain('siren recipes imports lists what ran, newest first, and siren recipes undo <import id> undoes one.');
+    const recipesHelp = harness([]);
+    expect(await recipesHelp.run(['recipes', '--help'])).toBe(0);
+    expect(recipesHelp.out().replace(/\s+/g, ' ')).toContain('follow its import, undo it, and export');
+  });
+
+  it('recipes imports shows - in DONE for an import that counted nothing, not 0/0', async () => {
+    const h = signedIn([reply(200, { items: [importDetail({ jobId: 'job9', totalItems: 0, processedItems: 0, perStanzaTotals: [], perStanzaProcessed: [] }), importDetail()] })]);
+    expect(await h.run(['recipes', 'imports']), h.err()).toBe(0);
+    const lines = h.out().split('\n');
+    expect(lines[1]!.split('\t')[3]).toBe('-');
+    expect(lines[2]!.split('\t')[3]).toBe('2/2');
+    expect(h.err()).toContain('siren recipes undo job9 undoes, rolls back or reverses the newest finished one.');
+  });
+});
+
+describe('siren plan simulate on a plan that pays no one', () => {
+  // Undo plan 59 on PR 1300: it trashes one person and names no program.
+  const UNDO_PLAN = plan({ id: 59, name: 'Undo "Join check person"', document: { version: 1, name: 'Undo "Join check person"', collaborators: { jordan: { targetId: 536, remove: true } }, programs: { gone: { targetId: 150, remove: true } } } });
+
+  it('says there is nothing to simulate and exits 0, in words and as JSON', async () => {
+    const h = signedIn([reply(200, UNDO_PLAN)]);
+    expect(await h.run(['plan', 'simulate', '59']), h.err()).toBe(0);
+    expect(h.out()).toContain("Plan 59 pays no one: its recipe makes or keeps no program, so there's nothing to simulate.");
+    expect(h.paths()).toEqual(['GET /plans/59']);
+    const json = signedIn([reply(200, UNDO_PLAN)]);
+    expect(await json.run(['plan', 'simulate', '59', '--json']), json.err()).toBe(0);
+    expect(JSON.parse(json.out())).toMatchObject({ planId: 59, simulated: false });
+  });
+
+  it('still asks for a scenario when the plan has a program', async () => {
+    const paying = plan({ id: 7, document: { version: 1, name: 'Pays', programs: { bonus: { name: 'Bonus' } } } });
+    const h = signedIn([reply(200, paying)]);
+    expect(await h.run(['plan', 'simulate', '7'])).toBe(2);
+    expect(h.err()).toContain('Give a scenario file');
   });
 });

@@ -1049,7 +1049,7 @@ const SPECS: Record<Command, CommandSpec> = {
     summary:
       "Undo, roll back or reverse a launch: save a new draft plan that takes away what launching plan <id> made and puts back what it changed, then show what launching that would change. It works after launch deleted the plan: recipes imports and recipes status name the plan. To start from an import, run recipes undo <importId>. Nothing in the organization changes until you launch the new plan.",
     group: 'Plans',
-    short: 'Undo, roll back or reverse a launch or import',
+    short: "Undo, roll back or reverse a plan's launch",
     options: { json: { type: 'boolean' } },
     flags: { json: ['--json', 'Print the new plan, with its recipe and notices, as JSON'] },
     examples: ['siren plan undo 3'],
@@ -1325,7 +1325,7 @@ function learnMore(style: Style, perCommand: boolean): string[] {
 /** The text `siren --help` prints, modeled on gh's help. */
 function helpText(style: Style): string {
   return [
-    'Declare Siren apps, and watch and answer what Siren sends them.',
+    "Set up and change Siren's affiliate programs, plans and people, and its apps.",
     '',
     ...section(style, 'Usage', ['  siren <command> [flags]']),
     ...GROUPS.flatMap((group) =>
@@ -1363,7 +1363,7 @@ const GROUP_WORDS = ['apps', 'logs', 'sandbox', 'recipes', 'plan', 'condition-se
 /** The text `siren recipes` prints: what recipes are for, and the commands. */
 function recipesHelpText(style: Style): string {
   return [
-    ...wrap("Preview and apply a recipe, a file that sets up programs, groups and people at once, follow its import, and export this organization's setup as one. Needs siren login: an API key can't use recipes yet.", style.width),
+    ...wrap("Preview and apply a recipe, a file that sets up programs, groups and people at once, follow its import, undo it, and export this organization's setup as one. Needs siren login: an API key can't use recipes yet.", style.width),
     '',
     ...section(style, 'Usage', ['  siren recipes <command> [flags]']),
     ...section(style, 'Recipes', commandRows(style, COMMANDS.filter((command) => command.startsWith('recipes ')))),
@@ -1372,7 +1372,7 @@ function recipesHelpText(style: Style): string {
 }
 
 /** The note under siren --help's plan commands. */
-const PLAN_NOTE = 'A launch can be undone: siren plan undo <id> saves a plan that rolls back what launching plan <id> made and changed. A plan also changes or removes what is there by naming a record by targetId with changes or remove: true, and siren plan --help shows an example.';
+const PLAN_NOTE = 'A launch can be undone: siren plan undo <id> saves a plan that rolls back what launching plan <id> made and changed. siren recipes imports lists what ran, newest first, and siren recipes undo <import id> undoes one. A plan also changes or removes what is there by naming a record by targetId with changes or remove: true, and siren plan --help shows an example.';
 
 /** What `siren sandbox`, `siren logs`, `siren condition-sets` and `siren enrollers` print alone: what they are, and their commands. */
 const GROUP_SUMMARIES = {
@@ -1710,6 +1710,8 @@ export async function runCli(given: readonly string[], io: CliIo): Promise<numbe
     let error = caught;
     const style = styleFor(io, 'stderr', { json: argv.includes('--json') });
     if (error instanceof CommandUnknown) {
+      // Round 8: someone who types the word for what they want to do is shown the two steps that do it.
+      const undoWord = error.group === 'siren' && UNDO_WORDS.test(error.word);
       // Catalog mockup 5: the word in bold, the nearest command, and where help is. No usage block.
       // Siren lists no documentation pages, so `siren docs list` says how to find a slug (UAT round 3).
       const help =
@@ -1717,7 +1719,9 @@ export async function runCli(given: readonly string[], io: CliIo): Promise<numbe
           ? 'siren apps --help lists the app commands.'
           : error.word === 'docs'
             ? `siren docs get <slug> reads one page. ${docs.SLUG_WORDS} siren --help lists the rest.`
-            : 'siren --help lists them.';
+            : undoWord
+              ? UNDO_HELP
+              : 'siren --help lists them.';
       if (!style.rich) {
         io.stderr(`siren: ${error.message}\n${help}\n`);
         return 2;
@@ -1726,6 +1730,8 @@ export async function runCli(given: readonly string[], io: CliIo): Promise<numbe
       const lines = [style.failure(`${error.group} has no command ${style.bold(`"${error.word}"`)}.`)];
       if (error.guesses.length > 0) {
         lines.push(style.wrap('  ', help), style.wrap(`${style.green('›')} `, `Did you mean ${error.guesses.map((one) => style.command(`siren ${one}`)).join(' or ')}?`));
+      } else if (undoWord) {
+        lines.push(style.wrap('  ', help), style.wrap(`${style.green('›')} `, `Run ${style.command('siren recipes imports')} to find what ran.`));
       } else {
         lines.push(style.wrap('  ', 'The tool knows no command by that name.'), style.wrap(`${style.green('›')} `, `Run ${style.command(help.split(' lists')[0]!)} to list them.`));
       }
@@ -1875,6 +1881,10 @@ function asRefusal(error: unknown, baseUrl: string | undefined, typed: { name: s
     detail,
   });
 }
+
+/** Words someone types to take back what ran, such as `siren undo` or `siren roll back`. */
+const UNDO_WORDS = /^(?:undo|rollback|roll-back|roll|revert|reverse|rewind)$/i;
+const UNDO_HELP = 'To undo, roll back or reverse what ran, siren recipes imports lists the imports, newest first, and siren recipes undo <import id> undoes one.';
 
 /** A command name the tool does not know, with the group it was typed in and the nearest real commands. */
 class CommandUnknown extends CliUsageError {

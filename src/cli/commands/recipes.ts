@@ -756,14 +756,18 @@ export async function recipesImports(input: CommandInput): Promise<number> {
   // the zone, and a pipe gets ISO 8601 with its offset, which sorts and compares.
   const zone = input.io.env.TZ;
   const started = (value: unknown) => (out.rich ? (typeof value === 'string' ? stamp(value, zone, input.io.now()) : say(value)) : (isoTime(value) ?? say(value)));
-  const rows = items.map((item) => [item.jobId, started(item.dateCreated), say(item.status), `${item.processedItems}/${item.totalItems}`, launchedBy(item) !== undefined ? `plan ${launchedBy(item)}` : say(item.source?.fileName ?? item.source?.kind ?? '')]);
+  // An import that only removes records counts nothing, so 0/0 would read as one that did nothing (round 8).
+  const rows = items.map((item) => [item.jobId, started(item.dateCreated), say(item.status), item.totalItems === 0 && item.status === 'complete' ? '-' : `${item.processedItems}/${item.totalItems}`, launchedBy(item) !== undefined ? `plan ${launchedBy(item)}` : say(item.source?.fileName ?? item.source?.kind ?? '')]);
   for (const line of out.table(['ID', out.rich ? `STARTED (${zoneName(zone)})` : 'STARTED', 'STATUS', 'DONE', 'FROM'], rows, width)) run.print(line);
   // Through a pipe, standard output holds the table alone (review of PR 94).
   run.hint(out, `${out.command(run.command(`recipes status ${items[0]!.jobId}`))} shows one.`);
   // A reader who wants to roll an import back looks here first (test agents, round 7).
   const launched = items.find((item) => item.status === 'complete' && launchedBy(item) !== undefined && undoRefused(item) === undefined);
   if (launched !== undefined) run.hint(out, `${out.command(run.command(`plan undo ${launchedBy(launched)}`))} undoes, rolls back or reverses the launch of plan ${launchedBy(launched)}.`);
-  else run.hint(out, `${out.command(run.command('recipes undo <import id>'))} undoes, rolls back or reverses an import.`);
+  else {
+    const newest = items.find((item) => item.status === 'complete');
+    run.hint(out, newest === undefined ? `${out.command(run.command('recipes undo <import id>'))} undoes, rolls back or reverses a finished import.` : `${out.command(run.command(`recipes undo ${newest.jobId}`))} undoes, rolls back or reverses the newest finished one.`);
+  }
   return 0;
 }
 
