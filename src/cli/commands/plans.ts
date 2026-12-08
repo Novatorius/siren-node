@@ -525,6 +525,33 @@ export function countsLine(report: PlanChanges): string | undefined {
  * records connect, and what stops a launch. The words follow `wp siren plan
  * changes`.
  */
+/**
+ * A notification's email as the person would read it, from the sample Siren
+ * draws into its change record (`email`: subject, preview line, text and the
+ * merge tags it filled with sample values), indented by `indent`, then one
+ * line naming those sample tags. A test agent asked to show every email as
+ * each person gets it found no way to (UAT round 5). Empty when the record
+ * carries no sample.
+ */
+export function emailLines(email: unknown, indent: string): string[] {
+  if (typeof email !== 'object' || email === null || Array.isArray(email)) return [];
+  const sample = email as Record<string, unknown>;
+  const lines = [`${indent}The email, as it would arrive:`];
+  const inner = `${indent}  `;
+  if (typeof sample.subject === 'string') lines.push(`${inner}Subject: ${say(sample.subject)}`);
+  if (typeof sample.previewLine === 'string' && sample.previewLine !== '') lines.push(`${inner}Preview: ${say(sample.previewLine)}`);
+  if (typeof sample.text === 'string' && sample.text !== '') {
+    lines.push('', ...sample.text.split(/\r?\n/).map((line) => (say(line).trim() === '' ? '' : `${inner}${say(line)}`)), '');
+  }
+  const tags = Array.isArray(sample.sampleTags) ? sample.sampleTags.filter((tag): tag is string => typeof tag === 'string' && tag !== '') : [];
+  lines.push(
+    tags.length === 0
+      ? `${indent}Every merge tag in it shows this organization's own value.`
+      : `${indent}Sample values fill ${tags.map((tag) => `{${say(tag)}}`).join(', ')}, since nobody is named yet. Every other merge tag shows this organization's own value.`,
+  );
+  return lines;
+}
+
 export function changeLines(report: PlanChanges): string[] {
   const lines = [`Plan${typeof report.planId === 'number' ? ` ${report.planId}` : ''}: ${say(report.name) || 'Untitled'}`];
   const counted = countsLine(report);
@@ -543,6 +570,7 @@ export function changeLines(report: PlanChanges): string[] {
     for (const field of rows(record.fields)) lines.push(`    ${say(field.label)}: ${say(field.was)} to ${say(field.now)}`);
     for (const meta of Array.isArray(record.meta) ? record.meta : []) if (typeof meta === 'string' && meta !== '') lines.push(`    ${say(meta)}`);
     if (typeof record.removes === 'string' && record.removes !== '') lines.push(`    ${say(record.removes)}`);
+    lines.push(...emailLines(record.email, '    '));
   }
   // Links and dates name records by key, and a person knows them by name. A key two records share keeps the key, and a
   // name two records share carries the key beside it.

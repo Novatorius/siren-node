@@ -4,7 +4,7 @@ import type { CommandInput } from '../context';
 import { styleFor, visibleLength } from '../style';
 import type { Style } from '../style';
 import { CliUsageError } from '../targets';
-import { changesNothing, changesOf, countsLine, kindOf, nameKey, planIdOf, rows, sameNameNotices, say, sharedNames } from './plans';
+import { changesNothing, changesOf, countsLine, emailLines, kindOf, nameKey, planIdOf, rows, sameNameNotices, say, sharedNames } from './plans';
 
 /*
  * `siren plan preview <id>`: a plan's change report laid out to read at a
@@ -265,6 +265,13 @@ export async function planPreview(input: CommandInput): Promise<number> {
       return shared.has(nameKey(record)) ? `${say(record.name)}, key ${key}` : say(record.name) || key;
     };
     lines.push('', heading('Schedule'), ...out.table(['WHEN', 'RECORD', 'WHAT'], dated.map((entry) => [whenText(say(entry.at)), named(say(entry.key)), say(entry.text)]), out.rich ? out.width : Number.POSITIVE_INFINITY));
+  }
+
+  // Each email as the person would read it, from the sample Siren draws into the change report (UAT round 5).
+  const emails = records.filter((record) => typeof record.email === 'object' && record.email !== null);
+  if (emails.length > 0) {
+    lines.push('', heading(`Emails (${emails.length})`));
+    emails.forEach((record, at) => lines.push(...(at === 0 ? [] : ['']), `  ${say(record.name) || say(record.key)}`, ...emailLines(record.email, '    ')));
   }
 
   for (const [section, title, extra] of [

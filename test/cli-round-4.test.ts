@@ -272,3 +272,85 @@ describe('a launch summary lists what the import removed', () => {
     expect(mapped.out()).toMatch(/Removed +group 64 · Undo check group/);
   });
 });
+
+// GET /plans/49/changes on PR 1300, for a plan with one email: Siren draws a sample of it into the record's email.
+const EMAIL_CHANGES = {
+  "planId": 49,
+  "name": "Email sample check",
+  "description": "One email, to read its sample.",
+  "url": "/plans/49",
+  "counts": {
+    "new": 1,
+    "changed": 0,
+    "removed": 0,
+    "existing": 0,
+    "dated": 0,
+    "changes": 1
+  },
+  "records": [
+    {
+      "kind": "notification",
+      "key": "welcomeNote",
+      "name": "When a collaborator joins more programs, notify the collaborator",
+      "change": "new",
+      "meta": [
+        "Subject: Welcome to {org.name}, {collaborator.nickname}",
+        "Sends when a collaborator joins a program, distributor or group",
+        "Goes to the collaborator it is about",
+        "Sends for every program, distributor and group"
+      ],
+      "email": {
+        "subject": "Welcome to UAT Organization, Sam",
+        "previewLine": "You joined UAT Organization.",
+        "text": "Hi Sam,\n\nThanks for joining UAT Organization. Your link is ready.\n\nSee you soon.\n\n--\nSiren sent this email about your UAT Organization programs to you@example.com.\nChange which emails you get: https://siren-pr-1300-cloud.tunnel.novatori.us/u/sample",
+        "sampleTags": [
+          "collaborator.nickname"
+        ]
+      }
+    }
+  ],
+  "links": [],
+  "dated": [],
+  "stale": [],
+  "problems": [],
+  "warnings": [],
+  "launch": null,
+  "simulation": null
+};
+
+describe("a plan's emails, as each person would read them", () => {
+  const sampleLines = [
+    '    The email, as it would arrive:',
+    '      Subject: Welcome to UAT Organization, Sam',
+    '      Preview: You joined UAT Organization.',
+    '',
+    '      Hi Sam,',
+    '',
+    '      Thanks for joining UAT Organization. Your link is ready.',
+    '',
+    '      See you soon.',
+  ].join('\n');
+  const tagsLine = "    Sample values fill {collaborator.nickname}, since nobody is named yet. Every other merge tag shows this organization's own value.";
+
+  it('plan changes prints the sample under its record, and names the sample values', async () => {
+    const h = signedIn([reply(200, EMAIL_CHANGES)]);
+    expect(await h.run(['plan', 'changes', '49']), h.err()).toBe(0);
+    const out = h.out();
+    expect(out).toContain(`    Sends for every program, distributor and group\n${sampleLines}`);
+    expect(out).toContain('      Change which emails you get: https://siren-pr-1300-cloud.tunnel.novatori.us/u/sample\n\n' + tagsLine);
+  });
+
+  it('plan preview prints each email under Emails', async () => {
+    const h = signedIn([reply(200, EMAIL_CHANGES), reply(200, plan({ id: 49, version: 1 }))]);
+    expect(await h.run(['plan', 'preview', '49']), h.err()).toBe(0);
+    expect(h.out()).toContain(`Emails (1)\n  When a collaborator joins more programs, notify the collaborator\n${sampleLines}`);
+    expect(h.out()).toContain(tagsLine);
+  });
+
+  it('prints nothing more for a record with no sample', async () => {
+    const { email: _email, ...bare } = EMAIL_CHANGES.records[0]!;
+    const h = signedIn([reply(200, { ...EMAIL_CHANGES, records: [bare] })]);
+    expect(await h.run(['plan', 'changes', '49']), h.err()).toBe(0);
+    expect(h.out()).not.toContain('as it would arrive');
+  });
+});
