@@ -1,0 +1,15 @@
+Log in by approving a code in your browser. --base-url logs in to another Siren,
+such as siren.example.com. Logging in changes nothing, so it needs no --live,
+even on a live Siren. Each change you then make there needs --live.
+
+USAGE
+  siren login [flags]
+
+FLAGS
+  --password          Log in with your email and password, with no browser
+  --password-stdin    Read the password from standard input, for scripts
+  --email <address>   The email for --password, asked when left out
+
+EXAMPLES
+  $ siren login
+  $ siren login --password --base-url siren.example.com

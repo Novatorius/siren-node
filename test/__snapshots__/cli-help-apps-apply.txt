@@ -1,0 +1,13 @@
+Show what siren.app.json changes, ask, then declare the app and save its key
+beside the file.
+
+USAGE
+  siren apps apply [file] [flags]
+
+FLAGS
+  --yes               Skip the question. Needed with no terminal
+  --json              Print the plan and the app as JSON
+
+EXAMPLES
+  $ siren apps apply
+  $ siren apps apply --live --yes

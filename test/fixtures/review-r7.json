@@ -1,0 +1,377 @@
+{
+  "_about": "Siren answers from PR 1188 preview in review round 7 (Source 17098), 2026-11-29. request1bb31eb7 and sends1bb31eb7 are GET /apps/requests/apr_1bb31eb7... and its deliveries as transcripts-r7/req-bad-json.pipe saved them. request2054ce6a is the ask about sale 7684 in the same shape, with its ids from transcripts-r7/sim-attention-after-delivered-view.pipe. sends holds the stand-in sends of r7-work/cases.py (f1, d2, d1, f2), and cases the fields cases.py merges for each case. turnedOff, heldOff and closedNote are Siren notes the review read live.",
+  "request1bb31eb7": {
+    "id": "apr_1bb31eb75822914ec5e336cdaf4ff2da",
+    "appId": 34,
+    "feature": "app:79",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39814:54:t7680"
+    },
+    "status": "sent",
+    "sendCount": 1,
+    "answerBy": "2026-11-29T08:45:53+00:00",
+    "applyLease": null,
+    "answeredBy": null,
+    "answeredAt": null,
+    "lastError": "The host name in the URL could not be found.",
+    "dropsAt": null,
+    "createdAt": "2026-11-29T07:45:47+00:00",
+    "data": {
+      "reason": "sale",
+      "program": {
+        "id": 54,
+        "name": "CLI review r7",
+        "units": "USD"
+      },
+      "conversionType": "sale",
+      "opportunity": {
+        "id": 39814
+      },
+      "transaction": {
+        "id": 7680,
+        "status": "complete",
+        "units": "USD",
+        "currency": {
+          "id": "USD",
+          "symbol": "$",
+          "position": "before",
+          "name": "US Dollar",
+          "scale": 2,
+          "decimalPlaces": 2,
+          "type": "monetary"
+        },
+        "total": 500,
+        "lines": [
+          {
+            "id": 10344,
+            "type": "product",
+            "name": "Order",
+            "quantity": 1,
+            "value": 500
+          }
+        ]
+      },
+      "binding": null,
+      "engagements": [
+        {
+          "engagementId": 41663,
+          "collaboratorId": 499,
+          "score": 100,
+          "createdDate": "2026-11-29T07:45:31+00:00"
+        }
+      ]
+    },
+    "answer": null,
+    "answeredByUser": null,
+    "attempts": [
+      {
+        "send": 1,
+        "status": "failed",
+        "tries": 2,
+        "httpStatus": null,
+        "error": "The host name in the URL could not be found.",
+        "queuedAt": "2026-11-29T07:45:53+00:00",
+        "lastTriedAt": "2026-11-29T07:46:25+00:00",
+        "nextTryAt": "2026-11-29T07:48:25+00:00",
+        "deliveredAt": null
+      }
+    ]
+  },
+  "sends1bb31eb7": [
+    {
+      "id": 99,
+      "webhookSubscriptionId": 33,
+      "eventType": "app.request",
+      "eventId": "apr_1bb31eb75822914ec5e336cdaf4ff2da.1",
+      "payload": {
+        "version": 1,
+        "id": "apr_1bb31eb75822914ec5e336cdaf4ff2da",
+        "type": "app.request",
+        "mode": "ask",
+        "app": "cli-review-r7",
+        "feature": {
+          "kind": "incentiveType",
+          "key": "pays",
+          "id": "app:79"
+        },
+        "createdAt": "2026-11-29T07:45:47+00:00",
+        "answerBy": "2026-11-29T08:45:53+00:00",
+        "answerUrl": "http://siren-pr-1188-cloud.uat.novatori.us/siren/v1/apps/requests/apr_1bb31eb75822914ec5e336cdaf4ff2da/answer",
+        "data": {
+          "reason": "sale",
+          "program": {
+            "id": 54,
+            "name": "CLI review r7",
+            "units": "USD"
+          },
+          "conversionType": "sale",
+          "opportunity": {
+            "id": 39814
+          },
+          "transaction": {
+            "id": 7680,
+            "status": "complete",
+            "units": "USD",
+            "currency": {
+              "id": "USD",
+              "symbol": "$",
+              "position": "before",
+              "name": "US Dollar",
+              "scale": 2,
+              "decimalPlaces": 2,
+              "type": "monetary"
+            },
+            "total": 500,
+            "lines": [
+              {
+                "id": 10344,
+                "type": "product",
+                "name": "Order",
+                "quantity": 1,
+                "value": 500
+              }
+            ]
+          },
+          "binding": null,
+          "engagements": [
+            {
+              "engagementId": 41663,
+              "collaboratorId": 499,
+              "score": 100,
+              "createdDate": "2026-11-29T07:45:31+00:00"
+            }
+          ]
+        }
+      },
+      "status": "failed",
+      "attemptCount": 2,
+      "httpStatusCode": null,
+      "responseBody": null,
+      "errorMessage": "The host name in the URL could not be found.",
+      "nextRetryAt": "2026-11-29T07:48:25+00:00",
+      "deliveredAt": null,
+      "dateCreated": "2026-11-29T07:45:53+00:00",
+      "dateModified": "2026-11-29T07:46:25+00:00"
+    }
+  ],
+  "request2054ce6a": {
+    "id": "apr_2054ce6a1f2e8828985929af7d3cce72",
+    "appId": 34,
+    "feature": "app:79",
+    "kind": "incentiveType",
+    "mode": "ask",
+    "subject": {
+      "type": "award",
+      "id": "39815:54:t7684"
+    },
+    "status": "sent",
+    "sendCount": 1,
+    "answerBy": "2026-11-29T08:53:48+00:00",
+    "applyLease": null,
+    "answeredBy": null,
+    "answeredAt": null,
+    "lastError": "The host name in the URL could not be found.",
+    "dropsAt": null,
+    "createdAt": "2026-11-29T07:53:44+00:00",
+    "data": {
+      "reason": "sale",
+      "program": {
+        "id": 54,
+        "name": "CLI review r7",
+        "units": "USD"
+      },
+      "conversionType": "sale",
+      "opportunity": {
+        "id": 39815
+      },
+      "transaction": {
+        "id": 7684,
+        "status": "complete",
+        "units": "USD",
+        "currency": {
+          "id": "USD",
+          "symbol": "$",
+          "position": "before",
+          "name": "US Dollar",
+          "scale": 2,
+          "decimalPlaces": 2,
+          "type": "monetary"
+        },
+        "total": 500,
+        "lines": [
+          {
+            "id": 10344,
+            "type": "product",
+            "name": "Order",
+            "quantity": 1,
+            "value": 500
+          }
+        ]
+      },
+      "binding": null,
+      "engagements": [
+        {
+          "engagementId": 41664,
+          "collaboratorId": 499,
+          "score": 100,
+          "createdDate": "2026-11-29T07:45:39+00:00"
+        }
+      ]
+    },
+    "answer": null,
+    "answeredByUser": null,
+    "attempts": [
+      {
+        "send": 1,
+        "status": "failed",
+        "tries": 5,
+        "httpStatus": null,
+        "error": "The host name in the URL could not be found.",
+        "queuedAt": "2026-11-29T07:53:48+00:00",
+        "lastTriedAt": "2026-11-29T08:08:00+00:00",
+        "nextTryAt": null,
+        "deliveredAt": null
+      }
+    ]
+  },
+  "sends": {
+    "f1": {
+      "send": 1,
+      "status": "failed",
+      "tries": 5,
+      "httpStatus": null,
+      "error": "The host name in the URL could not be found.",
+      "queuedAt": "2026-11-29T07:53:48+00:00",
+      "lastTriedAt": "2026-11-29T08:08:00+00:00",
+      "nextTryAt": null,
+      "deliveredAt": null
+    },
+    "d2": {
+      "send": 2,
+      "status": "delivered",
+      "tries": 1,
+      "httpStatus": 200,
+      "error": null,
+      "queuedAt": "2026-11-29T07:58:00+00:00",
+      "lastTriedAt": "2026-11-29T07:58:01+00:00",
+      "nextTryAt": null,
+      "deliveredAt": "2026-11-29T07:58:01+00:00"
+    },
+    "d1": {
+      "send": 1,
+      "status": "delivered",
+      "tries": 1,
+      "httpStatus": 200,
+      "error": null,
+      "queuedAt": "2026-11-29T07:53:48+00:00",
+      "lastTriedAt": "2026-11-29T07:53:49+00:00",
+      "nextTryAt": null,
+      "deliveredAt": "2026-11-29T07:53:49+00:00"
+    },
+    "f2": {
+      "send": 2,
+      "status": "failed",
+      "tries": 1,
+      "httpStatus": null,
+      "error": "The host name in the URL could not be found.",
+      "queuedAt": "2026-11-29T07:58:00+00:00",
+      "lastTriedAt": "2026-11-29T07:58:01+00:00",
+      "nextTryAt": "2026-11-29T07:59:01+00:00",
+      "deliveredAt": null
+    }
+  },
+  "cases": {
+    "none": {},
+    "failed-then-delivered": {
+      "sendCount": 2,
+      "lastError": null,
+      "attempts": [
+        {
+          "send": 2,
+          "status": "delivered",
+          "tries": 1,
+          "httpStatus": 200,
+          "error": null,
+          "queuedAt": "2026-11-29T07:58:00+00:00",
+          "lastTriedAt": "2026-11-29T07:58:01+00:00",
+          "nextTryAt": null,
+          "deliveredAt": "2026-11-29T07:58:01+00:00"
+        },
+        {
+          "send": 1,
+          "status": "failed",
+          "tries": 5,
+          "httpStatus": null,
+          "error": "The host name in the URL could not be found.",
+          "queuedAt": "2026-11-29T07:53:48+00:00",
+          "lastTriedAt": "2026-11-29T08:08:00+00:00",
+          "nextTryAt": null,
+          "deliveredAt": null
+        }
+      ]
+    },
+    "delivered-then-failed": {
+      "sendCount": 2,
+      "lastError": "The host name in the URL could not be found.",
+      "attempts": [
+        {
+          "send": 2,
+          "status": "failed",
+          "tries": 1,
+          "httpStatus": null,
+          "error": "The host name in the URL could not be found.",
+          "queuedAt": "2026-11-29T07:58:00+00:00",
+          "lastTriedAt": "2026-11-29T07:58:01+00:00",
+          "nextTryAt": "2026-11-29T07:59:01+00:00",
+          "deliveredAt": null
+        },
+        {
+          "send": 1,
+          "status": "delivered",
+          "tries": 1,
+          "httpStatus": 200,
+          "error": null,
+          "queuedAt": "2026-11-29T07:53:48+00:00",
+          "lastTriedAt": "2026-11-29T07:53:49+00:00",
+          "nextTryAt": null,
+          "deliveredAt": "2026-11-29T07:53:49+00:00"
+        }
+      ]
+    },
+    "attention-after-delivered": {
+      "status": "needs_attention",
+      "sendCount": 2,
+      "lastError": "STAND-IN REASON: the app sent no answer in time.",
+      "attempts": [
+        {
+          "send": 2,
+          "status": "delivered",
+          "tries": 1,
+          "httpStatus": 200,
+          "error": null,
+          "queuedAt": "2026-11-29T07:58:00+00:00",
+          "lastTriedAt": "2026-11-29T07:58:01+00:00",
+          "nextTryAt": null,
+          "deliveredAt": "2026-11-29T07:58:01+00:00"
+        },
+        {
+          "send": 1,
+          "status": "failed",
+          "tries": 5,
+          "httpStatus": null,
+          "error": "The host name in the URL could not be found.",
+          "queuedAt": "2026-11-29T07:53:48+00:00",
+          "lastTriedAt": "2026-11-29T08:08:00+00:00",
+          "nextTryAt": null,
+          "deliveredAt": null
+        }
+      ]
+    }
+  },
+  "turnedOff": "The app was turned off while Siren waited on this. Turn it on, then send this again.",
+  "heldOff": "The app CLI review r7 is off, so Siren did not ask it. Turn the app on, then send this request again.",
+  "closedNote": "Closed by admin@siren-uat.local, earning nothing from the app."
+}
