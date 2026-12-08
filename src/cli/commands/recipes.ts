@@ -55,6 +55,8 @@ const SECTION_WORDS: Readonly<Record<string, string>> = {
   conditionSets: 'Condition sets',
   enrollers: 'Enrollers',
   applicationForms: 'Forms',
+  // Changes and removals to records the organization already has, named by targetId.
+  recordChanges: 'Existing records',
   tracking: 'Tracking',
   commerce: 'Commerce',
 };
@@ -497,13 +499,21 @@ export async function follow(run: CommandContext, input: CommandInput, started: 
   return job.status === 'complete' && job.failedItems === 0 ? 0 : 1;
 }
 
+/** Siren's count of the records an import made, changed and removed, as "Made 5 · Changed 6 · Removed 0", when it gives one. */
+export function tallyRows(job: Pick<RecipeImport, 'tally'>): Array<[string, string]> {
+  const tally = job.tally;
+  if (typeof tally !== 'object' || tally === null) return [];
+  const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+  return [['Records', `Made ${count(tally.made)} · Changed ${count(tally.changed)} · Removed ${count(tally.removed)}`]];
+}
+
 /** An import as a report: what it made, the people, and each failure. */
 async function printImport(run: CommandContext, input: CommandInput, job: RecipeImport, shown: string, undoRows: Array<[string, string]> = []): Promise<void> {
   const out = styleFor(input.io, 'stdout', input.values);
   const people = job.collaboratorSummary;
   // An import that only removes records counts nothing, so 0/0 says nothing and the Removed rows say it all.
   const counted = job.totalItems > 0 || Object.values(job.perStanzaTotals ?? {}).some((total) => total > 0);
-  const rows: Array<[string, string]> = [['Import', job.jobId], ...undoRows, ...(counted ? [['Progress', progressLine(job)] as [string, string]] : []), ...madeRows(job), ...(await joinedRows(run, job)), ...removedRows(job)];
+  const rows: Array<[string, string]> = [['Import', job.jobId], ...undoRows, ...(counted ? [['Progress', progressLine(job)] as [string, string]] : []), ...tallyRows(job), ...madeRows(job), ...(await joinedRows(run, job)), ...removedRows(job)];
   if (people.added + people.updated + people.skipped + people.failed > 0) {
     rows.push(['People', `${people.added} added, ${people.updated} updated, ${people.skipped} skipped, ${people.failed} failed${people.emailed > 0 ? `, ${people.emailed} emailed` : ''}`]);
   }

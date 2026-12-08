@@ -438,10 +438,10 @@ describe('a launch summary names every section and lists everything the import m
   });
 
   it('names every section RecipeStanzaCounter counts, and one it has no word for in words too', () => {
-    const sections = ['customEvents', 'currencies', 'autofulfillers', 'programs', 'programGroups', 'distributors', 'collaborators', 'collaboratorGroups', 'collaboratorGroupMembers', 'mappings', 'notifications', 'products', 'conditionSets', 'enrollers', 'applicationForms', 'tracking', 'commerce', 'payoutRules'];
+    const sections = ['customEvents', 'currencies', 'autofulfillers', 'programs', 'programGroups', 'distributors', 'collaborators', 'collaboratorGroups', 'collaboratorGroupMembers', 'mappings', 'notifications', 'products', 'conditionSets', 'enrollers', 'applicationForms', 'recordChanges', 'tracking', 'commerce', 'payoutRules'];
     const totals = Object.fromEntries(sections.map((section) => [section, 1]));
-    const line = progressLine({ perStanzaTotals: totals, perStanzaProcessed: totals, processedItems: 18, totalItems: 18 });
-    expect(line).toBe('Custom events 1/1 · Currencies 1/1 · Autofulfillers 1/1 · Programs 1/1 · Program groups 1/1 · Distributors 1/1 · People 1/1 · Groups 1/1 · Group members 1/1 · Mappings 1/1 · Notifications 1/1 · Products 1/1 · Condition sets 1/1 · Enrollers 1/1 · Forms 1/1 · Tracking 1/1 · Commerce 1/1 · Payout rules 1/1');
+    const line = progressLine({ perStanzaTotals: totals, perStanzaProcessed: totals, processedItems: 19, totalItems: 19 });
+    expect(line).toBe('Custom events 1/1 · Currencies 1/1 · Autofulfillers 1/1 · Programs 1/1 · Program groups 1/1 · Distributors 1/1 · People 1/1 · Groups 1/1 · Group members 1/1 · Mappings 1/1 · Notifications 1/1 · Products 1/1 · Condition sets 1/1 · Enrollers 1/1 · Forms 1/1 · Existing records 1/1 · Tracking 1/1 · Commerce 1/1 · Payout rules 1/1');
   });
 
   it('lists a currency by code, an autofulfiller by currency and method, and a section it has no word for', () => {
@@ -700,5 +700,17 @@ describe('siren plan simulate on a plan that pays no one', () => {
     const h = signedIn([reply(200, paying)]);
     expect(await h.run(['plan', 'simulate', '7'])).toBe(2);
     expect(h.err()).toContain('Give a scenario file');
+  });
+});
+
+// ayria/plans f70535af3c: the import read gives a tally of the records it made, changed and removed.
+describe("a launch summary prints Siren's tally of the records", () => {
+  it('as a Records row before the Made rows, and leaves it out when Siren gives none', async () => {
+    const h = signedIn([reply(200, importDetail({ tally: { made: 5, changed: 6, removed: 0 } }))]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    expect(h.out()).toMatch(/Records +Made 5 · Changed 6 · Removed 0\n +Made +program 41/);
+    const old = signedIn([reply(200, importDetail())]);
+    expect(await old.run(['recipes', 'status', 'job7f3a']), old.err()).toBe(0);
+    expect(old.out()).not.toContain('Records ');
   });
 });

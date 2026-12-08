@@ -122,6 +122,8 @@ export interface RecipeImportUndo {
 /** One import in full, from `POST /recipes/apply` or `GET /recipes/imports/{jobId}`. */
 export interface RecipeImport extends RecipeImportSummary {
   created: Record<string, unknown>;
+  /** How many records the import made, changed and removed, one per record, counted as a plan's change report counts them. */
+  tally?: { made: number; changed: number; removed: number } | null;
   /** What the import removed, such as by an undo plan, where Siren lists it. */
   removed?: unknown;
   collaboratorResults: Array<Record<string, unknown>>;
