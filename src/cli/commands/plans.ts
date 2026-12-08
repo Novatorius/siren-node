@@ -1012,8 +1012,8 @@ export function nothingToLaunch(run: CommandContext, out: Style, report: PlanCha
 
 export function changesNothing(report: PlanChanges): boolean {
   const changing = rows(report.records).filter((record) => ['new', 'changed', 'removed'].includes(say(record.change)));
-  // A link to or from a record the org lacks is one launch skips, so it changes nothing either.
-  return changing.length === 0 && rows(report.dated).length === 0 && rows(report.links).filter((link) => link.missing !== true).length === 0;
+  // A link to or from a record the org lacks, or one in its trash, is one launch skips, so it changes nothing either.
+  return changing.length === 0 && rows(report.dated).length === 0 && rows(report.links).filter((link) => link.missing !== true && link.trashed !== true).length === 0;
 }
 
 /** The refusal for a launch or delete with no terminal to ask in and no --yes: nothing sent, and the line that runs it. */

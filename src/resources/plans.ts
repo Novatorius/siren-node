@@ -101,9 +101,10 @@ export interface PlanChanges {
   records: PlanChangeRecord[];
   /**
    * How records join. `inTrash` marks a person who stays in the trash. `missing` marks a link to or from a record the
-   * org lacks, which launch skips or which stops the launch, and its `text` says which.
+   * org lacks, which launch skips or which stops the launch, and its `text` says which. `trashed` marks a link to a
+   * record in the org's trash, which launch skips.
    */
-  links: Array<{ from: string; to: string; label: string; inTrash?: boolean; missing?: boolean; [detail: string]: unknown }>;
+  links: Array<{ from: string; to: string; label: string; inTrash?: boolean; missing?: boolean; trashed?: boolean; [detail: string]: unknown }>;
   dated: Array<{ key: string; at: string; text: string; [detail: string]: unknown }>;
   /** Records changed in Siren since the plan was saved. */
   stale: PlanChangeNote[];

@@ -1086,8 +1086,10 @@ describe('an import read names updated people and joins into what it made (round
         { key: 'mira', email: 'mira@example.com', outcome: 'added', reason: null, notes: [], emailed: null, id: 555, name: 'Mira Lane' },
         { key: 'tobi', email: 'tobi@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: { groupIds: [97], statusBefore: 'deleted' }, id: 556, name: 'Tobi Reyes' },
         { key: 'ana', email: 'ana@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: { statusBefore: 'pending' }, id: 557, name: 'Ana Ortiz' },
+        // A person the launch wrote nothing to reads apart from the updated (e597b8e175).
+        { key: 'ivy', email: 'ivy@example.com', outcome: 'updated', changed: false, reason: null, notes: [], emailed: null, gained: { before: [] }, id: 559, name: 'Ivy Same' },
       ],
-      collaboratorSummary: { added: 1, updated: 2, skipped: 0, failed: 0, emailed: 0 },
+      collaboratorSummary: { added: 1, updated: 3, skipped: 0, failed: 0, emailed: 0 },
       linkResults: [
         { stanza: 'collaboratorGroups', key: 'vip', name: 'VIP Circle', made: true, field: 'bindings', outcome: 'added', added: ['mira', 'tobi'] },
         { stanza: 'collaboratorGroups', key: 'crew', made: true, field: 'bindings', outcome: 'added', added: ['ana', 'zed'], addedRecords: [{ key: 'zed', id: 558, name: 'Zed Park' }] },
@@ -1098,9 +1100,10 @@ describe('an import read names updated people and joins into what it made (round
     expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
     const out = h.out();
     expect(out).toMatch(/Made +group 97 · VIP Circle\n +person 555 · Mira Lane\n/);
-    expect(out).toMatch(/Updated +person 556 · Tobi Reyes, out of the trash\n +person 557 · Ana Ortiz, was pending\n/);
+    expect(out).toMatch(/Updated +person 556 · Tobi Reyes, out of the trash\n +person 557 · Ana Ortiz, was pending\n +Unchanged +person 559 · Ivy Same, already as the import has them\n/);
+    expect(out).toMatch(/People +1 added, 2 updated, 1 unchanged, 0 skipped, 0 failed/);
     expect(out).toMatch(/Joined +Mira Lane joined VIP Circle\n +Tobi Reyes joined VIP Circle\n +Ana Ortiz joined group crew\n +Zed Park joined group crew\n/);
-    expect(out).toContain('Records    Made 2 · Changed 2 · Removed 0');
+    expect(out).toContain('Records     Made 2 · Changed 2 · Removed 0');
     // The joins name records the import made, so the tool reads nothing more from Siren.
     expect(h.paths()).toEqual(['GET /recipes/imports/job7f3a']);
   });

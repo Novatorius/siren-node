@@ -52,6 +52,10 @@ describe('siren plan preview', () => {
     const mermaid = mermaidOf(MISSING_LINK_CHANGES as never);
     expect(mermaid).toContain('-.->|"would earn from"|');
     expect(mermaidOf(TRASHED_PROGRAM_CHANGES as never)).toContain('classDef trashed fill:#f1f3f4,stroke:#b06000,stroke-dasharray:4 3');
+    // A link to a record in the trash is one launch skips as well (72e900a5a0), drawn the same way.
+    const trashedLink = { ...MISSING_LINK_CHANGES, links: [{ from: 'tess', to: 'program_99999', label: 'would earn from', trashed: true, text: '"R11 Tess Waiting" would earn from "Program 99999", but it is in the trash, so launch skips it' }] };
+    expect(connectionTrees(trashedLink as never, { branch: '|- ', last: '`- ', through: '|  ', arrow: '->', skipped: '..>' }).trees[0]).toEqual(['R11 Tess Waiting (collaborator, uses existing)', '`- would earn from ..> Program 99999 (program, not in Siren), launch skips it']);
+    expect(mermaidOf(trashedLink as never)).toContain('-.->|"would earn from"|');
     // A link from an older Siren, with no missing field, keeps the solid edge.
     expect(mermaidOf({ ...MISSING_LINK_CHANGES, links: [{ from: 'tess', to: 'program_99999', label: 'earns from' }] } as never)).toContain(' -->|"earns from"| ');
   });

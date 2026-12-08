@@ -41,13 +41,21 @@ const BOXES: TreeMarks = { branch: '├─ ', last: '└─ ', through: '│  ',
 const ASCII: TreeMarks = { branch: '|- ', last: '`- ', through: '|  ', arrow: '->', skipped: '..>' };
 
 /**
- * What launch does about a link to or from a record the org lacks, from the end of Siren's text, such as "launch
- * skips it" or "the plan can't launch". Empty for any other link.
+ * True for a link launch skips: to or from a record the org lacks (`missing`), or one in its trash (`trashed`,
+ * 72e900a5a0), which Siren words "would earn from ..., but it is in the trash, so launch skips it".
+ */
+export function skippedLink(link: Row): boolean {
+  return link.missing === true || link.trashed === true;
+}
+
+/**
+ * What launch does about a link it skips, from the end of Siren's text, such as "launch skips it" or "the plan can't
+ * launch". Empty for any other link.
  */
 function missingEffect(link: Row): string {
-  if (link.missing !== true) return '';
+  if (!skippedLink(link)) return '';
   const match = /, so ([^,]+)$/.exec(say(link.text));
-  return match === null ? 'not in Siren' : match[1]!;
+  return match === null ? (link.trashed === true ? 'in the trash' : 'not in Siren') : match[1]!;
 }
 
 /** True when the terminal's locale reads UTF-8, so box characters draw. Windows terminals do. */
@@ -182,7 +190,7 @@ export function mermaidOf(report: PlanChanges): string {
   const records = rows(report.records);
   const shared = sharedNames(records);
   const given = linkNames(rows(report.links));
-  const links = rows(report.links).map((link) => ({ from: say(link.from), to: say(link.to), label: say(link.label), missing: link.missing === true }));
+  const links = rows(report.links).map((link) => ({ from: say(link.from), to: say(link.to), label: say(link.label), missing: skippedLink(link) }));
   const ids = new Map<string, string>();
   const idFor = (key: string) => {
     if (!ids.has(key)) ids.set(key, `n${ids.size + 1}`);

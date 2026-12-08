@@ -595,7 +595,9 @@ async function printImport(run: CommandContext, input: CommandInput, job: Recipe
   const counted = job.totalItems > 0 || Object.values(job.perStanzaTotals ?? {}).some((total) => total > 0);
   const rows: Array<[string, string]> = [['Import', job.jobId], ...undoRows, ...(counted ? [['Progress', progressLine(job)] as [string, string]] : []), ...tallyRows(job), ...madeRows(job), ...updatedRows(job), ...(await joinedRows(run, job)), ...removedRows(job), ...removedNotes(job), ...emailRows(job)];
   if (people.added + people.updated + people.skipped + people.failed > 0) {
-    rows.push(['People', `${people.added} added, ${people.updated} updated, ${people.skipped} skipped, ${people.failed} failed${people.emailed > 0 ? `, ${people.emailed} emailed` : ''}`]);
+    // Siren marks a person the launch wrote nothing to `changed: false` (e597b8e175), and still counts them updated.
+    const same = unchangedCount(job);
+    rows.push(['People', `${people.added} added, ${people.updated - same} updated, ${same > 0 ? `${same} unchanged, ` : ''}${people.skipped} skipped, ${people.failed} failed${people.emailed > 0 ? `, ${people.emailed} emailed` : ''}`]);
   }
   const failures = [
     ...job.collaboratorResults.filter((row) => row.outcome === 'failed').map((row) => `${say(String(row.email ?? row.key ?? 'someone'))}: ${say(String(row.reason ?? row.message ?? 'failed'))}`),
@@ -813,8 +815,13 @@ async function joinedRows(run: CommandContext, job: RecipeImport): Promise<Array
  * status a launch moved someone from as `gained.statusBefore`.
  */
 export function updatedRows(job: Pick<RecipeImport, 'collaboratorResults'>): Array<[string, string]> {
-  const rows = (Array.isArray(job.collaboratorResults) ? job.collaboratorResults : []).filter((row) => row.outcome === 'updated');
-  return rows.map((row, at) => {
+  const results = Array.isArray(job.collaboratorResults) ? job.collaboratorResults : [];
+  const rows = results.filter((row) => row.outcome === 'updated' && row.changed !== false);
+  // Someone the launch wrote nothing to reads apart, so "Updated" holds only real changes (e597b8e175).
+  const same = results
+    .filter((row) => row.outcome === 'updated' && row.changed === false)
+    .map((row, at): [string, string] => [at === 0 ? 'Unchanged' : '', `${row.id === undefined || row.id === null ? 'person' : `person ${say(row.id)}`} · ${say(row.name ?? '') || say(row.email ?? '') || say(row.key ?? '')}, already as the import has them`]);
+  return [...rows.map((row, at): [string, string] => {
     const gained = typeof row.gained === 'object' && row.gained !== null ? (row.gained as Record<string, unknown>) : {};
     const before = say(gained.statusBefore ?? '');
     // Siren gives the status the import left them with as `status` (round 14). A merge leaves someone in the trash, and
@@ -833,7 +840,12 @@ export function updatedRows(job: Pick<RecipeImport, 'collaboratorResults'>): Arr
               : `, was ${before}${after !== '' && after !== before ? `, now ${after}` : ''}`;
     const who = say(row.name ?? '') || say(row.email ?? '') || say(row.key ?? '');
     return [at === 0 ? 'Updated' : '', `${row.id === undefined || row.id === null ? 'person' : `person ${say(row.id)}`} · ${who}${status}`];
-  });
+  }), ...same];
+}
+
+/** How many people the import counted as updated but wrote nothing to, which Siren marks `changed: false`. */
+export function unchangedCount(job: Pick<RecipeImport, 'collaboratorResults'>): number {
+  return (Array.isArray(job.collaboratorResults) ? job.collaboratorResults : []).filter((row) => row.outcome === 'updated' && row.changed === false).length;
 }
 
 /** The notes Siren gives a person it removed, such as places it took them out of before the trash, one line each. */
