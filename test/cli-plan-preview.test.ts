@@ -4,7 +4,7 @@ import { guideFrom } from '../src/cli/commands/recipe-schema-command';
 import { runCli } from '../src/cli/run';
 import { harness } from './cli-fakes';
 import { reply } from './http-fakes';
-import { MISSING_LINK_CHANGES, PLAN_12_CHANGES, PLAN_2_CHANGES, TRASHED_PROGRAM_CHANGES } from './plan-preview-fixtures';
+import { MISSING_LINK_CHANGES, PLAN_12_CHANGES, PLAN_2_CHANGES, REVIVE_WELCOME_CHANGES, TRASHED_PROGRAM_CHANGES } from './plan-preview-fixtures';
 import { plan } from './plans-fixtures';
 import schemaCopy from '../siren.recipe.schema.json';
 
@@ -22,6 +22,16 @@ const signedIn = (replies: Parameters<typeof harness>[0], env: Record<string, st
 };
 
 describe('siren plan preview', () => {
+  it('lists every email launching sends under the counts, before the records', async () => {
+    // Round 4 (Source 18169): plan 160 showed one email and launched six.
+    const h = signedIn([reply(200, REVIVE_WELCOME_CHANGES), reply(200, plan({ id: 160, version: 1 }))]);
+    expect(await h.run(['plan', 'preview', '160']), h.err()).toBe(0);
+    const out = h.out();
+    expect(out).toContain('Records: 1 new, 3 changed.\n\nEmails: 6, to 2 people. 2 of them go only if they still need a payout method.\n');
+    expect(out).toContain('  "You joined more at UAT Organization" (built in, rule 5), when they join "Standard Affiliate":\n    R13 Vera Waiting <r13.vera.waiting@example.com>\n');
+    expect(out.indexOf('Emails: 6')).toBeLessThan(out.indexOf('Collaborators'));
+  });
+
   it('tells a record in the trash from a missing one, with the id each names, and draws a skipped link apart', async () => {
     // af1791c144 (Source 18157): program 154 counted "not in Siren" while its own line said to restore it.
     const trashed = signedIn([reply(200, TRASHED_PROGRAM_CHANGES), reply(200, plan({ id: 144, version: 1 }))]);

@@ -1673,9 +1673,12 @@ export async function runCli(given: readonly string[], io: CliIo): Promise<numbe
       settle = welcome.settle;
     }
     const flags = targetFlags(values);
+    // A dry run of a launch sends nothing, so a live organization serves it without --live, as it serves plan changes.
+    // Round 4's agent ran `plan launch 160 --dry-run` and was told it needed --live (Source 18169).
+    const readsOnly = spec.readsOnly === true || (name === 'plan launch' && values['dry-run'] === true);
     const context = spec.offline
       ? null
-      : new CommandContext(io, resolveTarget(flags, io.env, await remembered(io)), spec.readsOnly === true, spec.sessionOnly === true ? name : undefined, retryLine(typedLine(argv, name), values, spec, io.interactive), spec.stagesOnly === true);
+      : new CommandContext(io, resolveTarget(flags, io.env, await remembered(io)), readsOnly, spec.sessionOnly === true ? name : undefined, retryLine(typedLine(argv, name), values, spec, io.interactive), spec.stagesOnly === true);
     if (context !== null) {
       context.orgFlag = typeof values.org === 'string' ? values.org : undefined;
       context.quiet = values.quiet === true;

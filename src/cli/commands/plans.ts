@@ -658,10 +658,43 @@ export function fieldLines(fields: unknown, indent: string): string[] {
   return list.map((field) => `${indent}${say(field.label).padEnd(width)}${say(field.was)} → ${say(field.now)}`);
 }
 
+/**
+ * Every email launching would send, from the report's forecast, as lines: how many and to how many people, then each
+ * email once, with where it comes from, when it sends and whom it goes to. Round 4's agent read a plan that showed one
+ * email and launched six (Source 18169). None from a Siren older than the forecast.
+ */
+export function emailForecastLines(report: PlanChanges): string[] {
+  const forecast = report.emails;
+  if (typeof forecast !== 'object' || forecast === null || typeof forecast.summary !== 'string') return [];
+  const items = rows(forecast.items);
+  if (items.length === 0) return ['Emails: none. Launching this plan emails nobody.'];
+  const count = Number(forecast.count ?? 0);
+  const people = Number(forecast.people ?? 0);
+  const inboxes = items.some((item) => item.to !== null && item.inbox === true);
+  const head = `Emails: ${count}, ${inboxes ? 'about' : 'to'} ${people} ${people === 1 ? 'person' : 'people'}.`;
+  // The sentences after the count say what waits on a condition and what only a run can say.
+  const rest = forecast.summary.replace(/^Launching this plan sends [^.]*\.\s*/, '');
+  const lines = [rest === '' ? head : `${head} ${rest}`];
+  const fromWords: Record<string, string> = { plan: 'this plan', 'built-in': 'built in', organization: "the organization's", invitation: 'account invitation' };
+  for (const group of rows(forecast.byEmail)) {
+    const from = fromWords[say(group.from)] ?? say(group.from);
+    const rule = typeof group.ruleId === 'number' ? `, rule ${group.ruleId}` : '';
+    const when = say(group.when) !== '' && say(group.when) !== 'at launch' ? `, ${say(group.when)}` : '';
+    const condition = say(group.if) !== '' ? `, ${say(group.if)}` : '';
+    lines.push(`  ${nameInQuotes(say(group.name))} (${from}${rule}), when ${say(group.because)}${when}${condition}:`);
+    const to = Array.isArray(group.to) ? group.to.filter((one): one is string => typeof one === 'string') : [];
+    for (const one of to) lines.push(`    ${one}`);
+    if (say(group.also) !== '') lines.push(`    ${say(group.also)}, whom only the run picks`);
+  }
+  return lines;
+}
+
 export function changeLines(report: PlanChanges): string[] {
   const lines = [`Plan${typeof report.planId === 'number' ? ` ${report.planId}` : ''}: ${say(report.name) || 'Untitled'}`];
   const counted = countsLine(report);
   if (counted !== undefined) lines.push(counted);
+  // Emails come right after the counts, since they are what a launch can't take back.
+  lines.push(...emailForecastLines(report));
   const records = rows(report.records);
   if (records.length === 0) lines.push('The plan changes no records.');
   // Two records of a kind with one name can't be told apart by name, so each names its key too.

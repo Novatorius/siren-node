@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MISSING_LINK_CHANGES, TRASHED_PROGRAM_CHANGES } from './plan-preview-fixtures';
+import { MISSING_LINK_CHANGES, REVIVE_WELCOME_CHANGES, TRASHED_PROGRAM_CHANGES } from './plan-preview-fixtures';
 import { SANDBOX_BASE_URL } from '../src/http';
 import { changeLines, typedAnswer } from '../src/cli/commands/plans';
 import { harness, session } from './cli-fakes';
@@ -121,6 +121,11 @@ describe('siren plan list, get and create', () => {
     const update = live([reply(200, plan()), reply(200, plan({ version: 3, name: 'y' }))]);
     expect(await update.run(['plan', 'update', '7', '--name', 'y']), update.err()).toBe(0);
     expect(update.paths()).toContain('PUT /plans/7');
+    // A dry run sends nothing, so it needs no --live (round 4, Source 18169).
+    const dry = live([reply(200, REVIVE_WELCOME_CHANGES), reply(200, plan({ id: 160, version: 1 }))]);
+    expect(await dry.run(['plan', 'launch', '160', '--dry-run']), dry.err()).toBe(0);
+    expect(dry.paths()).toEqual(['GET /plans/160/changes', 'GET /plans/160']);
+    expect(dry.out()).toContain('Emails: 6, to 2 people.');
     for (const argv of [['plan', 'launch', '7', '--yes'], ['plan', 'delete', '7', '--yes']]) {
       const h = live([]);
       expect(await h.run(argv)).toBe(1);
@@ -258,6 +263,34 @@ describe('siren plan merge', () => {
 });
 
 describe('siren plan changes', () => {
+  // Round 4 (Source 18169): the report showed one email and the launch sent six. The forecast names every one first.
+  it('lists every email launching sends, each once with whom it goes to, right after the counts', async () => {
+    const h = signedIn([reply(200, REVIVE_WELCOME_CHANGES)]);
+    expect(await h.run(['plan', 'changes', '160']), h.err()).toBe(0);
+    expect(h.out()).toContain(
+      [
+        'Records: 1 new, 3 changed.',
+        'Emails: 6, to 2 people. 2 of them go only if they still need a payout method.',
+        '  "Standard Affiliate: welcome" (this plan), when they join "Standard Affiliate":',
+        '    R13 Vera Waiting <r13.vera.waiting@example.com>',
+        '    R14 Wren Waiting <r14.wren.waiting@example.com>',
+        '  "You joined more at UAT Organization" (built in, rule 5), when they join "Standard Affiliate":',
+        '    R13 Vera Waiting <r13.vera.waiting@example.com>',
+        '    R14 Wren Waiting <r14.wren.waiting@example.com>',
+        '  "Set up Stripe to get paid by UAT Organization" (built in, rule 9), when they join "Standard Affiliate", if they still need a payout method:',
+      ].join('\n'),
+    );
+  });
+
+  it('says no email goes when the forecast is empty, and says nothing of emails for a Siren without one', async () => {
+    const none = signedIn([reply(200, { ...REVIVE_WELCOME_CHANGES, emails: { count: 0, people: 0, summary: 'None. Launching this plan emails nobody.', items: [], byEmail: [] } })]);
+    expect(await none.run(['plan', 'changes', '160']), none.err()).toBe(0);
+    expect(none.out()).toContain('Records: 1 new, 3 changed.\nEmails: none. Launching this plan emails nobody.\n');
+    const older = signedIn([reply(200, { ...REVIVE_WELCOME_CHANGES, emails: undefined })]);
+    expect(await older.run(['plan', 'changes', '160']), older.err()).toBe(0);
+    expect(older.out()).not.toContain('Emails:');
+  });
+
   it('names a record in the trash apart from a missing one, with its id, and prints a skipped link as Siren words it', async () => {
     const trashed = signedIn([reply(200, TRASHED_PROGRAM_CHANGES)]);
     expect(await trashed.run(['plan', 'changes', '144']), trashed.err()).toBe(0);

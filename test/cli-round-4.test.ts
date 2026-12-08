@@ -362,7 +362,7 @@ describe("a plan's emails, as each person would read them", () => {
   it('plan preview prints each email under Emails', async () => {
     const h = signedIn([reply(200, EMAIL_CHANGES), reply(200, plan({ id: 49, version: 1 }))]);
     expect(await h.run(['plan', 'preview', '49']), h.err()).toBe(0);
-    expect(h.out()).toContain(`Emails (1)\n  When a collaborator joins more programs, notify the collaborator\n${sampleLines}`);
+    expect(h.out()).toContain(`How each email reads (1)\n  When a collaborator joins more programs, notify the collaborator\n${sampleLines}`);
     expect(h.out()).toContain(tagsLine);
   });
 
@@ -371,7 +371,7 @@ describe("a plan's emails, as each person would read them", () => {
     expect(await runCli(['plan', 'preview', '49'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } })).toBe(0);
     const out = h.out().replace(/\u001b\[[\d;]*m/g, '');
     for (const line of out.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
-    const emails = out.slice(out.indexOf('Emails (1)')).split('\n');
+    const emails = out.slice(out.indexOf('How each email reads (1)')).split('\n');
     const tags = emails.findIndex((line) => line.startsWith('    Sample values fill'));
     expect(emails[tags + 1]).toMatch(/^ {4}\S/);
     expect(emails.slice(tags).join(' ').replace(/\s+/g, ' ')).toContain("Every other merge tag shows this organization's own value.");
@@ -977,7 +977,7 @@ describe('three new server outputs read in full and wrapped (round 9)', () => {
       .replace(/\s+/g, ' ');
     expect(details).toContain('Scope: Every program, distributor and group → Programs: Live crew bonus; Subject: How is it going? → How is it going, {collaborator.nickname}?');
     expect(details).toContain(TWICE);
-    expect(out).toMatch(/Emails \(1\)\n {2}How is it going\?\n/);
+    expect(out).toMatch(/How each email reads \(1\)\n {2}How is it going\?\n/);
     // Piped, DETAILS holds every word in one cell.
     const piped = signedIn([reply(200, REPORT), reply(200, plan({ id: 42, version: 2 }))]);
     expect(await piped.run(['plan', 'preview', '42']), piped.err()).toBe(0);

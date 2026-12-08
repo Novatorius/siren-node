@@ -110,6 +110,63 @@ export interface PlanChanges {
   /** What stops a launch. Empty when the plan can launch. */
   problems: PlanChangeNote[];
   warnings: PlanChangeNote[];
+  /** Every email launching would send, worked out before it sends. A Siren older than the forecast sends none. */
+  emails?: PlanEmailForecast;
+  [detail: string]: unknown;
+}
+
+/** A person an email goes to, as the plan names them: their recipe key, id when Siren holds them, name and address. */
+export interface PlanEmailPerson {
+  key: string;
+  id: number | null;
+  name: string;
+  email: string;
+}
+
+/**
+ * One email to one person: the rule's id (null for one the plan makes, and for an account invitation), its name, where
+ * it comes from (`plan`, `built-in`, `organization` or `invitation`), what sets it off, whom it goes to, when, and a
+ * condition it waits on, such as a payout method still to set up. `to` is null when only an enroller's run picks the people.
+ */
+export interface PlanEmailForecastRow {
+  ruleId: number | null;
+  key: string | null;
+  name: string;
+  from: string;
+  builtIn: boolean;
+  trigger: string;
+  because: string;
+  to: PlanEmailPerson | null;
+  recipient: string;
+  inbox: boolean;
+  if: string | null;
+  when: string;
+  [detail: string]: unknown;
+}
+
+/** The rows grouped by email, with whom each goes to. `also` names people only a run picks. */
+export interface PlanEmailForecastGroup {
+  ruleId: number | null;
+  key: string | null;
+  name: string;
+  from: string;
+  builtIn: boolean;
+  count: number;
+  to: string[];
+  because: string;
+  if: string | null;
+  when: string;
+  also: string | null;
+  [detail: string]: unknown;
+}
+
+/** Every email a plan's launch would send: how many, to how many people, one sentence, each row and each email once. */
+export interface PlanEmailForecast {
+  count: number;
+  people: number;
+  summary: string;
+  items: PlanEmailForecastRow[];
+  byEmail: PlanEmailForecastGroup[];
   [detail: string]: unknown;
 }
 

@@ -380,3 +380,76 @@ export const MISSING_LINK_CHANGES = {
   launch: null,
   simulation: null,
 };
+
+/**
+ * Plan 160 on the PR 1300 preview, as a Siren with the email forecast reads it: two people out of the trash into
+ * Standard Affiliate with a new welcome. Its launch sent six emails, three to each (round 4, Source 18169).
+ */
+const VERA = { key: 'vera', id: 571, name: 'R13 Vera Waiting', email: 'r13.vera.waiting@example.com' };
+const WREN = { key: 'wren', id: 572, name: 'R14 Wren Waiting', email: 'r14.wren.waiting@example.com' };
+const forecastRow = (person: typeof VERA, ruleId: number | null, name: string, from: string, trigger: string, condition: string | null = null) => ({
+  ruleId,
+  key: ruleId === null ? 'welcome' : null,
+  name,
+  from,
+  builtIn: from === 'built-in',
+  trigger,
+  because: 'they join "Standard Affiliate"',
+  to: person,
+  recipient: `${person.name} <${person.email}>`,
+  inbox: false,
+  if: condition,
+  when: 'at launch',
+});
+const group = (ruleId: number | null, name: string, from: string, condition: string | null = null) => ({
+  ruleId,
+  key: ruleId === null ? 'welcome' : null,
+  name,
+  from,
+  builtIn: from === 'built-in',
+  count: 2,
+  to: [`${VERA.name} <${VERA.email}>`, `${WREN.name} <${WREN.email}>`],
+  because: 'they join "Standard Affiliate"',
+  if: condition,
+  when: 'at launch',
+  also: null,
+});
+const PAYOUT = 'if they still need a payout method';
+export const REVIVE_WELCOME_CHANGES = {
+  planId: 160,
+  name: 'Welcome back to Standard Affiliate: Vera and Wren',
+  description: 'Restores two people from the trash, adds them to Standard Affiliate and sends them a welcome email.',
+  url: '/plans/160',
+  counts: { new: 1, changed: 3, removed: 0, existing: 0, missing: 0, trashed: 0, dated: 0, changes: 4 },
+  records: [
+    { kind: 'collaborator', key: 'vera', name: 'R13 Vera Waiting', liveName: 'R13 Vera Waiting', url: '/collaborators/571', fields: [{ label: 'Status', was: 'in the trash', now: 'active' }], change: 'changed', meta: ['In the trash, and launch brings them back.'] },
+    { kind: 'collaborator', key: 'wren', name: 'R14 Wren Waiting', liveName: 'R14 Wren Waiting', url: '/collaborators/572', fields: [{ label: 'Status', was: 'in the trash', now: 'active' }], change: 'changed', meta: ['In the trash, and launch brings them back.'] },
+    { kind: 'notification', key: 'welcome', name: 'Standard Affiliate: welcome', change: 'new', meta: ['Subject: Welcome to Standard Affiliate', 'Sends to each of the 2 people this plan puts in "Standard Affiliate"'] },
+    { kind: 'program', key: 'program_11', name: 'Standard Affiliate', liveName: 'Standard Affiliate', url: '/programs/11', change: 'changed', meta: ['Adds 2 members: "R13 Vera Waiting" and "R14 Wren Waiting"'] },
+  ],
+  links: [
+    { from: 'vera', to: 'program_11', label: 'earns from', text: '"R13 Vera Waiting" earns from "Standard Affiliate"' },
+    { from: 'wren', to: 'program_11', label: 'earns from', text: '"R14 Wren Waiting" earns from "Standard Affiliate"' },
+  ],
+  emails: {
+    count: 6,
+    people: 2,
+    summary: 'Launching this plan sends 6 emails to 2 people. 2 of them go only if they still need a payout method.',
+    items: [VERA, WREN].flatMap((person) => [
+      forecastRow(person, null, 'Standard Affiliate: welcome', 'plan', 'joined'),
+      forecastRow(person, 5, 'You joined more at UAT Organization', 'built-in', 'joined'),
+      forecastRow(person, 9, 'Set up Stripe to get paid by UAT Organization', 'built-in', 'payout_setup', PAYOUT),
+    ]),
+    byEmail: [
+      group(null, 'Standard Affiliate: welcome', 'plan'),
+      group(5, 'You joined more at UAT Organization', 'built-in'),
+      group(9, 'Set up Stripe to get paid by UAT Organization', 'built-in', PAYOUT),
+    ],
+  },
+  dated: [],
+  stale: [],
+  problems: [],
+  warnings: [],
+  launch: null,
+  simulation: null,
+};

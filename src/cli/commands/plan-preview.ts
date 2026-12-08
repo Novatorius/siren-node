@@ -4,7 +4,7 @@ import type { CommandInput } from '../context';
 import { styleFor } from '../style';
 import type { Style } from '../style';
 import { CliUsageError } from '../targets';
-import { changesNothing, changesOf, nothingToLaunch, countsLine, datedWhen, emailLines, fieldChange, kindOf, nameKey, planIdOf, rows, sameNameNotices, say, sharedNames, wrapped } from './plans';
+import { changesNothing, changesOf, nothingToLaunch, countsLine, datedWhen, emailForecastLines, emailLines, fieldChange, kindOf, nameKey, planIdOf, rows, sameNameNotices, say, sharedNames, wrapped } from './plans';
 
 /*
  * `siren plan preview <id>`: a plan's change report laid out to read at a
@@ -248,6 +248,9 @@ export async function planPreview(input: CommandInput): Promise<number> {
   const lines: string[] = [heading(`Plan ${id}: ${say(report.name) || 'Untitled'}${plan === undefined ? '' : `, version ${plan.version}`}`)];
   const counted = countsLine(report);
   if (counted !== undefined) lines.push(counted);
+  // Every email launching sends, as plan changes lists them, since a launch can't take one back (Source 18169).
+  const forecast = emailForecastLines(report);
+  if (forecast.length > 0) lines.push('', ...forecast.map((line, at) => (at === 0 ? heading(line) : line)));
   if (records.length === 0) lines.push('The plan changes no records.');
 
   for (const kind of kindsOf(records)) {
@@ -279,7 +282,7 @@ export async function planPreview(input: CommandInput): Promise<number> {
   // each line wrapped flush under itself, as a mail reader shows a paragraph.
   const emails = records.filter((record) => typeof record.email === 'object' && record.email !== null);
   if (emails.length > 0) {
-    lines.push('', heading(`Emails (${emails.length})`));
+    lines.push('', heading(`How each email reads (${emails.length})`));
     emails.forEach((record, at) => lines.push(...(at === 0 ? [] : ['']), `  ${say(record.name) || say(record.key)}`, ...wrapped(out, emailLines(record.email, '    '), '')));
   }
 
