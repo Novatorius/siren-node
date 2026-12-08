@@ -976,6 +976,18 @@ export async function recipesExport(input: CommandInput): Promise<number> {
   if (left.length > 0) {
     const line = `Left out of the recipe: ${andList(left.map(([section, rows]) => leftOutWords(section, rows as unknown[])))}.`;
     input.io.stderr(`${err.rich ? err.dim(line) : line}\n`);
+    // Each row Siren explains says why in its own sentence, under the count (b6c04e4bb4). Its code stays in the export's JSON.
+    for (const [section, rows] of left) {
+      for (const row of rows as unknown[]) {
+        const why = leftOutWhy(row);
+        if (why === null) continue;
+        const { id, name } = row as { id?: unknown; name?: unknown };
+        const noun = RECORD_WORDS[section]?.[0] ?? say(section);
+        const named = typeof name === 'string' && name !== '' ? `${noun} "${say(name)}"${typeof id === 'number' || typeof id === 'string' ? ` (${say(id)})` : ''}` : noun;
+        const each = `  ${named}: ${why}`;
+        input.io.stderr(`${err.rich ? err.dim(each) : each}\n`);
+      }
+    }
   }
   // What the export wrote in place of what the org holds, such as a sorter Siren doesn't have. The CLI dropped these
   // until the live check of b48c77fdb6 (2026-12-08), so a group's sorter changed in the file without a word.
@@ -1008,10 +1020,20 @@ const RECORD_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   coupons: ['coupon', 'coupons'],
 };
 
-/** One section the export left out, such as `1 enroller (draft)`, with the reasons Siren gave. */
+/** The sentence Siren gives for one left-out row, such as "It is in the trash.", or null from a Siren that sends only the code. */
+function leftOutWhy(row: unknown): string | null {
+  const why = typeof row === 'object' && row !== null ? (row as { why?: unknown }).why : undefined;
+  return typeof why === 'string' && why.trim() !== '' ? say(why.trim()) : null;
+}
+
+/**
+ * One section the export left out, such as `1 enroller`. A row Siren explains is said under the count in its own
+ * words, and a row from an older Siren keeps its code, such as `1 enroller (draft)`.
+ */
 function leftOutWords(section: string, rows: readonly unknown[]): string {
   const [one, many] = RECORD_WORDS[section] ?? [say(section).replace(/s$/, ''), say(section)];
-  const reasons = [...new Set(rows.map((row) => (typeof row === 'object' && row !== null && typeof (row as { reason?: unknown }).reason === 'string' ? say((row as { reason: string }).reason) : '')).filter((reason) => reason !== ''))];
+  const coded = rows.filter((row) => leftOutWhy(row) === null);
+  const reasons = [...new Set(coded.map((row) => (typeof row === 'object' && row !== null && typeof (row as { reason?: unknown }).reason === 'string' ? say((row as { reason: string }).reason) : '')).filter((reason) => reason !== ''))];
   return `${rows.length} ${rows.length === 1 ? one : many}${reasons.length > 0 ? ` (${reasons.join(', ')})` : ''}`;
 }
 

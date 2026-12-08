@@ -331,6 +331,20 @@ describe('siren recipes status, imports, export, catalog, show and fetch', () =>
     expect(h.err()).not.toContain('not a list');
   });
 
+  it('export says why it left each record out, in the sentence Siren gives, and keeps the code from an older Siren', async () => {
+    // Round 4 (Source 18169): the left-out list read `1 enroller (settings_name_records)`. Siren now sends `why` beside the code (b6c04e4bb4).
+    const skipped = {
+      enrollers: [{ id: 12, name: 'Win back', reason: 'condition_set_left_out', why: 'The condition set it starts from is left out of this export, or no longer exists.' }],
+      programs: [{ id: 9, name: 'Draft', reason: 'draft' }],
+    };
+    const h = harness([reply(200, { success: true, recipe: RECIPE, skipped })]);
+    h.signedIn();
+    expect(await h.run(['recipes', 'export']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toEqual(RECIPE);
+    expect(h.err()).toContain('Left out of the recipe: 1 enroller and 1 program (draft).\n  enroller "Win back" (12): The condition set it starts from is left out of this export, or no longer exists.\n');
+    expect(h.err()).not.toContain('condition_set_left_out');
+  });
+
   it('export prints the recipe alone on standard output, and what it left out on standard error', async () => {
     const h = harness([reply(200, { success: true, recipe: RECIPE, skipped: { programs: [{ id: 9, name: 'Draft', reason: 'draft' }] } })]);
     h.signedIn();
