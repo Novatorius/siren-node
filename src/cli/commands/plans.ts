@@ -519,7 +519,8 @@ function printQuestions(run: CommandContext, input: CommandInput, questions: rea
   return NEEDS_INPUT;
 }
 
-const VERBS: Readonly<Record<string, string>> = { new: 'Makes', changed: 'Changes', removed: 'Removes', existing: 'Uses' };
+// A record the plan names by id that the organization lacks. Plan 12's notification rule on a site without notifications printed as "Uses" and "already there" (2026-12-08).
+const VERBS: Readonly<Record<string, string>> = { new: 'Makes', changed: 'Changes', removed: 'Removes', existing: 'Uses', missing: 'Names a missing' };
 
 /** A list of objects from a report field, or none. */
 export function rows(value: unknown): Array<Record<string, unknown>> {
@@ -536,6 +537,7 @@ export function countsLine(report: PlanChanges): string | undefined {
       ['changed', 'changed'],
       ['removed', 'removed'],
       ['existing', 'already there'],
+      ['missing', 'not in Siren'],
       ['dated', 'on a date'],
     ] as const
   )

@@ -281,6 +281,27 @@ describe('siren plan changes', () => {
     expect(h.err()).toContain('siren plan launch 7');
   });
 
+  it('names a record the organization lacks as missing, never as already there, with what stops the launch', async () => {
+    // Plan 12 named a notification rule on a site without notifications and printed "Records: 1 already there" (2026-12-08).
+    const why = "This site has no notifications, so the recipe can't name one.";
+    const report = {
+      ...CHANGES,
+      counts: { new: 0, changed: 0, removed: 0, existing: 0, missing: 1, dated: 0, changes: 0 },
+      records: [{ kind: 'notification', key: 'welcome', name: 'Notification rule 7', liveName: 'Notification rule 7', change: 'missing', meta: [why] }],
+      links: [],
+      dated: [],
+      warnings: [],
+      problems: [{ key: 'welcome', path: 'notifications.welcome.targetId', message: why }],
+    };
+    const h = signedIn([reply(200, report)]);
+    await h.run(['plan', 'changes', '7']);
+    const out = h.out();
+    expect(out).toContain('Records: 1 not in Siren.');
+    expect(out).not.toContain('already there');
+    expect(out).toContain('Names a missing notification "Notification rule 7"');
+    expect(`${out}${h.err()}`).toContain(why);
+  });
+
   it('names a person by the name Siren holds, with each field launch sets lined up under them (round 14)', async () => {
     // Plan 124 on PR 1300 renamed person 569 and read "Changes collaborator "R14 Tess Renamed", now named "R11 Tess Waiting"".
     // Siren now lists the fields an update sets, and a removal the fields it sets before the trash (d0d009e53b).

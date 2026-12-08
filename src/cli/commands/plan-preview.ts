@@ -20,7 +20,7 @@ type Row = Record<string, unknown>;
 /** The kinds in the order their tables print. A kind Siren adds later prints after these, in the order the report names it. */
 const KIND_ORDER = ['program', 'program_group', 'collaborator_group', 'collaborator', 'distributor', 'condition_set', 'enroller', 'notification'];
 
-const CHANGE_WORDS: Readonly<Record<string, string>> = { new: 'new', changed: 'changed', removed: 'removed', existing: 'uses existing' };
+const CHANGE_WORDS: Readonly<Record<string, string>> = { new: 'new', changed: 'changed', removed: 'removed', existing: 'uses existing', missing: 'not in Siren' };
 
 /** Wraps `text` after `lead`, its further lines starting with `indent`: a terminal's {@link Style.wrap}, or none. */
 type TreeWrap = (lead: string, text: string, indent: string) => string;
@@ -190,7 +190,7 @@ export function mermaidOf(report: PlanChanges): string {
     for (const key of [link.from, link.to]) if (!ids.has(key)) lines.push(`  ${idFor(key)}["${text(given.get(key) ?? key)}<br/>not in this plan"]`);
     lines.push(`  ${idFor(link.from)} -->|"${text(link.label)}"| ${idFor(link.to)}`);
   }
-  const fills: Record<string, string> = { new: 'fill:#e6f4ea,stroke:#1e8e3e', changed: 'fill:#fef7e0,stroke:#b06000', removed: 'fill:#fce8e6,stroke:#c5221f', existing: 'fill:#f1f3f4,stroke:#5f6368' };
+  const fills: Record<string, string> = { new: 'fill:#e6f4ea,stroke:#1e8e3e', changed: 'fill:#fef7e0,stroke:#b06000', removed: 'fill:#fce8e6,stroke:#c5221f', existing: 'fill:#f1f3f4,stroke:#5f6368', missing: 'fill:#ffffff,stroke:#c5221f,stroke-dasharray:4 3' };
   for (const [change, members] of classes) {
     const name = change.replace(/[^\w]/g, '_');
     if (fills[change] !== undefined) lines.push(`  classDef ${name} ${fills[change]}`);
