@@ -386,7 +386,12 @@ export class Style {
    * Through a pipe each row is one line of cells split by tabs, with no
    * padding, so a script can split it (CLI review round 1, C12).
    */
-  table(headers: readonly string[], rows: ReadonlyArray<readonly string[]>, width: number): string[] {
+  /**
+   * `least` gives a column a width that narrowing leaves it, before the
+   * other columns, when its text needs that much: a column of sentences
+   * then keeps room to read instead of one word a line.
+   */
+  table(headers: readonly string[], rows: ReadonlyArray<readonly string[]>, width: number, least: readonly number[] = []): string[] {
     if (!this.rich) return [headers, ...rows].map((row) => row.map((cell) => cell.replace(/\t/g, ' ')).join('\t'));
     const all = [headers, ...rows];
     const natural = headers.map((_, column) => Math.max(...all.map((row) => visibleLength(row[column] ?? ''))));
@@ -394,10 +399,16 @@ export class Style {
     const total = () => widths.reduce((sum, one) => sum + one, 0) + 2 * (widths.length - 1);
     // The longest word in each column, which wrapping can't split, so a column narrower than it would push the rest out of line.
     const longestWord = headers.map((_, column) => Math.max(0, ...rows.flatMap((row) => cellPieces(row[column] ?? '').map((piece) => visibleLength(piece.text)))));
-    // Narrow the widest column first, a column at a time, down to its header, MIN_COLUMN or its longest word.
+    // Narrow the widest column first, a column at a time, down to its header, MIN_COLUMN or its longest word,
+    // and down to `least` until every other column is as narrow as it goes. Then `least` gives way too.
+    let keepLeast = least.length > 0;
     while (total() > width) {
-      const floor = (column: number) => Math.min(natural[column]!, Math.max(visibleLength(headers[column] ?? ''), MIN_COLUMN, longestWord[column]!));
+      const floor = (column: number) => Math.min(natural[column]!, Math.max(visibleLength(headers[column] ?? ''), MIN_COLUMN, longestWord[column]!, keepLeast ? (least[column] ?? 0) : 0));
       const candidates = widths.map((one, column) => [one - floor(column), column] as const).filter(([room]) => room > 0);
+      if (candidates.length === 0 && keepLeast) {
+        keepLeast = false;
+        continue;
+      }
       if (candidates.length === 0) break;
       const [, widest] = candidates.reduce((best, next) => (widths[next[1]]! > widths[best[1]]! ? next : best));
       widths[widest] = Math.max(floor(widest), widths[widest]! - (total() - width));

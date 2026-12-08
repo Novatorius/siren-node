@@ -49,14 +49,18 @@ describe('siren plan preview', () => {
     expect(notices).toHaveLength(3);
   });
 
-  it('cuts DETAILS to the terminal width at a terminal, and keeps each record to one line', async () => {
+  it('wraps NAME and DETAILS within their columns at a terminal, whole, and keeps to the terminal width (round 9)', async () => {
     const h = signedIn([reply(200, PLAN_2_CHANGES), reply(200, plan({ id: 2, version: 7 }))]);
     expect(await runCli(['plan', 'preview', '2'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } })).toBe(0);
     const out = h.out().replace(/\u001b\[[\d;]*m/g, '');
     const enrollers = out.slice(out.indexOf('Enrollers'), out.indexOf('Notifications')).trim().split('\n');
-    expect(enrollers).toHaveLength(4);
-    expect(enrollers[2]).toMatch(/…$/);
+    expect(enrollers.length).toBeGreaterThan(4);
+    expect(out).not.toContain('…');
     expect(Math.max(...out.split('\n').map((line) => line.length))).toBeLessThanOrEqual(80);
+    // Every word of each enroller's details is there, in order, across the lines it wraps onto.
+    const details = (PLAN_2_CHANGES.records as Array<{ kind: string; meta?: string[] }>).filter((record) => record.kind === 'enroller').map((record) => (record.meta ?? []).join('; '));
+    const joined = enrollers.join(' ').replace(/\s+/g, ' ');
+    for (const text of details) for (const word of text.split(/\s+/).slice(-6)) expect(joined).toContain(word);
   });
 
   it('draws plain trees with --ascii, and when the locale is not UTF-8', async () => {

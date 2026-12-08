@@ -162,6 +162,21 @@ describe('style: tables', () => {
     expect(fitted.at(-1)).toBe('signups       off     Signups');
   });
 
+  it('keeps a column its `least` width while another column can narrow, then lets it give way (round 9)', () => {
+    const sentences = [['A rather long record name that wraps', 'Starts with 3 members; nobody who joins gets an email from this plan']];
+    const kept = rich.table(['NAME', 'DETAILS'], sentences, 50, [0, 30]);
+    for (const line of kept) expect(visibleLength(line)).toBeLessThanOrEqual(50);
+    // DETAILS starts 30 columns from the right edge, so NAME took the narrowing.
+    expect(kept[0]!.replace(/\u001b\[[\d;]*m/g, '').indexOf('DETAILS')).toBe(20);
+    const plainOrder = rich.table(['NAME', 'DETAILS'], sentences, 50);
+    expect(plainOrder.length).toBeGreaterThan(kept.length);
+    // Too narrow for the reserve and the other column's floor together, the reserve gives way and the table still fits.
+    const tight = rich.table(['NAME', 'DETAILS'], sentences, 30, [0, 30]);
+    for (const line of tight) expect(visibleLength(line)).toBeLessThanOrEqual(30);
+    const start = tight[0]!.replace(/\u001b\[[\d;]*m/g, '').indexOf('DETAILS');
+    expect(tight.slice(1).map((line) => line.slice(start)).join(' ')).toBe(sentences[0]![1]);
+  });
+
   it('never narrows a column below its longest word, so a key with no spaces keeps the columns after it in line', () => {
     const keys = [
       ['acme-crm', 'on', 'a short address'],

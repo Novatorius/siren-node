@@ -1,10 +1,10 @@
 import type { Plan, PlanChanges } from '../../resources/plans';
 import { contextOf } from '../context';
 import type { CommandInput } from '../context';
-import { styleFor, visibleLength } from '../style';
+import { styleFor } from '../style';
 import type { Style } from '../style';
 import { CliUsageError } from '../targets';
-import { changesNothing, changesOf, countsLine, datedWhen, emailLines, kindOf, nameKey, planIdOf, rows, sameNameNotices, say, sharedNames } from './plans';
+import { changesNothing, changesOf, countsLine, datedWhen, emailLines, kindOf, nameKey, planIdOf, rows, sameNameNotices, say, sharedNames, wrapped } from './plans';
 
 /*
  * `siren plan preview <id>`: a plan's change report laid out to read at a
@@ -19,9 +19,6 @@ type Row = Record<string, unknown>;
 
 /** The kinds in the order their tables print. A kind Siren adds later prints after these, in the order the report names it. */
 const KIND_ORDER = ['program', 'program_group', 'collaborator_group', 'collaborator', 'distributor', 'condition_set', 'enroller', 'notification'];
-
-/** The fewest columns DETAILS gets at a terminal before NAME and KEY are cut to give it more. */
-const DETAILS_ROOM = 24;
 
 const CHANGE_WORDS: Readonly<Record<string, string>> = { new: 'new', changed: 'changed', removed: 'removed', existing: 'uses existing' };
 
@@ -67,19 +64,13 @@ function kindsOf(records: readonly Row[]): string[] {
   return [...KIND_ORDER.filter((kind) => seen.includes(kind)), ...seen.filter((kind) => !KIND_ORDER.includes(kind))];
 }
 
-/** `text` cut to `room` columns with an ellipsis, or as it is when it fits. */
-function cut(text: string, room: number, ascii: boolean): string {
-  if (visibleLength(text) <= room) return text;
-  const mark = ascii ? '...' : '…';
-  return `${text.slice(0, Math.max(0, room - mark.length)).trimEnd()}${mark}`;
-}
-
 /**
- * One kind's records as table rows. At a terminal DETAILS is cut to the
- * room the other columns leave, so each record keeps to one line. Piped,
- * nothing is cut.
+ * One kind's records as table rows. At a terminal each column wraps within
+ * its width, whole: a cut name or detail can mislead, as "R8 Summer Ambassa…"
+ * names three emails and a cut "Nobody this plan moves gets this email: …"
+ * can say the opposite of the whole line (round 9). Piped, nothing wraps.
  */
-function kindTable(out: Style, records: readonly Row[], ascii: boolean): string[] {
+function kindTable(out: Style, records: readonly Row[]): string[] {
   const headers = ['CHANGE', 'KEY', 'NAME', 'ID', 'DETAILS'];
   const body = records.map((record) => [
     changeWord(record),
@@ -91,22 +82,9 @@ function kindTable(out: Style, records: readonly Row[], ascii: boolean): string[
       .map(say)
       .join('; '),
   ]);
-  if (out.rich) {
-    const widths = [0, 1, 2, 3].map((column) => Math.max(...[headers, ...body].map((row) => visibleLength(row[column]!))));
-    const roomLeft = () => out.width - widths.reduce((sum, one) => sum + one, 0) - 2 * 4;
-    // DETAILS keeps at least DETAILS_ROOM columns: a long NAME, then a long KEY, is cut to make it.
-    for (const [column, floor] of [
-      [2, 16],
-      [1, 10],
-    ] as const) {
-      const short = DETAILS_ROOM - roomLeft();
-      if (short > 0) widths[column] = Math.max(floor, widths[column]! - short);
-    }
-    for (const row of body) for (const column of [1, 2]) row[column] = cut(row[column]!, widths[column]!, ascii);
-    // A terminal too narrow even then wraps DETAILS in place of cutting it to nothing.
-    if (roomLeft() >= DETAILS_ROOM) for (const row of body) row[4] = cut(row[4]!, roomLeft(), ascii);
-  }
-  return out.table(headers, body, out.rich ? out.width : Number.POSITIVE_INFINITY);
+  // DETAILS holds sentences, so it keeps about two fifths of the terminal and NAME wraps first.
+  const least = [0, 0, 0, 0, Math.min(40, Math.floor(out.width * 0.4))];
+  return out.table(headers, body, out.rich ? out.width : Number.POSITIVE_INFINITY, least);
 }
 
 /** The name Siren gives each end of a link, by key, so a record outside the plan prints by name and not by its key. */
@@ -247,7 +225,7 @@ export async function planPreview(input: CommandInput): Promise<number> {
   if (records.length === 0) lines.push('The plan changes no records.');
 
   for (const kind of kindsOf(records)) {
-    lines.push('', heading(kindTitle(kind)), ...kindTable(out, records.filter((record) => say(record.kind) === kind), ascii));
+    lines.push('', heading(kindTitle(kind)), ...kindTable(out, records.filter((record) => say(record.kind) === kind)));
   }
 
   const { trees, loose } = connectionTrees(report, marks);
@@ -271,11 +249,12 @@ export async function planPreview(input: CommandInput): Promise<number> {
     lines.push('', heading('Schedule'), ...out.table(['WHEN', 'RECORD', 'WHAT'], dated.map((entry) => [datedWhen(entry), named(say(entry.key)), say(entry.text)]), out.rich ? out.width : Number.POSITIVE_INFINITY));
   }
 
-  // Each email as the person would read it, from the sample Siren draws into the change report (UAT round 5).
+  // Each email as the person would read it, from the sample Siren draws into the change report (UAT round 5),
+  // each line wrapped flush under itself, as a mail reader shows a paragraph.
   const emails = records.filter((record) => typeof record.email === 'object' && record.email !== null);
   if (emails.length > 0) {
     lines.push('', heading(`Emails (${emails.length})`));
-    emails.forEach((record, at) => lines.push(...(at === 0 ? [] : ['']), `  ${say(record.name) || say(record.key)}`, ...emailLines(record.email, '    ')));
+    emails.forEach((record, at) => lines.push(...(at === 0 ? [] : ['']), `  ${say(record.name) || say(record.key)}`, ...wrapped(out, emailLines(record.email, '    '), '')));
   }
 
   for (const [section, title, extra] of [

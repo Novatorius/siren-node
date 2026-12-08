@@ -351,6 +351,17 @@ describe("a plan's emails, as each person would read them", () => {
     expect(h.out()).toContain(tagsLine);
   });
 
+  it('plan preview wraps each email line flush under itself at a terminal (round 9)', async () => {
+    const h = signedIn([reply(200, EMAIL_CHANGES), reply(200, plan({ id: 49, version: 1 }))]);
+    expect(await runCli(['plan', 'preview', '49'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } })).toBe(0);
+    const out = h.out().replace(/\u001b\[[\d;]*m/g, '');
+    for (const line of out.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
+    const emails = out.slice(out.indexOf('Emails (1)')).split('\n');
+    const tags = emails.findIndex((line) => line.startsWith('    Sample values fill'));
+    expect(emails[tags + 1]).toMatch(/^ {4}\S/);
+    expect(emails.slice(tags).join(' ').replace(/\s+/g, ' ')).toContain("Every other merge tag shows this organization's own value.");
+  });
+
   it('prints nothing more for a record with no sample', async () => {
     const { email: _email, ...bare } = EMAIL_CHANGES.records[0]!;
     const h = signedIn([reply(200, { ...EMAIL_CHANGES, records: [bare] })]);
@@ -744,6 +755,21 @@ describe('a launch summary lists the emails by what sent them', () => {
     const rows = emailRows({ emails: [{ email: 'Hi', audience: 'the collaborator', by: 'this import', now: 1, later: 0 }, { email: 'Hi', audience: 'admins', by: 'this import', now: 1, later: 0 }] });
     expect(rows).toEqual([['Emails', '"Hi" (the collaborator) 1 now · "Hi" (admins) 1 now, all by this import']]);
     expect(emailRows({ emails: [], emailNotes: [], emailRuns: [] })).toEqual([]);
+  });
+
+  // ayria/plans e8f0e79f16: each row also says how many sends the mail engine refused, still trying or given up.
+  it('says how many are retrying or failed, with the reason, and warns in the headline when any failed', async () => {
+    const reason = 'The mail engine rejected the message (HTTP 403)';
+    expect(emailRows({ emails: [{ email: 'Welcome', by: 'this import', count: 4, now: 2, later: 0, retrying: 2, failed: 0, failedReason: reason }] })).toEqual([['Emails', `"Welcome" 2 now, 2 retrying: ${reason}, by this import`]]);
+    const h = signedIn([reply(200, importDetail({ emails: [{ email: 'Welcome', by: "this plan's launch", count: 2, now: 0, later: 0, failed: 2, retrying: 0, failedReason: reason }] }))]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    expect(h.out()).toContain(`"Welcome" 2, 2 failed: ${reason}, by this plan's launch`);
+    expect(h.out()).toMatch(/, but 2 emails failed to send\./);
+    expect(h.out()).not.toContain('✓');
+    const fine = signedIn([reply(200, importDetail({ emails: [{ email: 'Welcome', by: 'this import', now: 1, later: 0, failed: 0, retrying: 0, failedReason: null }] }))]);
+    expect(await fine.run(['recipes', 'status', 'job7f3a']), fine.err()).toBe(0);
+    expect(fine.out()).toContain('"Welcome" 1 now, by this import');
+    expect(fine.out()).not.toContain('failed to send');
   });
 });
 

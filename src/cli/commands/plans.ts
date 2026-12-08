@@ -594,14 +594,14 @@ function zoneOf(offset: string | undefined): string {
 }
 
 /**
- * Lines of a change report wrapped to a terminal's width, each under its own indent with two more spaces for the lines
+ * Lines of a change report wrapped to a terminal's width, each under its own indent with `hang` more for the lines
  * it wraps onto, so a long line such as "Nobody this plan moves gets this email: ..." reads whole. Through a pipe
  * nothing wraps.
  */
-export function wrapped(out: { wrap(lead: string, text: string, indent?: string): string }, lines: string[]): string[] {
+export function wrapped(out: { wrap(lead: string, text: string, indent?: string): string }, lines: string[], hang = '  '): string[] {
   return lines.map((line) => {
     const [, lead = '', text = ''] = /^(\s*)(.*)$/.exec(line) ?? [];
-    return text === '' ? line : out.wrap(lead, text, `${lead}  `);
+    return text === '' ? line : out.wrap(lead, text, `${lead}${hang}`);
   });
 }
 

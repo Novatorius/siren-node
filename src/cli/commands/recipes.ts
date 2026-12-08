@@ -532,7 +532,15 @@ export function emailRows(job: Pick<RecipeImport, 'emails' | 'emailNotes' | 'ema
       const laterText = waits === '' ? `${later} later` : /^\d+ (?:minute|hour|day|week|month)s?$/.test(waits) ? `${later} in ${waits}` : `${later} later, ${waits}`;
       const counts = now + later === 0 ? `${all}` : [now > 0 ? `${now} now` : '', later > 0 ? laterText : ''].filter((text) => text !== '').join(' and ');
       const audience = twice.has(say(row.email)) && say(row.audience ?? '') !== '' ? ` (${say(row.audience)})` : '';
-      return `"${say(row.email)}"${audience} ${counts}`;
+      // Sends the mail engine refused, still being tried or given up on, each with Siren's reason (round 9).
+      const reason = say(row.failedReason ?? '');
+      const trouble = [
+        [number(row.retrying), 'retrying'],
+        [number(row.failed), 'failed'],
+      ]
+        .filter(([many]) => (many as number) > 0)
+        .map(([many, word]) => `${many} ${word}${reason === '' ? '' : `: ${reason}`}`);
+      return [`"${say(row.email)}"${audience} ${counts}`, ...trouble].join(', ');
     });
     lines.push(`${parts.join(' · ')}, ${parts.length > 1 ? 'all ' : ''}by ${by}`);
   }
@@ -540,6 +548,11 @@ export function emailRows(job: Pick<RecipeImport, 'emails' | 'emailNotes' | 'ema
   // The runs the launch started send their own emails, which a later read of the import counts under the same words.
   const runs = (Array.isArray(job.emailRuns) ? job.emailRuns : []).filter((one) => typeof one === 'object' && one !== null && say(one.by ?? '') !== '').map((one) => `${say(one.by)}, job ${say(one.jobId)}`);
   return [...lines.map((line, at): [string, string] => [at === 0 ? 'Emails' : '', line]), ...runs.map((line, at): [string, string] => [at === 0 ? 'Runs' : '', line])];
+}
+
+/** How many of the import's emails the mail engine refused for good, which the report's headline warns of. */
+export function emailsFailed(job: Pick<RecipeImport, 'emails'>): number {
+  return (Array.isArray(job.emails) ? job.emails : []).reduce((sum, row) => sum + (typeof row?.failed === 'number' && Number.isFinite(row.failed) ? row.failed : 0), 0);
 }
 
 /** An import as a report: what it made, the people, and each failure. */
@@ -557,8 +570,11 @@ async function printImport(run: CommandContext, input: CommandInput, job: Recipe
     ...job.programResults.filter((row) => row.outcome === 'failed' || row.outcome === 'drafted').map((row) => `${say(String(row.key ?? 'a program'))}: ${say(String(row.reason ?? row.message ?? row.outcome))}`),
   ];
   const ended = job.status === 'complete';
-  const headline = ended ? (job.failedItems === 0 ? `Applied ${out.bold(shown)}.` : `Applied ${out.bold(shown)}, with ${job.failedItems} failed.`) : `Importing ${out.bold(shown)} failed.`;
-  const text = out.report({ headline, mark: ended && job.failedItems === 0, rows, tips: failures.length > 0 ? failures.slice(0, 10) : undefined }).replace(/\n$/, '');
+  const bounced = emailsFailed(job);
+  const headline = ended
+    ? `Applied ${out.bold(shown)}${job.failedItems === 0 ? '' : `, with ${job.failedItems} failed`}${bounced === 0 ? '' : `${job.failedItems === 0 ? ', but' : ', and'} ${bounced} ${bounced === 1 ? 'email' : 'emails'} failed to send`}.`
+    : `Importing ${out.bold(shown)} failed.`;
+  const text = out.report({ headline, mark: ended && job.failedItems === 0 && bounced === 0, rows, tips: failures.length > 0 ? failures.slice(0, 10) : undefined }).replace(/\n$/, '');
   run.print(text);
   if (job.errorMessage) run.print(out.warning(say(job.errorMessage)));
   if (failures.length > 10) run.print(out.dim(`${failures.length - 10} more failed. ${run.command(`recipes status ${job.jobId} --json`)} lists them all.`));

@@ -111,6 +111,12 @@ export interface RecipeImportEmail {
   now?: number;
   later?: number;
   waits?: string | null;
+  /** How many of these sends the mail engine refused for good. */
+  failed?: number;
+  /** How many Siren is still trying to send after the mail engine refused them. */
+  retrying?: number;
+  /** The mail engine's refusal, as Siren words it, such as "The mail engine rejected the message (HTTP 403)". */
+  failedReason?: string | null;
 }
 
 /** What Siren says about undoing an import. Fields beyond these pass through as Siren sends them. */
