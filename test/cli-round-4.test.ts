@@ -239,6 +239,20 @@ describe('siren plan undo', () => {
     simulation: null,
   };
 
+  it('points an undo with nothing to do at plan delete, not at a launch', async () => {
+    // Live check of 55f791ad52 (Source 18161): plan 150 said "Nothing to change." and closed with the launch line.
+    const empty = { ...UNDO, id: 150, name: 'Undo "R18 no-change rename"', document: { version: 1, name: 'Undo', description: 'Takes away.' }, notices: [] };
+    const changes = { ...CHANGES_43, planId: 150, name: empty.name, counts: { new: 0, changed: 0, removed: 0, existing: 0, dated: 0, changes: 0 }, records: [] };
+    const h = harness([reply(201, empty), reply(200, changes)], { env: { TZ: 'UTC' }, edition: 'production' });
+    h.signedIn({ [SANDBOX_BASE_URL]: session({ edition: 'production', baseUrl: SANDBOX_BASE_URL }) });
+    expect(await h.run(['plan', 'undo', '149']), h.err()).toBe(0);
+    const all = h.out() + h.err();
+    expect(all).toContain('Nothing to change.');
+    expect(all).toContain('Nothing to launch, since launching it changes nothing. siren plan delete 150 --live removes the plan.');
+    expect(all).not.toContain('plan launch');
+    expect(all).not.toContain('plan merge');
+  });
+
   it('saves the undo plan, prints its notices and what launching it would change, and the launch line', async () => {
     const h = harness([reply(201, UNDO), reply(200, CHANGES_43)], { env: { TZ: 'UTC' }, edition: 'production' });
     h.signedIn({ [SANDBOX_BASE_URL]: session({ edition: 'production', baseUrl: SANDBOX_BASE_URL }) });

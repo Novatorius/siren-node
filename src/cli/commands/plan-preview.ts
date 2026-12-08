@@ -4,7 +4,7 @@ import type { CommandInput } from '../context';
 import { styleFor } from '../style';
 import type { Style } from '../style';
 import { CliUsageError } from '../targets';
-import { changesNothing, changesOf, countsLine, datedWhen, emailLines, fieldChange, kindOf, nameKey, planIdOf, rows, sameNameNotices, say, sharedNames, wrapped } from './plans';
+import { changesNothing, changesOf, nothingToLaunch, countsLine, datedWhen, emailLines, fieldChange, kindOf, nameKey, planIdOf, rows, sameNameNotices, say, sharedNames, wrapped } from './plans';
 
 /*
  * `siren plan preview <id>`: a plan's change report laid out to read at a
@@ -282,6 +282,7 @@ export async function planPreview(input: CommandInput): Promise<number> {
   }
   run.print(lines.join('\n'));
   const problems = rows(report.problems);
-  if (problems.length === 0 && !changesNothing(report)) run.hint(out, `${out.command(run.command(`plan launch ${id}`))} makes these changes, after asking.`);
+  if (problems.length === 0 && changesNothing(report)) nothingToLaunch(run, out, report, id);
+  else if (problems.length === 0) run.hint(out, `${out.command(run.command(`plan launch ${id}`))} makes these changes, after asking.`);
   return 0;
 }

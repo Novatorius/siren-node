@@ -22,6 +22,14 @@ const signedIn = (replies: Parameters<typeof harness>[0], env: Record<string, st
 };
 
 describe('siren plan preview', () => {
+  it('says there is nothing to launch for a plan that changes nothing', async () => {
+    const empty = { ...PLAN_2_CHANGES, counts: {}, records: [], links: [], dated: [], warnings: [], problems: [], stale: [] };
+    const h = signedIn([reply(200, empty), reply(200, plan({ id: 2, version: 7 }))]);
+    expect(await h.run(['plan', 'preview', '2']), h.err()).toBe(0);
+    expect(h.out() + h.err()).toContain('siren plan delete 2 removes it.');
+    expect(h.out() + h.err()).not.toContain('plan launch');
+  });
+
   it('prints a table for each kind in a fixed order, the links as trees, the loose records, the dates in order and the notices with their count', async () => {
     const h = signedIn([reply(200, PLAN_2_CHANGES), reply(200, plan({ id: 2, version: 7 }))]);
     expect(await h.run(['plan', 'preview', '2']), h.err()).toBe(0);

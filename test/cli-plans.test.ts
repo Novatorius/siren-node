@@ -257,6 +257,20 @@ describe('siren plan merge', () => {
 });
 
 describe('siren plan changes', () => {
+  it('says there is nothing to launch for a plan that changes nothing, and points at delete', async () => {
+    // Live check of 55f791ad52 (Source 18161): an empty plan closed with "siren plan launch ... makes these changes".
+    const kept = { ...CHANGES, counts: { existing: 1 }, records: [{ kind: 'program', key: 'standard', name: 'Standard Affiliate', liveName: 'Standard Affiliate', change: 'existing', meta: [] }], links: [], dated: [], warnings: [] };
+    const h = signedIn([reply(200, kept)]);
+    expect(await h.run(['plan', 'changes', '7']), h.err()).toBe(0);
+    expect(h.out() + h.err()).toContain('Nothing to launch, since launching it changes nothing. siren plan delete 7 removes the plan.');
+    expect(h.out() + h.err()).not.toContain('plan launch');
+    // A plan that names no records yet is a draft to build up, so it offers a recipe too.
+    const fresh = signedIn([reply(200, { ...CHANGES, counts: {}, records: [], links: [], dated: [], warnings: [] })]);
+    expect(await fresh.run(['plan', 'changes', '7']), fresh.err()).toBe(0);
+    expect(fresh.out() + fresh.err()).toContain('Nothing to launch yet. siren plan merge 7 --catalog basic-affiliate-program adds a ready-made recipe to it, or siren plan delete 7 removes it.');
+    expect(fresh.out() + fresh.err()).not.toContain('plan launch');
+  });
+
   it('prints each record and what launching does to it, in words', async () => {
     const h = signedIn([reply(200, CHANGES)]);
     expect(await h.run(['plan', 'changes', '7']), h.err()).toBe(0);

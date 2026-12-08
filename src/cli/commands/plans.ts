@@ -848,7 +848,8 @@ async function printUndo(run: CommandContext, input: CommandInput, undo: PlanUnd
   const report = await changesOf(run, undo.id);
   const lines = changeLines(report);
   run.print(['', out.bold(lines[0]!), ...wrapped(out, lines.slice(1))].join('\n'));
-  if (rows(report.problems).length === 0) run.hint(out, `${out.command(run.command(`plan launch ${undo.id} --version ${undo.version}`))} makes these changes, after asking.`);
+  if (rows(report.problems).length === 0 && changesNothing(report)) nothingToLaunch(run, out, report, undo.id, true);
+  else if (rows(report.problems).length === 0) run.hint(out, `${out.command(run.command(`plan launch ${undo.id} --version ${undo.version}`))} makes these changes, after asking.`);
   return 0;
 }
 
@@ -866,7 +867,7 @@ export async function planChanges(input: CommandInput): Promise<number> {
   const lines = changeLines(report);
   run.print([out.bold(lines[0]!), ...wrapped(out, lines.slice(1))].join('\n'));
   const problems = rows(report.problems);
-  if (problems.length === 0 && changesNothing(report)) run.hint(out, `${out.command(run.command(`plan merge ${id} --catalog basic-affiliate-program`))} adds a ready-made recipe to it.`);
+  if (problems.length === 0 && changesNothing(report)) nothingToLaunch(run, out, report, id);
   else if (problems.length === 0) run.hint(out, `${out.command(run.command(`plan launch ${id}`))} makes these changes, after asking.`);
   return 0;
 }
@@ -954,6 +955,22 @@ function paysAnyone(document: Record<string, unknown>): boolean {
 }
 
 /** True when a change report makes, changes and removes no record, and dates and links none. */
+/**
+ * The closing line for a plan whose launch would change nothing, in place of the launch line. A plan
+ * that names no records yet is a draft to build up, so it offers a ready-made recipe as well as the
+ * delete. An undo, or a plan whose records all stay as they are, has nothing left to do, so it offers
+ * the delete alone. Plan 150, an undo of a launch that changed nothing, closed with "siren plan launch
+ * 150 ... makes these changes" (live check of 55f791ad52, Source 18161).
+ */
+export function nothingToLaunch(run: CommandContext, out: Style, report: PlanChanges, id: number, undo = false): void {
+  const remove = `${out.command(run.command(`plan delete ${id}`))}`;
+  if (!undo && rows(report.records).length === 0) {
+    run.hint(out, `Nothing to launch yet. ${out.command(run.command(`plan merge ${id} --catalog basic-affiliate-program`))} adds a ready-made recipe to it, or ${remove} removes it.`);
+    return;
+  }
+  run.hint(out, `Nothing to launch, since launching it changes nothing. ${remove} removes the plan.`);
+}
+
 export function changesNothing(report: PlanChanges): boolean {
   const changing = rows(report.records).filter((record) => ['new', 'changed', 'removed'].includes(say(record.change)));
   return changing.length === 0 && rows(report.dated).length === 0 && rows(report.links).length === 0;
