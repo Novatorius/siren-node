@@ -590,7 +590,10 @@ export function changeLines(report: PlanChanges): string[] {
   const dated = rows(report.dated);
   if (dated.length > 0) lines.push('Happens on a date:', ...dated.map((entry) => `  ${say(entry.at)}, ${named(entry.key)}: ${say(entry.text)}`));
   const links = rows(report.links);
-  if (links.length > 0) lines.push('How the records connect:', ...links.map((link) => `  ${named(link.from)} ${say(link.label)} ${named(link.to)}`));
+  // Siren words each link whole, names and all. An older Siren sends only the keys, so those fall back to the records' names.
+  const end = (key: unknown, name: unknown) => (say(name) !== '' ? `"${say(name)}"` : named(key));
+  const linkText = (link: Record<string, unknown>) => (say(link.text) !== '' ? say(link.text) : `${end(link.from, link.fromName)} ${say(link.label)} ${end(link.to, link.toName)}`);
+  if (links.length > 0) lines.push('How the records connect:', ...links.map((link) => `  ${linkText(link)}`));
   for (const [section, heading] of [
     ['stale', 'Changed since the plan was saved:'],
     ['problems', 'Problems that stop a launch:'],

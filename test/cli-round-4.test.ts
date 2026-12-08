@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SANDBOX_BASE_URL } from '../src/http';
+import { connectionTrees, mermaidOf } from '../src/cli/commands/plan-preview';
 import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
 import { plan } from './plans-fixtures';
@@ -352,5 +353,55 @@ describe("a plan's emails, as each person would read them", () => {
     const h = signedIn([reply(200, { ...EMAIL_CHANGES, records: [bare] })]);
     expect(await h.run(['plan', 'changes', '49']), h.err()).toBe(0);
     expect(h.out()).not.toContain('as it would arrive');
+  });
+});
+
+// GET /plans/{id}/changes on ayria/plans-edit 2357a87fd5: each link carries its ends' names and the whole link in words.
+describe('a plan prints its links by name, never by key', () => {
+  const LINKED = {
+    planId: 51,
+    name: 'January Comeback',
+    url: '/plans/51',
+    counts: { new: 2, changed: 0, removed: 0, existing: 0, dated: 0, changes: 2 },
+    records: [
+      { kind: 'collaborator_group', key: 'roster', name: 'January roster', change: 'new', meta: [] },
+      { kind: 'notification', key: 'welcomeNote', name: 'When a collaborator joins January roster, notify the collaborator', change: 'new', meta: [] },
+    ],
+    links: [
+      { from: 'roster', to: 'comeback', label: 'members earn from', fromName: 'January roster', toName: 'January Comeback bonus', text: '"January roster" members earn from "January Comeback bonus"' },
+      { from: 'roster', to: 'welcomeNote', label: 'joining sends', fromName: 'January roster', toName: 'When a collaborator joins January roster, notify the collaborator' },
+      { from: 'leftNote', to: 'roster', label: 'leaving sends', fromName: 'Goodbye note' },
+    ],
+    dated: [],
+    stale: [],
+    problems: [],
+    warnings: [],
+  };
+
+  it('in plan changes: the text Siren words, or the names with the label', async () => {
+    const h = signedIn([reply(200, LINKED)]);
+    expect(await h.run(['plan', 'changes', '51']), h.err()).toBe(0);
+    const out = h.out();
+    expect(out).toContain('How the records connect:\n  "January roster" members earn from "January Comeback bonus"\n  "January roster" joining sends "When a collaborator joins January roster, notify the collaborator"\n  "Goodbye note" leaving sends "January roster"\n');
+    expect(out).not.toMatch(/\bcomeback\b|leftNote|welcomeNote/);
+  });
+
+  it('in the preview trees and the Mermaid chart: a record outside the plan by the name Siren gives it', () => {
+    const { trees } = connectionTrees(LINKED as never);
+    expect(trees.flat().join('\n')).toContain('members earn from → January Comeback bonus (not in this plan)');
+    expect(trees.flat().join('\n')).toContain('Goodbye note (not in this plan)');
+    const chart = mermaidOf(LINKED as never);
+    expect(chart).toContain('January Comeback bonus<br/>not in this plan');
+    expect(chart).toContain('-->|"joining sends"|');
+    expect(chart).not.toMatch(/\["(?:comeback|leftNote)</);
+  });
+});
+
+describe('a launch summary reads removed as Siren sends it, by section and key', () => {
+  it('prints a Removed row for each, with its id and name', async () => {
+    const removed = { collaboratorGroups: { undoCheck: { key: 'undoCheck', id: 64, name: 'Undo check group' } }, programs: { spring: { key: 'spring', id: 142, name: 'Spring 2027' } } };
+    const h = signedIn([reply(200, importDetail({ created: {}, removed }))]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    expect(h.out()).toMatch(/Removed +group 64 · Undo check group\n +program 142 · Spring 2027/);
   });
 });

@@ -109,10 +109,19 @@ function kindTable(out: Style, records: readonly Row[], ascii: boolean): string[
   return out.table(headers, body, out.rich ? out.width : Number.POSITIVE_INFINITY);
 }
 
+/** The name Siren gives each end of a link, by key, so a record outside the plan prints by name and not by its key. */
+function linkNames(links: Row[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const link of links) {
+    for (const [key, name] of [[say(link.from), say(link.fromName)], [say(link.to), say(link.toName)]] as const) if (key !== '' && name !== '' && !names.has(key)) names.set(key, name);
+  }
+  return names;
+}
+
 /** A record as a node of the graph: its name, its key when another record shares the name, its kind and its change. */
-function nodeLabel(record: Row | undefined, key: string, shared: Set<string>): string {
-  if (record === undefined) return `${key} (not in this plan)`;
-  const name = say(record.name) || say(record.key);
+function nodeLabel(record: Row | undefined, key: string, shared: Set<string>, given = ''): string {
+  if (record === undefined) return `${given || key} (not in this plan)`;
+  const name = say(record.name) || given || say(record.key);
   const keyed = shared.has(nameKey(record)) ? `${name}, key ${say(record.key)}` : name;
   return `${keyed} (${kindOf(record)}, ${changeWord(record)})`;
 }
@@ -126,6 +135,7 @@ export function connectionTrees(report: PlanChanges, marks: TreeMarks = BOXES): 
   const records = rows(report.records);
   const shared = sharedNames(records);
   const byKey = new Map(records.filter((record) => say(record.key) !== '').map((record) => [say(record.key), record]));
+  const given = linkNames(rows(report.links));
   const links = rows(report.links).map((link) => ({ from: say(link.from), to: say(link.to), label: say(link.label) }));
   const out = new Map<string, Array<{ to: string; label: string }>>();
   const into = new Set<string>();
@@ -143,14 +153,14 @@ export function connectionTrees(report: PlanChanges, marks: TreeMarks = BOXES): 
     children.forEach((child, at) => {
       const last = at === children.length - 1;
       const again = drawn.has(child.to) && (out.get(child.to) ?? []).length > 0;
-      lines.push(`${prefix}${last ? marks.last : marks.branch}${child.label} ${marks.arrow} ${nodeLabel(byKey.get(child.to), child.to, shared)}${again ? ', drawn above' : ''}`);
+      lines.push(`${prefix}${last ? marks.last : marks.branch}${child.label} ${marks.arrow} ${nodeLabel(byKey.get(child.to), child.to, shared, given.get(child.to))}${again ? ', drawn above' : ''}`);
       if (!again) grow(child.to, `${prefix}${last ? '   ' : marks.through}`, lines);
     });
   };
   // Roots first: records with links out and none in. Then whatever a loop left undrawn.
   for (const key of [...order.filter((key) => out.has(key) && !into.has(key)), ...order.filter((key) => out.has(key))]) {
     if (drawn.has(key)) continue;
-    const lines = [nodeLabel(byKey.get(key), key, shared)];
+    const lines = [nodeLabel(byKey.get(key), key, shared, given.get(key))];
     grow(key, '', lines);
     trees.push(lines);
   }
@@ -175,6 +185,7 @@ function when(at: string): number {
 export function mermaidOf(report: PlanChanges): string {
   const records = rows(report.records);
   const shared = sharedNames(records);
+  const given = linkNames(rows(report.links));
   const links = rows(report.links).map((link) => ({ from: say(link.from), to: say(link.to), label: say(link.label) }));
   const ids = new Map<string, string>();
   const idFor = (key: string) => {
@@ -188,14 +199,14 @@ export function mermaidOf(report: PlanChanges): string {
   for (const record of ordered) {
     const key = say(record.key);
     const id = idFor(key === '' ? `#${ids.size}` : key);
-    const name = say(record.name) || key;
+    const name = say(record.name) || given.get(key) || key;
     const keyed = shared.has(nameKey(record)) ? `${name}, key ${key}` : name;
     lines.push(`  ${id}["${text(keyed)}<br/>${text(kindOf(record))}, ${text(changeWord(record))}"]`);
     const change = say(record.change) || 'existing';
     classes.set(change, [...(classes.get(change) ?? []), id]);
   }
   for (const link of links) {
-    for (const key of [link.from, link.to]) if (!ids.has(key)) lines.push(`  ${idFor(key)}["${text(key)}<br/>not in this plan"]`);
+    for (const key of [link.from, link.to]) if (!ids.has(key)) lines.push(`  ${idFor(key)}["${text(given.get(key) ?? key)}<br/>not in this plan"]`);
     lines.push(`  ${idFor(link.from)} -->|"${text(link.label)}"| ${idFor(link.to)}`);
   }
   const fills: Record<string, string> = { new: 'fill:#e6f4ea,stroke:#1e8e3e', changed: 'fill:#fef7e0,stroke:#b06000', removed: 'fill:#fce8e6,stroke:#c5221f', existing: 'fill:#f1f3f4,stroke:#5f6368' };
