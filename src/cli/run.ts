@@ -1255,7 +1255,8 @@ function section(style: Style, heading: string, lines: readonly string[]): strin
  * 2, C2-2). The words live in DEV_TOOLS_WORDS.
  */
 function groupNote(style: Style, group: (typeof GROUPS)[number]): string[] {
-  const note = group === 'Developer tools' ? DEV_TOOLS_WORDS.helpTools : group === 'Sandbox' ? DEV_TOOLS_WORDS.helpSandbox : undefined;
+  // Source 18116: a plan removes and undoes as well as sets up, and siren --help said only the second.
+  const note = group === 'Developer tools' ? DEV_TOOLS_WORDS.helpTools : group === 'Sandbox' ? DEV_TOOLS_WORDS.helpSandbox : group === 'Plans' ? PLAN_NOTE : undefined;
   return note === undefined ? [] : ['', ...hanging('  ', note, '  ', style.width).split('\n').map((line) => style.dim(line))];
 }
 
@@ -1341,18 +1342,44 @@ function recipesHelpText(style: Style): string {
   ].join('\n');
 }
 
+/** The note under siren --help's plan commands. */
+const PLAN_NOTE = 'A plan sets things up, and changes, removes or undoes what is there by naming a record by targetId with changes or remove: true. siren plan --help shows an example.';
+
 /** What `siren sandbox`, `siren logs`, `siren condition-sets` and `siren enrollers` print alone: what they are, and their commands. */
 const GROUP_SUMMARIES = {
   // Review round 1, C16: siren sandbox and siren logs were unknown commands alone and with --help.
   sandbox: 'Copy a live setup into a sandbox organization, list your sandboxes, clear their activity, and read the emails a sandbox caught.',
   logs: 'Watch what happens in the organization as it happens: app requests, deliveries, webhooks, events and API calls.',
   'condition-sets': "Condition sets are saved lists of conditions Siren checks each day, such as joined in the last 30 days. See who matches one now, and make one from JSON. Siren's plan must include them.",
-  plan: 'A plan is a setup change saved as a recipe. Merge recipes into it, see what launching it would change and what a sale would pay, then launch it as one import. Nothing in the organization changes until then.',
+  plan: 'A plan is a setup change saved as a recipe. It sets things up, and it changes, removes or undoes what is already there: an entry that names an existing record by targetId takes changes, or remove: true. Merge recipes into it, see what launching it would change and what a sale would pay, then launch it as one import. Nothing in the organization changes until then.',
   enrollers: 'Enrollers add people to programs, distributors and groups, or take them out, when something happens to them. See what each does and did, and run one now. A Siren without enrollers says so.',
 } as const;
 
 /** The heading each group's help lists its commands under. */
 const GROUP_TITLES: Readonly<Record<keyof typeof GROUP_SUMMARIES, string>> = { sandbox: 'Sandbox', logs: 'Logs', plan: 'Plans', 'condition-sets': 'Condition sets', enrollers: 'Enrollers' };
+
+/**
+ * A plan that removes and changes what is there, as `siren plan --help` shows
+ * it. A test agent asked to undo a launch read the plan help, found nothing
+ * that said a plan can remove, and deleted records one by one (Source 18116).
+ */
+export const PLAN_UNDO_EXAMPLE = [
+  'This undo.json removes program 142 and switches notification 3 off, as one change to review:',
+  '',
+  '  {',
+  '    "version": 1,',
+  '    "name": "Undo the spring launch",',
+  '    "description": "Removes the spring program and switches its email off.",',
+  '    "programs": {"spring": {"targetId": 142, "remove": true}},',
+  '    "notifications": {',
+  '      "springWelcome": {"targetId": 3, "changes": {"enabled": false}}',
+  '    }',
+  '  }',
+  '',
+  '  $ siren plan create undo.json',
+  '  $ siren plan changes <id>',
+  '  $ siren plan launch <id>',
+] as const;
 
 function groupHelpText(style: Style, group: keyof typeof GROUP_SUMMARIES): string {
   return [
@@ -1360,6 +1387,7 @@ function groupHelpText(style: Style, group: keyof typeof GROUP_SUMMARIES): strin
     '',
     ...section(style, 'Usage', [`  siren ${group} <command> [flags]`]),
     ...section(style, GROUP_TITLES[group], commandRows(style, COMMANDS.filter((command) => command.startsWith(`${group} `)))),
+    ...(group === 'plan' ? section(style, 'Example', PLAN_UNDO_EXAMPLE.map((line) => (line.startsWith(' ') || line === '' ? line : wrap(line, style.width).map((part) => `  ${part}`).join('\n')))) : []),
     ...section(style, 'Learn more', learnMore(style, true)),
   ].join('\n');
 }

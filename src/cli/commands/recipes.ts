@@ -555,6 +555,10 @@ export async function recipesStatus(input: CommandInput): Promise<number> {
     return 0;
   }
   printImport(run, input, job, job.source?.fileName ? say(job.source.fileName) : `import ${job.jobId}`);
+  // Source 18116: an import is undone as one reviewable change, by a plan that names what it made by targetId.
+  if (job.status === 'complete') {
+    run.hint(out, `To undo it, save a plan whose entries name what it made by targetId, with remove: true or changes back to what was there, and launch it. ${out.command(run.command('plan --help'))} shows an example.`);
+  }
   return 0;
 }
 

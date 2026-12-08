@@ -219,6 +219,12 @@ export async function recipesSchema(input: CommandInput): Promise<number> {
     run.print(out.rich ? out.bold("A recipe's parts on this Siren") : "A recipe's parts on this Siren");
     const rows = guide.parts.map((one) => [say(one.name), say(one.type), one.required ? 'yes' : '', say(about(one.description, one.name, PART_WORDS))]);
     for (const line of out.table(['PART', 'TYPE', 'NEEDED', 'WHAT IT IS'], rows, width)) run.print(line);
+    // Source 18116: the overview never said an entry can change or remove what is there, so an agent undoing a launch deleted by hand.
+    const referable = guide.parts.filter((one) => Array.isArray(one.referenceFields) && one.referenceFields.includes('targetId')).map((one) => say(one.name));
+    if (referable.length > 0) {
+      run.print('');
+      run.print(out.wrap('', `An entry may name a record this organization has, by targetId, in place of a definition. It then takes changes to change that record, or remove: true to remove it, so a plan can undo what an import made. The parts that allow it are ${andList(referable)}.`, ''));
+    }
     const limits = limitLines(guide, undefined);
     if (limits.length > 0) run.print(['', "This organization's plan leaves these out of a recipe:", ...limits].join('\n'));
     const example = guide.parts.some((one) => one.name === 'programs') ? 'programs' : (guide.parts.find((one) => Array.isArray(one.entryFields) && one.entryFields.length > 0)?.name ?? 'programs');

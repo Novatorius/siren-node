@@ -2288,6 +2288,22 @@ so you can merge recipes into it, read what it would change and simulate a sale 
 The commands mirror `wp siren plan` in the WordPress plugin, and `siren plans` is another name for
 `siren plan`.
 
+A plan also changes, removes or undoes what is already there. An entry that names an existing
+record by `targetId` takes `changes`, or `remove: true`, in place of a definition. Programs,
+program groups, distributors, collaborator groups, condition sets, enrollers and notifications
+allow it, and `siren recipes schema` lists them for your Siren. To undo an import as one reviewable
+change, save a plan like this one and launch it:
+
+```json
+{
+  "version": 1,
+  "name": "Undo the spring launch",
+  "description": "Removes the spring program and switches its email off.",
+  "programs": { "spring": { "targetId": 142, "remove": true } },
+  "notifications": { "springWelcome": { "targetId": 3, "changes": { "enabled": false } } }
+}
+```
+
 | Command | What it does |
 |---|---|
 | `siren plan list` | Lists the saved plans, each with its id, name and version. |

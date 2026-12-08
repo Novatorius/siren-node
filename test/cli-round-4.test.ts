@@ -3,6 +3,7 @@ import { SANDBOX_BASE_URL } from '../src/http';
 import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
 import { plan } from './plans-fixtures';
+import { importDetail } from './recipes-fixtures';
 
 /*
  * What the round 4 test agent hit: `siren notifications create --data`
@@ -155,5 +156,51 @@ describe('siren recipes schema <part> with valueDescriptions', () => {
     // A field Siren lists values for but doesn't describe keeps them in its row, and another part's values stay out.
     expect(out).toContain('units\tstring\tyes\tCurrency identifier. On this Siren it takes USD or EUR.\n');
     expect(out).not.toContain('leadFixed');
+  });
+});
+
+// Source 18116: a test agent asked to undo a launch read the plan help, found nothing that said a plan removes, and deleted by hand.
+describe('a plan says it removes and undoes, not only sets up', () => {
+  it('in siren --help, under the plan commands', async () => {
+    const h = harness([]);
+    expect(await h.run(['--help'])).toBe(0);
+    expect(h.out().replace(/\s+/g, ' ')).toContain('A plan sets things up, and changes, removes or undoes what is there by naming a record by targetId with changes or remove: true. siren plan --help shows an example.');
+  });
+
+  it('in siren plan --help, with an example that removes a record by targetId', async () => {
+    const h = harness([]);
+    expect(await h.run(['plan', '--help'])).toBe(0);
+    const out = h.out();
+    expect(out.replace(/\s+/g, ' ')).toContain('It sets things up, and it changes, removes or undoes what is already there');
+    expect(out).toContain('"programs": {"spring": {"targetId": 142, "remove": true}}');
+    expect(out).toContain('$ siren plan create undo.json');
+    const recipe = JSON.parse(out.slice(out.indexOf('  {\n'), out.indexOf('\n  }\n') + 4)) as Record<string, unknown>;
+    expect(recipe).toMatchObject({ version: 1, programs: { spring: { targetId: 142, remove: true } } });
+  });
+
+  it('in siren recipes schema, naming the parts an entry by targetId may be in', async () => {
+    const guide = {
+      parts: [
+        { name: 'version', required: true, type: 'integer', description: 'The version.' },
+        { name: 'programs', required: false, type: 'object', description: 'Programs.', entryFields: ['name'], referenceFields: ['targetId', 'changes', 'remove'] },
+        { name: 'collaborators', required: false, type: 'object', description: 'People.', entryFields: ['email'] },
+        { name: 'notifications', required: false, type: 'object', description: 'Rules.', entryFields: ['event'], referenceFields: ['targetId', 'changes', 'remove'] },
+      ],
+      allowed: {},
+      planLimits: [],
+    };
+    const h = signedIn([reply(200, guide)]);
+    expect(await h.run(['recipes', 'schema']), h.err()).toBe(0);
+    expect(h.out()).toContain('It then takes changes to change that record, or remove: true to remove it, so a plan can undo what an import made. The parts that allow it are programs and notifications.');
+  });
+
+  it('in siren recipes status, once an import is done', async () => {
+    const h = signedIn([reply(200, importDetail())]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    expect(h.out()).toContain('Applied');
+    const running = signedIn([reply(200, importDetail({ status: 'running', processedItems: 1 }))]);
+    expect(await running.run(['recipes', 'status', 'job7f3a']), running.err()).toBe(0);
+    expect(running.out() + running.err()).not.toContain('To undo it');
+    expect(h.err().replace(/\s+/g, ' ')).toContain('To undo it, save a plan whose entries name what it made by targetId, with remove: true or changes back to what was there, and launch it. siren plan --help shows an example.');
   });
 });

@@ -74,6 +74,10 @@ PLANS
   plan launch         Show the changes, ask, then launch a plan
   plan delete         Delete a saved plan
 
+  A plan sets things up, and changes, removes or undoes what is there by naming
+  a record by targetId with changes or remove: true. siren plan --help shows an
+  example.
+
 CONDITION SETS
   condition-sets list        List the condition sets
   condition-sets get         Show one condition set
