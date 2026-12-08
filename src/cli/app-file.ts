@@ -59,7 +59,7 @@ export interface AppFileItem {
   answerWindowMinutes?: number;
   /** A metric calculation's setting: whether its score is an amount of money in the distributor's currency. */
   scoresMoney?: boolean;
-  /** An incentive type's setting: the conversions it pays, each once, from sale, lead and renewal. */
+  /** An incentive type's setting: the conversions it pays, each once, from transaction, lead and renewal. */
   conversionTypes?: AppConversionType[];
   /** A custom event's fields: each field name to `{type, required}`. */
   fields?: Record<string, CustomEventField>;

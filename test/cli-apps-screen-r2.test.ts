@@ -127,7 +127,7 @@ describe('Apps screen review, round 2: the plan and the file', () => {
     const link = (id: number) => recordLink(SANDBOX_BASE_URL, {}, 'acme', 'program', id);
     const expected = [
       // Review round 9, C9-1 and C9-n5: a program in the trash still selects it and pays no one, so it is counted apart.
-      '  - archives feature acme-pay (incentiveType): 2 records select it, and 1 in the trash does too. Siren stops asking Acme. These programs earn no reward from it until you pick another way to pay on each:',
+      '  - archives feature acme-pay (incentiveType): 2 records select it, and 1 in the trash does too. Siren stops asking Acme. These programs earn no obligation from it until you pick another way to pay on each:',
       `      program 26 · Spring partners ${link(26)}`,
       `      program 27 · Old partners, in the trash ${link(27)}`,
       '      and 1 more',

@@ -175,14 +175,14 @@ describe('review round 4, C4-6: the recipe hints run as printed', () => {
     const copy = harness([reply(200, preview), here, none, none]);
     copy.signedIn();
     copy.write('dup.json', JSON.stringify(RECIPE));
-    expect(await copy.run(['recipes', 'apply', 'dup.json', '--again'])).toBe(1);
-    expect(flat(copy.err())).toContain('siren recipes apply dup.json --again --copy --yes');
+    expect(await copy.run(['recipe', 'apply', 'dup.json', '--again'])).toBe(1);
+    expect(flat(copy.err())).toContain('siren recipe apply dup.json --again --copy --yes');
 
     const ask = harness([reply(200, preview), here, none, none]);
     ask.signedIn();
     ask.write('dup.json', JSON.stringify(RECIPE));
-    expect(await ask.run(['recipes', 'apply', 'dup.json', '--again', '--copy'])).toBe(1);
-    expect(flat(ask.err())).toContain('Run siren recipes apply dup.json --again --copy --yes to apply it without asking.');
+    expect(await ask.run(['recipe', 'apply', 'dup.json', '--again', '--copy'])).toBe(1);
+    expect(flat(ask.err())).toContain('Run siren recipe apply dup.json --again --copy --yes to apply it without asking.');
     // Review round 4, C4-7: --copy was typed, so the warning says what it does.
     expect(ask.out()).toContain('1 program here already has this name. --copy makes a copy.');
     expect(ask.out()).not.toContain('apply needs --copy');
@@ -192,8 +192,8 @@ describe('review round 4, C4-6: the recipe hints run as printed', () => {
     const h = harness([reply(200, preview), here, none, none]);
     h.signedIn();
     h.write('dup.json', JSON.stringify(RECIPE));
-    expect(await h.run(['recipes', 'preview', 'dup.json'])).toBe(0);
-    expect(h.err()).toContain('siren recipes apply dup.json --again --copy --yes');
+    expect(await h.run(['recipe', 'check', 'dup.json'])).toBe(0);
+    expect(h.err()).toContain('siren recipe apply dup.json --again --copy --yes');
   });
 });
 
@@ -222,10 +222,10 @@ describe('review round 4, C4-7: the record commands print less', () => {
     expect(lines.length).toBeLessThanOrEqual(5);
   });
 
-  it("a raw sale keeps the ids and Siren's words a person reads next, as the live walk needed", async () => {
-    // As POST /event/sale answered on PR 1188's preview for sale 7632.
-    const sale = { status: 'recorded', created: true, transactionId: 7632, conversions: [], message: 'The sale was recorded. CLI fix r4 decides its reward. Siren asked it and waits for its answer.', reason: 'app_deciding' };
-    const h = harness([reply(200, sale)]);
+  it("a raw transaction keeps the ids and Siren's words a person reads next, as the live walk needed", async () => {
+    // As POST /event/sale answered on PR 1188's preview for transaction 7632.
+    const transaction = { status: 'recorded', created: true, transactionId: 7632, conversions: [], message: 'The transaction was recorded. CLI fix r4 decides its obligation. Siren asked it and waits for its answer.', reason: 'app_deciding' };
+    const h = harness([reply(200, transaction)]);
     h.signedIn();
     expect(await h.run(['post', '/event/sale', '--data', '{"total":20}'])).toBe(0);
     expect(h.out()).toMatch(/transactionId\s+7632/);
@@ -264,7 +264,7 @@ describe('review round 4, nits on pkt/cli-lean', () => {
     h.write('flow.json', JSON.stringify({ actions: [] }));
     expect(await h.run(['simulate', 'flow.json'])).toBe(1);
     const said = flat(h.err());
-    expect(said).toContain("This Siren can't simulate sales.");
+    expect(said).toContain("This Siren can't simulate transactions.");
     expect(said).toContain("siren simulate needs Siren's developer tools. They come in a later Siren release.");
     expect(said).not.toContain('--referred-by');
     expect(said).not.toContain('--base-url');

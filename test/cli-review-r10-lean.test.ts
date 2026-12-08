@@ -6,8 +6,8 @@ import { reply } from './http-fakes';
 
 /*
  * Review round 10 (Source 17146) on the branch with the record commands.
- * C10-2: `programs delete 77` said "Siren drops its ask 15872cf0 about sale
- * 7794 within five minutes, and the sale earns nothing from the app." From
+ * C10-2: `programs delete 77` said "Siren drops its ask 15872cf0 about transaction
+ * 7794 within five minutes, and the transaction creates no obligation from the app." From
  * PR 1188's 4ceacdc60d the first delete puts the program in the trash, and
  * Siren holds its asks until a restore or a purge. The restore brings the
  * program back off, and an answer then pays nothing (C10-n12).
@@ -50,8 +50,8 @@ describe("review round 10, C10-2: a program delete with a held ask", () => {
     expect(all).not.toContain('deletes it for good.');
     // Review round 11: the line ends in what Siren's next code names for a held ask, restore_turn_on_answer, so the
     // answer is its last step.
-    expect(all).toContain('Program 77 is in the trash, so Siren holds its ask 15872cf0 about sale 7794 and takes no answer for it. Restore the program and turn it on, then answer it.');
-    expect(all).toContain(`siren apps answer 15872cf0 --body '{"outcome":"none"}' --live then answers it with no reward.`);
+    expect(all).toContain('Program 77 is in the trash, so Siren holds its ask 15872cf0 about transaction 7794 and takes no answer for it. Restore the program and turn it on, then answer it.');
+    expect(all).toContain(`siren apps answer 15872cf0 --body '{"outcome":"none"}' --live then answers it with no obligation.`);
     expect(all).toContain('siren programs bulk restore 77 --yes --live restores program 77.');
     expect(all).toContain('siren programs update 77 -d status=active --live then turns it on, since a restored program comes back off.');
     expect(all).toContain('siren apps requests 15872cf0 shows it.');
@@ -86,8 +86,8 @@ describe("a record refusal whose code the SDK doesn't know keeps Siren's fields"
   // Review round 11: the SDK knows app_requests_waiting now (PR 1188, 76a3212fa0), and test/cli-review-r11-lean.test.ts
   // covers it. This keeps the unknown-code path for any newer code, with a name the SDK doesn't know.
   it('programs delete answered 409 with a code the SDK does not know', async () => {
-    const h = route(reply(409, { error: { message: 'Open app requests wait on this program.', code: 'app_requests_pending_review', context: { reason: 'app_requests_pending_review', count: 1, requestIds: ['apr_15872cf0'], sales: [7794] } } }));
+    const h = route(reply(409, { error: { message: 'Open app requests wait on this program.', code: 'app_requests_pending_review', context: { reason: 'app_requests_pending_review', count: 1, requestIds: ['apr_15872cf0'], transactions: [7794] } } }));
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live'])).toBe(1);
-    expect(flat(h.err())).toContain('Siren answered 409 app_requests_pending_review: Open app requests wait on this program. Siren sent count: 1, requestIds: apr_15872cf0, sales: 7794.');
+    expect(flat(h.err())).toContain('Siren answered 409 app_requests_pending_review: Open app requests wait on this program. Siren sent count: 1, requestIds: apr_15872cf0, transactions: 7794.');
   });
 });

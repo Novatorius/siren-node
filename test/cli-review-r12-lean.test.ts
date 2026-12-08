@@ -84,11 +84,11 @@ describe('review round 12, R12-3: the raw app delete lists the records that sele
 });
 
 describe('review round 12, R12-2: a move off the app gives an off program\'s ask its turn-on and answer first', () => {
-  it('the turn-on, the answer, then the close, which gives up the sale', async () => {
+  it('the turn-on, the answer, then the close, which gives up the transaction', async () => {
     const h = live(siren((request, path) => (path === '/programs/77' ? guard('move_program', [ASK_ROW]) : undefined), r10.program77Restored));
     expect(await h.run(['programs', 'update', '77', '-d', 'incentiveType=percentOfSale', '--live'])).toBe(1);
     expect(h.err()).toContain(
-      `Ask 15872cf0 about sale 7794 waits on program 77, which is off, so Siren takes no answer for it yet. Turn the program on, then answer it:\n  siren programs update 77 -d status=active --live\n  siren apps answer 15872cf0 --body '{"outcome":"none"}' --live\nOr close it, which can't be undone and sets the sale aside:\n  siren apps close 15872cf0 --yes --live\n`,
+      `Ask 15872cf0 about transaction 7794 waits on program 77, which is off, so Siren takes no answer for it yet. Turn the program on, then answer it:\n  siren programs update 77 -d status=active --live\n  siren apps answer 15872cf0 --body '{"outcome":"none"}' --live\nOr close it, which can't be undone and sets the transaction aside:\n  siren apps close 15872cf0 --yes --live\n`,
     );
   });
 });

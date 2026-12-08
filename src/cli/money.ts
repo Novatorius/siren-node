@@ -11,9 +11,9 @@ import { randomBytes } from 'node:crypto';
  * registry, GET /registries/currencies. Nothing here knows a currency by
  * name.
  *
- * The one addition: a money amount ends with its code, as `$18.40 USD`,
- * since a terminal has no flag or column header to tell USD from CAD. A
- * ledger unit such as points reads as Siren draws it, `120 pts`.
+ * A money amount uses the currency's own symbol and decimal places, such as
+ * `$18.40` or `¥500`. A ledger unit such as points reads as Siren draws it,
+ * `120 pts`.
  */
 
 /** How a currency's amounts are stored and drawn. One registry entry. */
@@ -134,13 +134,12 @@ export function formatMoney(amount: number | string | null | undefined, code?: s
   }
 }
 
-/** A stored amount as the tool prints it: Siren's drawing, with a money currency's code after, as `$18.40 USD`. Undefined when it can't be read. */
+/** A stored amount as the tool prints it. Undefined when it can't be read. */
 export function moneyText(amount: unknown, code: string | null | undefined, definitions: CurrencyDefinitions): string | undefined {
   if (typeof amount !== 'number' && typeof amount !== 'string') return undefined;
   const definition = resolveCurrencyDefinition(code, definitions) ?? isoDefinition(code);
   if (definition === undefined || amount === '' || !Number.isFinite(Number(amount))) return undefined;
-  const text = formatWithDefinition(Number(amount), definition);
-  return definition.type === 'internal' || text.includes(definition.code) ? text : `${text} ${definition.code}`;
+  return formatWithDefinition(Number(amount), definition);
 }
 
 /** The fields Siren's screens draw as money, each with the field beside it that names its currency. */
@@ -218,6 +217,25 @@ export function withMoneyText<T>(value: T, definitions: CurrencyDefinitions): T 
     if (currencyKey === undefined || `${key}${FORMATTED_SUFFIX}` in value) continue;
     const text = moneyText(member, value[currencyKey] as string | null, definitions);
     if (text !== undefined) out[`${key}${FORMATTED_SUFFIX}`] = text;
+  }
+  return out as T;
+}
+
+/** The formatted JSON shape: each money field is its integer, currency and display text. */
+export function withMoneyObjects<T>(value: T, definitions: CurrencyDefinitions): T {
+  if (Array.isArray(value)) return value.map((member) => withMoneyObjects(member, definitions)) as T;
+  if (!isObject(value)) return value;
+  const out: Record<string, unknown> = {};
+  const fields = new Map(moneyFields(value).map(({ key, currencyKey }) => [key, currencyKey]));
+  for (const [key, member] of Object.entries(value)) {
+    const currencyKey = fields.get(key);
+    if (currencyKey !== undefined) {
+      const currency = value[currencyKey];
+      const display = moneyText(member, typeof currency === 'string' ? currency : null, definitions);
+      out[key] = typeof member === 'number' && typeof currency === 'string' && display !== undefined ? { amount: member, currency, display } : member;
+      continue;
+    }
+    out[key] = withMoneyObjects(member, definitions);
   }
   return out as T;
 }

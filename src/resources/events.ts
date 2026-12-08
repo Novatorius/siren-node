@@ -45,33 +45,33 @@ const OCCURRED_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2
  *
  * Every method resolves to an `EventResult`. `opportunityId` comes from the
  * `X-Siren-OID` response header, or from the body when the header is absent.
- * Sales and site visits also return a body that says what Siren did, exposed
+ * Transactions and site visits also return a body that says what Siren did, exposed
  * as `status` and `body`. While the organization's engine is paused, Siren
  * queues the event and answers 202, which sets `queued: true`.
  *
- * Sales and refunds retry on network errors and 429/5xx up to the client's
- * `maxRetries`. Siren answers a resent sale with the first result and
+ * Transactions and refunds retry on network errors and 429/5xx up to the client's
+ * `maxRetries`. Siren answers a resent transaction with the first result and
  * records each `refundId` once per order, so a retry records nothing new.
  * Three sends go out once, because Siren has no key to match a resent copy,
  * and a retry after a lost reply would record the event twice: a site visit,
  * which Siren records every time it arrives, a custom event sent through
- * `ingest`, whatever its slug, and a sale with no `externalId`, which Siren
+ * `ingest`, whatever its slug, and a transaction with no `externalId`, which Siren
  * gives a random id when it is a test and refuses when it is not.
  */
 export class EventsResource {
   constructor(private readonly http: HttpTransport) {}
 
   /**
-   * Record a completed sale so conversions and payouts compute.
+   * Record a completed transaction so conversions and payouts compute.
    *
    * `total` is in major currency units (9.99 = $9.99). When `items` are
-   * supplied, reward pools compute `amount x quantity` per line; a missing
+   * supplied, obligation pools compute `amount x quantity` per line; a missing
    * `quantity` defaults to 1.
    *
-   * A sale whose `externalId` is missing or `null` is sent once, whatever
-   * `test` holds. Siren gives a test sale with no id a random one, so a
-   * resent copy would record a second test, and it refuses a real sale with
-   * no id. Every sale that carries an `externalId`, an empty one included,
+   * A transaction whose `externalId` is missing or `null` is sent once, whatever
+   * `test` holds. Siren gives a test transaction with no id a random one, so a
+   * resent copy would record a second test, and it refuses a real transaction with
+   * no id. Every transaction that carries an `externalId`, an empty one included,
    * retries, since Siren matches it by `source` and `externalId`.
    */
   sale(params: SaleParams): Promise<EventResult> {
@@ -84,10 +84,10 @@ export class EventsResource {
   }
 
   /**
-   * Record a refund of a previously recorded sale, matched by
+   * Record a refund of a previously recorded transaction, matched by
    * `(externalId, source)`, and named by `refundId`, the store's own id for
    * this refund. Siren records each refund id once per order. Rejects with
-   * `NotFoundError` when no matching sale exists.
+   * `NotFoundError` when no matching transaction exists.
    */
   refund(params: RefundParams): Promise<EventResult> {
     return this.send(EventSlug.Refund, params, true);

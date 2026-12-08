@@ -73,7 +73,8 @@ describe('the generated resource commands', () => {
     expect(h.paths()).toEqual(['GET /programs/1']);
     // Review round 3, C3-9: the one request asks for the actions the program picks too.
     expect(new URL(h.http.requests[0]!.url).searchParams.get('fields')).toContain('postConversionActions');
-    expect(h.out()).toBe('program 1 · Referral program\n\n  status  active\n  units   usd\n');
+    // The view ends with the program's page in Siren's app.
+    expect(h.out()).toBe('program 1 · Referral program\n\n  status  active\n  units   usd\n\nhttps://sandbox.sirenaffiliates.com/programs/1/view?org=3\n');
   });
 
   it('prints Siren\'s answer as JSON with --json, and nothing else', async () => {

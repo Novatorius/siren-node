@@ -16,7 +16,7 @@ import { Style, unbroken } from '../src/cli/style';
  * review-r8.json holds Siren's answers from PR 1188's preview as the
  * review saved them: app cli-review-r8 (app 38), whose feature pays
  * (app:85) program 58 picked with three open asks on it, and the same app
- * after program 58 moved to 10% of each sale.
+ * after program 58 moved to 10% of each transaction.
  */
 const r8 = JSON.parse(readFileSync(new URL('./fixtures/review-r8.json', import.meta.url), 'utf8')) as Record<string, any>;
 const UAT = 'https://uat.example.com/siren/v1';
@@ -55,7 +55,7 @@ const appRoute =
 const flat = (text: string) => text.replace(/\n {4,}/g, ' ');
 
 describe("review round 8, C8-1: the archive plan reads a feature's open asks apart from its records", () => {
-  it('with program 58 picking pays and three open asks, it names one record and the three sales that then wait on a person', async () => {
+  it('with program 58 picking pays and three open asks, it names one record and the three transactions that then wait on a person', async () => {
     const h = live(appRoute(r8.app38));
     h.write('siren.app.json', FILE);
     expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
@@ -136,7 +136,7 @@ describe('review round 8, C8-n2: apps show never says Siren never calls a featur
     expect(await h.run(['apps', 'show', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
     const all = flat(`${h.out()}${h.err()}`);
     expect(all).not.toMatch(/Nothing picks [^.]*pays/);
-    expect(all).toContain('No program pays through pays now, so Siren drops its 3 open asks, and those sales earn nothing from the app.');
+    expect(all).toContain('No program pays through pays now, so Siren drops its 3 open asks, and those transactions earn nothing from the app.');
   });
 
   it("another kind's open asks are still sent, and the line says so", async () => {
@@ -175,8 +175,8 @@ describe('review round 8, C8-n1: a delete held by six open asks', () => {
     const h = live(route(six));
     expect(await h.run(['apps', 'delete', KEY, '--yes', '--base-url', UAT, '--live'])).toBe(1);
     const err = h.err();
-    expect(err).toContain('Close these 5 asks first, and their sales earn nothing from the app:\n');
-    expect(err.match(/first, and its sale earns nothing/g)).toBeNull();
+    expect(err).toContain('Close these 5 asks first, and their transactions earn nothing from the app:\n');
+    expect(err.match(/first, and its transaction earns nothing/g)).toBeNull();
     // Newest first, so the oldest, c902b8cf, is the one left to the list.
     expect(err.match(/\n {2}siren apps close [0-9a-f]{8} --yes /g)).toHaveLength(5);
     expect(err).not.toContain('apps close c902b8cf');
@@ -188,23 +188,23 @@ describe('review round 8, C8-n1: a delete held by six open asks', () => {
   it('with five or fewer, the lead stays "Then run", and one ask keeps its one line', async () => {
     const five = live(route(six.slice(0, 5)));
     expect(await five.run(['apps', 'delete', KEY, '--yes', '--base-url', UAT, '--live'])).toBe(1);
-    expect(five.err()).toContain('Close these asks first, and their sales earn nothing from the app:\n');
+    expect(five.err()).toContain('Close these asks first, and their transactions earn nothing from the app:\n');
     expect(five.err()).toContain(`Then run siren apps delete ${KEY} --yes${LIVE}.`);
     const one = live(route(six.slice(0, 1)));
     expect(await one.run(['apps', 'delete', KEY, '--yes', '--base-url', UAT, '--live'])).toBe(1);
-    expect(one.err()).toContain(`Close c902b8cf first, and its sale earns nothing from the app: siren apps close c902b8cf --yes${LIVE}\n`);
+    expect(one.err()).toContain(`Close c902b8cf first, and its transaction creates no obligation from the app: siren apps close c902b8cf --yes${LIVE}\n`);
   });
 
   it('in a terminal the close lines sit under the sentence, whole', () => {
     const style = new Style({ tty: true, env: {}, columns: 80 });
     const refusal = new CliRefusal('cli-review-r8 is still in use, so Siren kept it.', {
       why: '',
-      steps: ['Close these asks first, and their sales earn nothing from the app:', `\u00a0\u00a0${unbroken(`siren apps close c902b8cf --yes${LIVE}`)}`],
+      steps: ['Close these asks first, and their transactions earn nothing from the app:', `\u00a0\u00a0${unbroken(`siren apps close c902b8cf --yes${LIVE}`)}`],
       fix: 'siren apps delete cli-review-r8 --yes',
     });
     // eslint-disable-next-line no-control-regex
     const printed = style.error(refusal, false).replace(/\u001b\[[0-9;]*m/g, '');
-    expect(printed).toContain(`\n  Close these asks first, and their sales earn nothing from the app:\n    siren apps close c902b8cf --yes${LIVE}\n`);
+    expect(printed).toContain(`\n  Close these asks first, and their transactions earn nothing from the app:\n    siren apps close c902b8cf --yes${LIVE}\n`);
   });
 });
 
@@ -277,7 +277,7 @@ describe('review round 8, C8-2, the apps side: an answer Siren refuses because t
   const dropped = () =>
     reply(409, {
       error: {
-        message: "The program this sale waits on no longer pays through this app, so Siren stopped waiting for this answer and didn't use it. The sale earns nothing from the app.",
+        message: "The program this transaction waits on no longer pays through this app, so Siren stopped waiting for this answer and didn't use it. The transaction earns nothing from the app.",
         code: 'app_request_dropped',
         context: {},
       },
@@ -287,7 +287,7 @@ describe('review round 8, C8-2, the apps side: an answer Siren refuses because t
     const h = live(route(dropped(), r8.program58Percent));
     expect(await h.run(['apps', 'answer', '0444827d', '--body', ANSWER, '--base-url', UAT, '--live'])).toBe(1);
     expect(h.err()).toBe(
-      "siren: Program 58 no longer pays through app:85, so Siren took no answer. The program this sale waits on no longer pays through this app, so Siren stopped waiting for this answer and didn't use it. The sale earns nothing from the app. " +
+      "siren: Program 58 no longer pays through app:85, so Siren took no answer. The program this transaction waits on no longer pays through this app, so Siren stopped waiting for this answer and didn't use it. The transaction earns nothing from the app. " +
         `Run siren apps requests ${String(held.id)} --base-url ${UAT} to see where it stands.\n`,
     );
   });

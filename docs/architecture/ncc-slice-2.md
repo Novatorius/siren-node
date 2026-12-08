@@ -108,7 +108,7 @@ belongs in Siren, which should send `site_disconnected` there too.
 ## How the resend counts against send-once
 
 Slice 1 made some requests send-once: `events.siteVisited`, `events.ingest`
-for every slug, a sale with no `externalId`, and the management writes
+for every slug, a transaction with no `externalId`, and the management writes
 `apiKeys.create` and `webhooks.subscriptions.create`. Siren cannot match a
 resent copy of any of them, so a retry after a lost reply would record the
 event twice.

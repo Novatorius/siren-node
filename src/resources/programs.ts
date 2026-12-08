@@ -17,7 +17,7 @@ import type { RetrieveParams } from './records';
 
 /**
  * Programs (`/programs`): the incentive rules that turn engagements into
- * rewards.
+ * obligations.
  *
  * Reads retry on a network error, 429 or 5xx, so a caller that runs them
  * from its own durable queue builds the client with `maxRetries: 0`.

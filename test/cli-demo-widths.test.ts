@@ -39,7 +39,7 @@ describe('the request view DATA', () => {
     fits(h.out());
     const text = strip(h.out());
     const data = text.slice(text.indexOf('DATA\n'));
-    expect(data).toContain('\n  distribution  id 41, programId 7, total $25.00 USD\n');
+    expect(data).toContain('\n  distribution  id 41, programId 7, total $25.00\n');
     expect(data).toContain('\n    1  id metric_0123456789abcdef, collaboratorId 12, amount 1500, note A long\n');
     expect(data).toContain('\n    2  id metric_fedcba9876543210, collaboratorId 13, amount 1000\n');
     expect(data).toContain('\n  tags          vip, spring\n');
@@ -52,7 +52,7 @@ describe('the request view DATA', () => {
     const h = harness([detail(), reply(200, [appRecord()]), reply(200, [])]);
     h.signedIn();
     expect(await h.run(['apps', 'requests', APP_REQUEST_ID]), h.err()).toBe(0);
-    expect(h.out()).toContain('\n  distribution  id 41, programId 7, total $25.00 USD\n');
+    expect(h.out()).toContain('\n  distribution  id 41, programId 7, total $25.00\n');
     expect(h.out()).toContain('note A long note about this metric that runs past the edge of an 80 column terminal');
 
     const json = harness([detail(), reply(200, [appRecord()]), reply(200, [])]);

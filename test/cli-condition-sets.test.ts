@@ -45,6 +45,9 @@ describe('siren condition-sets list and get', () => {
         '  used by (1)',
         '    enroller 2  Example: add people who match  active',
         '',
+        // The set's page in Siren's app ends the view.
+        'https://sandbox.sirenaffiliates.com/condition-sets/1/view?org=3',
+        '',
       ].join('\n'),
     );
     expect(h.err()).toContain('siren condition-sets matches 1');
@@ -63,10 +66,10 @@ describe('siren condition-sets list and get', () => {
     expect(bare.out()).toContain('    last_engagement_days  comparison more_than, days 30\n');
   });
 
-  it("prints Siren's answer alone with --json", async () => {
+  it("prints Siren's answer alone with --json, with the set's page in Siren's app as url", async () => {
     const h = signedIn([reply(200, recorded.set1)]);
     expect(await h.run(['condition-sets', 'get', '1', '--json'])).toBe(0);
-    expect(JSON.parse(h.out())).toEqual(recorded.set1);
+    expect(JSON.parse(h.out())).toEqual({ ...recorded.set1, url: 'https://sandbox.sirenaffiliates.com/condition-sets/1/view?org=3' });
     expect(h.paths()).toEqual(['GET /condition-sets/1']);
   });
 });
@@ -113,10 +116,10 @@ describe('siren condition-sets matches', () => {
     const usd = { code: 'USD', symbol: '$', symbolPosition: 'before', scale: 2, decimalPlaces: 2, type: 'monetary', isDefault: true };
     const h = signedIn([reply(200, { count: 15, more: false }), reply(200, recorded.conditions), reply(200, [usd])], { stdin: JSON.stringify({ name: 'Owed', conditions }) });
     expect(await h.run(['condition-sets', 'matches', '-']), h.err()).toBe(0);
-    expect(h.out()).toBe('15 people would match this condition now:\n  Has at least $50.00 USD unpaid\n');
+    expect(h.out()).toBe('15 people would match this condition now:\n  Has at least $50.00 unpaid\n');
     const json = signedIn([reply(200, { count: 15, more: false }), reply(200, recorded.conditions), reply(200, [usd])], { stdin: JSON.stringify({ name: 'Owed', conditions }) });
     expect(await json.run(['condition-sets', 'matches', '-', '--json']), json.err()).toBe(0);
-    expect(JSON.parse(json.out())).toEqual({ count: 15, more: false, conditions: [{ id: 'unpaid_balance', args: { amount: 5000, currency: 'USD' }, text: 'Has at least $50.00 USD unpaid' }] });
+    expect(JSON.parse(json.out())).toEqual({ count: 15, more: false, conditions: [{ id: 'unpaid_balance', args: { amount: 5000, currency: 'USD' }, text: 'Has at least $50.00 unpaid' }] });
   });
 
   it('prints the count and the people as JSON with --json', async () => {

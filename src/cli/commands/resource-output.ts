@@ -102,7 +102,7 @@ export interface TableOptions {
   now?: number;
   /** Two spaces before each line, as a report has. Through a pipe the table starts at the margin. */
   indent?: boolean;
-  /** Header words for this list alone, such as REWARD for a conversion's amount. */
+/** Header words for this list alone, such as OBLIGATION for a conversion's amount. */
   words?: Readonly<Record<string, string>>;
 }
 

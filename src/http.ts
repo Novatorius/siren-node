@@ -215,8 +215,8 @@ export interface SirenRequest {
   body?: unknown;
   /**
    * Whether this request may be auto-retried on network errors and 429/5xx.
-   * Idempotent reads, sales and refunds retry. A site visit, a custom event,
-   * a sale with no `externalId` and management writes are sent once.
+   * Idempotent reads, transactions and refunds retry. A site visit, a custom event,
+   * a transaction with no `externalId` and management writes are sent once.
    *
    * A 401 is not a retry. Every request, retriable or not, is sent once more
    * with a refreshed token after Siren's first 401, because Siren's routes

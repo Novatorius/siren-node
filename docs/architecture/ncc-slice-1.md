@@ -13,7 +13,7 @@ Read from: Siren `bb49b7d` and the Siren PHP SDK `59383e6b`.
 | Gap | Change | Where |
 |---|---|---|
 | 1 | `RefundParams` requires `refundId` and takes optional `amount`, `currency`, `lines` (`RefundLine`), `whole` and `kind` (`RefundKind`), the fields `RefundEventFactory` reads | `src/types.ts`, `src/taxonomy.ts` |
-| 2 | `SaleParams` becomes `LiveSaleParams \| TestSaleParams`. A test sale takes `test: true` and needs no other field. `LineItem` gains `lineId` | `src/types.ts` |
+| 2 | `SaleParams` becomes `LiveSaleParams \| TestSaleParams`. A test transaction takes `test: true` and needs no other field. `LineItem` gains `lineId` | `src/types.ts` |
 | 3 | `SiteVisitedParams.collaboratorId` takes `number \| tracking:${string}` | `src/types.ts` |
 | 4 | `WebhookEventType` holds all 64 events in Siren's `WebhookCatalog`. `webhooks.subscriptions.events()` reads `GET /webhooks/events` | `src/event-types.ts`, `src/resources/webhooks.ts` |
 | 5 | `apiKeys.scopes()` reads `GET /api-keys/scopes` | `src/resources/api-keys.ts` |
@@ -92,8 +92,8 @@ records it.
   wait instead, also capped at 8 s. The two catalog reads, `events.sale` and
   `events.refund` are marked `retriable`, and tests pin each one.
   `events.siteVisited` is not, because Siren records every visit it
-  receives. `events.ingest` is not, whatever its slug, and neither is a sale
-  with no `externalId`. A sale
+  receives. `events.ingest` is not, whatever its slug, and neither is a transaction
+  with no `externalId`. A transaction
   that carries an `externalId`, test or real, keeps its retry, and a test
   pins that. A caller with a durable queue sets
   `maxRetries: 0`, because the queue owns redelivery, and an SDK retry inside
@@ -113,26 +113,26 @@ records it.
   | Any other 4xx (`BadRequestError`, `NotFoundError`, `ValidationError`, `AuthenticationError`, `PermissionError`) | No. Fix the request or the credentials |
 
   A 401, 403 or 409 is sent once, and a test pins that with retries on.
-- **Sending an event twice.** Siren matches a sale by `source` and
-  `externalId` and answers a replay with the first result, so a resent sale
+- **Sending an event twice.** Siren matches a transaction by `source` and
+  `externalId` and answers a replay with the first result, so a resent transaction
   records nothing new. It records each `refundId` once per order. A caller
   keeps both keys from the store's own order and refund, never one per
   attempt. A `duplicate` status in the result is a success. Siren records
   every visit it receives (`SiteVisitedFactory`), so a visit is sent once.
   Siren matches no key on a custom event either, so `events.ingest` is sent
   once. That rule holds for every slug, so
-  `ingest('site-visited', ...)` is sent once, the same as `siteVisited`. A test sale
+  `ingest('site-visited', ...)` is sent once, the same as `siteVisited`. A test transaction
   with no `externalId`, or a `null` one, gets a random id from
   `SaleEventFactory` (`first-call-` and 8 hex digits). A resent one records a
   second test transaction, so the organization's test history shows two
-  tests where the store sent one. The SDK sends any sale whose `externalId`
+  tests where the store sent one. The SDK sends any transaction whose `externalId`
   is missing or `null` once, and reads nothing else from the params. Siren
   reads `test` as true for `true`, `1`, `'1'` and `'true'`
   (`IsBoolean::parse`), so a check on `test === true` would miss a test
-  sale from a JavaScript caller. A real sale with no `externalId` fails
+  transaction from a JavaScript caller. A real transaction with no `externalId` fails
   Siren's validation with a 400 and is never retried anyway, so the wider
-  rule costs nothing. An empty string counts as an id. A sale that carries
-  an `externalId` is matched by `source` and `externalId`, and a test sale
+  rule costs nothing. An empty string counts as an id. A transaction that carries
+  an `externalId` is matched by `source` and `externalId`, and a test transaction
   with no `source` gets Siren's fixed test source, so both keep their retry.
 
 ## Why the vocabulary is written in full
@@ -164,21 +164,21 @@ fails them.
 | P7 | `ApiKeysResource.scopes()` | mechanical |
 | P8 | README, CHANGELOG and `openapi.yaml` for every change above | mechanical, docs |
 | P9 | `events.siteVisited` sent once, and the event sends name their routes by `EventSlug` | mechanical |
-| P10 | `events.ingest` sent once, a sale with no `externalId` sent once, and the README, CHANGELOG and note lines that say so | mechanical |
+| P10 | `events.ingest` sent once, a transaction with no `externalId` sent once, and the README, CHANGELOG and note lines that say so | mechanical |
 
 ## Acceptance tests
 
 - `test/wire-taxonomy.test.ts`: every vocabulary, pinned whole against Siren
   or the PHP SDK, and each built-in event scope against its `EventSlug`.
-- `test/wire-events.test.ts`: the JSON body of a sale with `lineId`, a test
-  sale, a partial and a whole refund, and a visit by tracking code. A sale
-  and a refund are retried on a 503, and so is a test sale with an
+- `test/wire-events.test.ts`: the JSON body of a transaction with `lineId`, a test
+  transaction, a partial and a whole refund, and a visit by tracking code. A transaction
+  and a refund are retried on a 503, and so is a test transaction with an
   `externalId`, an empty one included. P9's tests send a visit once. P10's
   tests send a custom event, `ingest('site-visited', ...)`,
-  `ingest('sale', ...)` and a sale with no `externalId` once, on a 503 and
+  `ingest('sale', ...)` and a transaction with no `externalId` once, on a 503 and
   on a dropped connection, whatever `test` holds.
 - `test/types/wire-types.ts`: compile-time contract, run by `npm run
-  typecheck`. A refund without `refundId`, a real sale without `trackingId`,
+  typecheck`. A refund without `refundId`, a real transaction without `trackingId`,
   a bad `kind` and a bare text `collaboratorId` each fail to typecheck.
 - `test/error-classes.test.ts`: P1 to P5, and two tests that every 409 stays a
   plain `ConflictError` and that each refusal is sent once with retries on.

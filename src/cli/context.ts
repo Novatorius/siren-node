@@ -482,7 +482,7 @@ export class CommandContext {
 
   /**
    * The words with the --org the person typed, so a hint acts on the same
-   * organization. Without it, `siren trigger sale --org copy` pointed its
+   * organization. Without it, `siren trigger transaction --org copy` pointed its
    * refund at the session's own organization. A hint that names an org
    * already, the sign-in commands and `orgs`, which lists them all, keep
    * their words, so a hint never repeats an --org the person is not in.

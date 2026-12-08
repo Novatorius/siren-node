@@ -23,10 +23,10 @@ describe('default columns (C13)', () => {
     const h = signedIn([reply(200, envelope([{ id: 9, status: 'complete', totalValue: 4200, currency: 'USD', dateCreated: AT }])), reply(404, { message: 'Not found.' })]);
     expect(await h.run(['transactions', 'list']), h.err()).toBe(0);
     expect(asked(h).get('fields')?.split(',')).toEqual(expect.arrayContaining(['totalValue', 'currency']));
-    // With no registry, USD still prints as money, its code inside the amount (review round 1, C4).
+    // With no registry, USD still prints as money (review round 1, C4).
     // Through a pipe a time is ISO 8601 with its offset, so the header names no zone (review round 2, C2-11, Source 16956).
     expect(h.out().split('\n')[0]).toBe('ID\tSTATUS\tAMOUNT\tCREATED');
-    expect(h.out()).toMatch(/^9\tcomplete\t\$42\.00 USD\t2025-03-02T09:20:41\+00:00$/m);
+    expect(h.out()).toMatch(/^9\tcomplete\t\$42\.00\t2025-03-02T09:20:41\+00:00$/m);
   });
 
   it('asks for a conversion program id, so --json carries it', async () => {

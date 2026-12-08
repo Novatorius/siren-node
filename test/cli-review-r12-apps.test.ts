@@ -13,7 +13,7 @@ import { reply } from './http-fakes';
  *   nothing while the app is off.
  * - R12-2. An ask whose program is off or in the trash gets the program's
  *   steps and the answer first, as every view gives them, and the close as
- *   the other way, which can't be undone and sets the sale aside.
+ *   the other way, which can't be undone and sets the transaction aside.
  * - R12-n2. Past the five lines shown, the run again waits for the rest.
  * - R12-n4. An app's delete waits for each request to be cleared, by an
  *   answer, a send or a close.
@@ -122,12 +122,12 @@ describe('review round 12, R12-2: an ask on an off or trashed program gets its s
   const guard = (request: HttpRequest, path: string) => (request.method === 'PUT' && path === `/apps/${KEY}` ? reply(409, waiting('Open app requests wait on this feature.', 'archive_feature', [ASK_ROW])) : undefined);
   const NO_PAYS = JSON.stringify({ version: 1, apps: { [KEY]: { name: 'CLI review r10', description: '', url: 'https://cli-review-r10.example.com/siren', features: { notify: { kind: 'postConversionAction', name: 'Approved conversions' } } } } }, null, 2);
 
-  it('an off program: the turn-on and the answer, then the close, which says it gives up the sale', async () => {
+  it('an off program: the turn-on and the answer, then the close, which says it gives up the transaction', async () => {
     const h = live(siren(ON_APP, [r10.ask15872cf0], INACTIVE, guard));
     h.write('siren.app.json', NO_PAYS);
     expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
     expect(h.err()).toContain(
-      `Ask 15872cf0 about sale 7794 waits on program 77, which is off, so Siren takes no answer for it yet. Turn the program on, then answer it:\n${GUARD_TURN_ON}\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\nOr close it, which can't be undone and sets the sale aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`,
+      `Ask 15872cf0 about transaction 7794 waits on program 77, which is off, so Siren takes no answer for it yet. Turn the program on, then answer it:\n${GUARD_TURN_ON}\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\nOr close it, which can't be undone and sets the transaction aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`,
     );
   });
 
@@ -162,7 +162,7 @@ describe('review round 12, R12-2: an ask on an off or trashed program gets its s
     const err = h.err();
     expect(err).toContain("Turn the program on. Siren then waits for the app's answer:");
     expect(err).not.toContain('apps answer 15872cf0');
-    expect(err).toContain('Or close it, which can\'t be undone and sets the sale aside:');
+    expect(err).toContain('Or close it, which can\'t be undone and sets the transaction aside:');
   });
 });
 
@@ -187,13 +187,13 @@ describe('review round 12, R12-n2 and R12-n4: the run again waits for every requ
 
 /*
  * R12-n1 until Siren names the program a request waits on: a program in a group that is in the trash or off may have
- * its sale paid at another program in the group, and Siren refuses every answer and send while that one is off. The
+ * its transaction paid at another program in the group, and Siren refuses every answer and send while that one is off. The
  * views and the guard say so, and offer no answer, send or wait.
  */
 describe('review round 12, R12-n1: an ask whose program is in a group and in the trash or off', () => {
   const GROUPED_OFF = { '/programs/77': { ...r10.program77Restored, programGroupId: 10 } };
   const GROUPED_TRASHED = { '/programs/77': { ...r10.program77Trashed, programGroupId: 10 } };
-  const SAYS = 'and it sits in program group 10, so Siren may pay this sale at another program in that group. If that program is off too, Siren takes no answer for this ask';
+  const SAYS = 'and it sits in program group 10, so Siren may pay this transaction at another program in that group. If that program is off too, Siren takes no answer for this ask';
 
   it('the view of a held ask offers no answer or send', async () => {
     const h = live(siren(ON_APP, [r10.ask15872cf0], GROUPED_OFF));
@@ -220,8 +220,8 @@ describe('review round 12, R12-n1: an ask whose program is in a group and in the
       h.write('siren.app.json', NO_PAYS);
       expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
       const err = h.err();
-      expect(err).toContain(`Ask 15872cf0 about sale 7794: Program 77 is ${programs === GROUPED_OFF ? 'off' : 'in the trash'}, and it sits in program group 10, so Siren may pay the sale at another program in that group.`);
-      expect(err).toContain(`Close it to clear it now, which can't be undone and sets the sale aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`);
+      expect(err).toContain(`Ask 15872cf0 about transaction 7794: Program 77 is ${programs === GROUPED_OFF ? 'off' : 'in the trash'}, and it sits in program group 10, so Siren may pay the transaction at another program in that group.`);
+      expect(err).toContain(`Close it to clear it now, which can't be undone and sets the transaction aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`);
       expect(err).not.toMatch(/apps answer|apps resend|wait for the app/);
     }
   });
@@ -244,12 +244,12 @@ describe("review round 12: Siren's code for each listed request", () => {
 
   it('a grouped ask Siren says to answer gets its answer, since the program its group pays at is on (R12-n1)', async () => {
     const err = await apply(ON_APP, [r10.ask15872cf0], GROUPED_TRASHED, [{ ...ASK_ROW, status: 'needs_attention', next: 'answer' }]);
-    expect(err).toContain(`Ask 15872cf0 about sale 7794 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\n`);
+    expect(err).toContain(`Ask 15872cf0 about transaction 7794 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\n`);
   });
 
   it("a grouped ask with a program's code gets the group's words and the close, and no answer (R12-n1)", async () => {
     const err = await apply(ON_APP, [r10.ask15872cf0], GROUPED_TRASHED, [{ ...ASK_ROW, status: 'needs_attention', next: 'turn_on_answer' }]);
-    expect(err).toContain('Ask 15872cf0 about sale 7794: Program 77 is in the trash, so Siren pays the sale at another program in program group 10, and that program is off too. Siren takes no answer for it until that program is on, and an answer it refuses names that program.');
+    expect(err).toContain('Ask 15872cf0 about transaction 7794: Program 77 is in the trash, so Siren pays the transaction at another program in program group 10, and that program is off too. Siren takes no answer for it until that program is on, and an answer it refuses names that program.');
     expect(err).toContain(`  siren apps close 15872cf0 --yes${LIVE}\n`);
     expect(err).not.toMatch(/apps answer|apps resend|wait for the app/);
   });
@@ -262,14 +262,14 @@ describe("review round 12: Siren's code for each listed request", () => {
   it('an ask that holds an answer on an off program gets the turn-on before its send (R12-2)', async () => {
     const holding = { ...r10.ask15872cf0, answeredBy: 'user:1' };
     const err = await apply(ON_APP, [holding], INACTIVE, [{ ...ASK_ROW, status: 'needs_attention', next: 'turn_on_resend' }]);
-    expect(err).toContain(`Ask 15872cf0 about sale 7794 waits on program 77, which is off, so Siren keeps the answer it holds and doesn't apply it yet. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:\n${GUARD_TURN_ON}\n  siren apps resend 15872cf0${LIVE}\n`);
+    expect(err).toContain(`Ask 15872cf0 about transaction 7794 waits on program 77, which is off, so Siren keeps the answer it holds and doesn't apply it yet. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:\n${GUARD_TURN_ON}\n  siren apps resend 15872cf0${LIVE}\n`);
     expect(err).not.toContain('Send it again to apply it:');
   });
 
   it("the lines follow Siren's code over what the tool reads, so the guard and Siren agree", async () => {
     // Program 77 reads off here, and Siren's code says answer, so the program the code was worked out from is on.
     const err = await apply(ON_APP, [r10.ask15872cf0], INACTIVE, [{ ...ASK_ROW, status: 'needs_attention', next: 'answer' }]);
-    expect(err).toContain(`Ask 15872cf0 about sale 7794 needs you. Answer it, here with no reward, or close it, which sets the sale aside:\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\n`);
+    expect(err).toContain(`Ask 15872cf0 about transaction 7794 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\n`);
     expect(err).not.toContain(GUARD_TURN_ON);
   });
 
@@ -279,7 +279,7 @@ describe("review round 12: Siren's code for each listed request", () => {
     h.write('siren.app.json', NO_PAYS);
     expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
     const err = h.err();
-    expect(err).toContain('Ask 15872cf0 about sale 7794: Siren says the program this sale waits on is in the trash, so it takes no answer for it yet, and an answer it refuses names that program.');
+    expect(err).toContain('Ask 15872cf0 about transaction 7794: Siren says the program this transaction waits on is in the trash, so it takes no answer for it yet, and an answer it refuses names that program.');
     expect(err).toContain(`  siren apps close 15872cf0 --yes${LIVE}\n`);
     expect(err).not.toMatch(/apps answer|wait for the app/);
   });

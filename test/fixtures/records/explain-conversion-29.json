@@ -1,0 +1,1070 @@
+{
+  "recordedAt": "2026-11-28",
+  "siren": "PR 1254's preview, https://siren-pr-1254-cloud.tunnel.novatori.us/siren/v1, uat-org, read with siren get --json",
+  "note": "Every read siren explain conversion 29 makes, as Siren answered it. Conversion 29 has an app request (apr_ec16a240...) that needs attention. Review round 2, C2-1.",
+  "chain": {
+    "record": {
+      "type": "conversion",
+      "id": 29
+    },
+    "scopeTransactionId": 22,
+    "replacedObligation": null,
+    "capped": false,
+    "caps": {
+      "engagements": 25,
+      "transactions": 25,
+      "conversions": 200,
+      "opportunities": 5
+    },
+    "chains": [
+      {
+        "opportunity": {
+          "id": 24,
+          "status": "active",
+          "dateCreated": "2026-11-25 23:42:06",
+          "lastTriggered": "2026-11-25 23:42:06"
+        },
+        "outcome": "won",
+        "ending": null,
+        "winningEngagementIds": [
+          39
+        ],
+        "reversedEngagementIds": [],
+        "engagementTotal": 2,
+        "capped": false,
+        "rewardsShown": true,
+        "salesLeftOut": 0,
+        "paths": [
+          {
+            "engagement": {
+              "id": 39,
+              "status": "complete",
+              "dateCreated": "2026-11-25 23:42:07",
+              "dateModified": "2026-11-25 23:42:07",
+              "collaborator": {
+                "id": 12,
+                "name": "Rosa Lindqvist"
+              },
+              "program": {
+                "id": 5,
+                "name": "Spring Promo"
+              },
+              "couponCode": null,
+              "couponCodeSale": null,
+              "via": null
+            },
+            "state": "won",
+            "ending": null,
+            "conversions": [
+              {
+                "id": 29,
+                "type": "sale",
+                "status": "complete",
+                "dateCreated": "2026-11-25 23:42:07",
+                "transactionId": 22,
+                "obligationId": 34,
+                "won": true,
+                "reversed": false,
+                "ending": null,
+                "orderEnd": null,
+                "wonNothing": false,
+                "decidedBy": {
+                  "kind": "member",
+                  "name": "jordan.reyes@siren-uat.local"
+                },
+                "manualReason": null,
+                "reason": null
+              }
+            ],
+            "obligations": [
+              {
+                "id": 34,
+                "status": "approved",
+                "conversionId": 29,
+                "dateCreated": "2026-11-25 23:42:07",
+                "value": 2235,
+                "valueFormatted": "$22.35 USD",
+                "currency": "USD",
+                "payoutId": null
+              }
+            ],
+            "reason": null,
+            "notCredited": null
+          },
+          {
+            "engagement": {
+              "id": 40,
+              "status": "cancelled",
+              "dateCreated": "2026-11-25 23:42:07",
+              "dateModified": "2026-11-25 23:42:07",
+              "collaborator": {
+                "id": 12,
+                "name": "Rosa Lindqvist"
+              },
+              "program": {
+                "id": 6,
+                "name": "Evergreen Referral"
+              },
+              "couponCode": null,
+              "couponCodeSale": null,
+              "via": null
+            },
+            "state": "lost",
+            "ending": null,
+            "conversions": [],
+            "obligations": [],
+            "reason": {
+              "noteId": 226,
+              "key": "program_group_conversion_triggered",
+              "text": "Program Spring Promo won transaction #22 in Seasonal Promotions, because the group pays one program for each conversion and it puts the newest engagement first. Lost to it: Evergreen Referral.",
+              "dateCreated": "2026-11-25 23:42:07",
+              "records": [
+                {
+                  "type": "transaction",
+                  "id": 22
+                },
+                {
+                  "type": "engagement",
+                  "id": 40
+                }
+              ]
+            },
+            "notCredited": "engagement_ended"
+          }
+        ],
+        "transactions": [
+          {
+            "id": 22,
+            "status": "complete",
+            "isTest": false,
+            "dateCreated": "2026-11-25 23:42:07",
+            "opportunityId": 24,
+            "renewalOf": null,
+            "name": "Team Plan",
+            "moreLines": 0,
+            "amount": 14900,
+            "amountFormatted": "$149.00 USD",
+            "currency": "USD",
+            "refunded": null,
+            "orderEnd": null,
+            "refunds": [],
+            "notCredited": null
+          }
+        ],
+        "payouts": [],
+        "otherReasons": []
+      }
+    ],
+    "emptySale": null
+  },
+  "currencies": [
+    {
+      "code": "USD",
+      "label": "USD",
+      "name": "US Dollar",
+      "symbol": "$",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": true
+    },
+    {
+      "code": "EUR",
+      "label": "EUR",
+      "name": "Euro",
+      "symbol": "\u20ac",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "GBP",
+      "label": "GBP",
+      "name": "British Pound",
+      "symbol": "\u00a3",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "JPY",
+      "label": "JPY",
+      "name": "Japanese Yen",
+      "symbol": "\u00a5",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 0,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "RUB",
+      "label": "RUB",
+      "name": "Russian Ruble",
+      "symbol": "\u20bd",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "CNY",
+      "label": "CNY",
+      "name": "Chinese Yuan",
+      "symbol": "\u00a5",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "AUD",
+      "label": "AUD",
+      "name": "Australian Dollar",
+      "symbol": "$",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "CAD",
+      "label": "CAD",
+      "name": "Canadian Dollar",
+      "symbol": "$",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "INR",
+      "label": "INR",
+      "name": "Indian Rupee",
+      "symbol": "\u20b9",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "BRL",
+      "label": "BRL",
+      "name": "Brazilian Real",
+      "symbol": "R$",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "ZAR",
+      "label": "ZAR",
+      "name": "South African Rand",
+      "symbol": "R",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "SGD",
+      "label": "SGD",
+      "name": "Singapore Dollar",
+      "symbol": "$",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "MYR",
+      "label": "MYR",
+      "name": "Malaysian Ringgit",
+      "symbol": "RM",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "THB",
+      "label": "THB",
+      "name": "Thai Baht",
+      "symbol": "\u0e3f",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "SEK",
+      "label": "SEK",
+      "name": "Swedish Krona",
+      "symbol": "kr",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "CHF",
+      "label": "CHF",
+      "name": "Swiss Franc",
+      "symbol": "CHF",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "NZD",
+      "label": "NZD",
+      "name": "New Zealand Dollar",
+      "symbol": "$",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "MXN",
+      "label": "MXN",
+      "name": "Mexican Peso",
+      "symbol": "$",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "HKD",
+      "label": "HKD",
+      "name": "Hong Kong Dollar",
+      "symbol": "$",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "NOK",
+      "label": "NOK",
+      "name": "Norwegian Krone",
+      "symbol": "kr",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "KRW",
+      "label": "KRW",
+      "name": "South Korean Won",
+      "symbol": "\u20a9",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 0,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "TRY",
+      "label": "TRY",
+      "name": "Turkish Lira",
+      "symbol": "\u20ba",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "PLN",
+      "label": "PLN",
+      "name": "Polish Zloty",
+      "symbol": "z\u0142",
+      "symbolPosition": "before",
+      "scale": 2,
+      "decimalPlaces": 2,
+      "type": "monetary",
+      "isDefault": false
+    },
+    {
+      "code": "PTS",
+      "label": "PTS",
+      "name": "Harbor Points",
+      "symbol": "pts",
+      "symbolPosition": "after",
+      "scale": 0,
+      "decimalPlaces": 0,
+      "type": "internal",
+      "isDefault": false
+    }
+  ],
+  "program5": {
+    "id": 5,
+    "name": "Spring Promo",
+    "description": "Seasonal program in the Seasonal Promotions group.",
+    "status": "active",
+    "units": "USD",
+    "incentiveType": {
+      "id": "saleTransactionPercentage",
+      "name": "Percentage of Transaction"
+    },
+    "incentiveResolverType": {
+      "id": "newestBindingWins",
+      "name": "Newest engagement wins"
+    },
+    "createdDate": "2026-11-25T23:41:59+00:00",
+    "modifiedDate": "2026-11-25T23:41:59+00:00",
+    "incentiveTypeArgs": {
+      "activeConversionTypes": "[\"sale\",\"renewal\"]",
+      "transactionPercent": "15"
+    }
+  },
+  "notes": {
+    "items": [
+      {
+        "id": 273,
+        "renderedContent": "Conversion for sale ($149.00 USD) in Spring Promo approved by jordan.reyes@siren-uat.local",
+        "creationSource": "conversion"
+      },
+      {
+        "id": 272,
+        "renderedContent": "Obligation #34 status changed from draft to approved by jordan.reyes@siren-uat.local",
+        "creationSource": "obligation"
+      },
+      {
+        "id": 226,
+        "renderedContent": "Program Spring Promo won transaction #22 in Seasonal Promotions, because the group pays one program for each conversion and it puts the newest engagement first. Lost to it: Evergreen Referral.",
+        "creationSource": "program"
+      },
+      {
+        "id": 225,
+        "renderedContent": "Conversion for sale ($149.00 USD) in Spring Promo awarded (sale)",
+        "creationSource": "conversion"
+      },
+      {
+        "id": 224,
+        "renderedContent": "Obligation #34 issued for Rosa Lindqvist",
+        "creationSource": "obligation"
+      }
+    ],
+    "total": 5,
+    "page": 1,
+    "perPage": 20,
+    "totalPages": 1
+  },
+  "requests": {
+    "requests": [
+      {
+        "id": "apr_3f3f0b736e1bd29c8ee91d8e8c33fd88",
+        "appId": 1,
+        "feature": "app:1",
+        "kind": "postConversionAction",
+        "mode": "tell",
+        "subject": {
+          "type": "conversion",
+          "id": "31"
+        },
+        "status": "sent",
+        "sendCount": 1,
+        "answerBy": null,
+        "applyLease": null,
+        "answeredBy": null,
+        "answeredAt": null,
+        "lastError": null,
+        "dropsAt": null,
+        "createdAt": "2026-11-25T17:42:15+00:00"
+      },
+      {
+        "id": "apr_a1e3c38ad5db33140e9c93decd5add50",
+        "appId": 1,
+        "feature": "app:1",
+        "kind": "postConversionAction",
+        "mode": "tell",
+        "subject": {
+          "type": "conversion",
+          "id": "30"
+        },
+        "status": "delivered",
+        "sendCount": 1,
+        "answerBy": null,
+        "applyLease": null,
+        "answeredBy": null,
+        "answeredAt": null,
+        "lastError": null,
+        "dropsAt": null,
+        "createdAt": "2026-11-25T11:42:15+00:00"
+      },
+      {
+        "id": "apr_ec16a240198d5bc956c9a55c01103dd4",
+        "appId": 1,
+        "feature": "app:1",
+        "kind": "postConversionAction",
+        "mode": "tell",
+        "subject": {
+          "type": "conversion",
+          "id": "29"
+        },
+        "status": "needs_attention",
+        "sendCount": 1,
+        "answerBy": null,
+        "applyLease": null,
+        "answeredBy": null,
+        "answeredAt": null,
+        "lastError": "Could not connect to the host.",
+        "dropsAt": null,
+        "createdAt": "2026-11-25T05:42:15+00:00"
+      },
+      {
+        "id": "apr_5632789ee6c5bc6702b49147a2a7b56f",
+        "appId": 1,
+        "feature": "app:1",
+        "kind": "postConversionAction",
+        "mode": "tell",
+        "subject": {
+          "type": "conversion",
+          "id": "26"
+        },
+        "status": "delivered",
+        "sendCount": 2,
+        "answerBy": null,
+        "applyLease": null,
+        "answeredBy": null,
+        "answeredAt": null,
+        "lastError": null,
+        "dropsAt": null,
+        "createdAt": "2026-11-24T23:42:15+00:00"
+      },
+      {
+        "id": "apr_197f03842f6571e23ec7bec2e25f8193",
+        "appId": 1,
+        "feature": "app:1",
+        "kind": "postConversionAction",
+        "mode": "tell",
+        "subject": {
+          "type": "conversion",
+          "id": "24"
+        },
+        "status": "delivered",
+        "sendCount": 1,
+        "answerBy": null,
+        "applyLease": null,
+        "answeredBy": null,
+        "answeredAt": null,
+        "lastError": null,
+        "dropsAt": null,
+        "createdAt": "2026-11-24T17:42:15+00:00"
+      },
+      {
+        "id": "apr_f356e4e2619f994e466cb316e7103bc4",
+        "appId": 1,
+        "feature": "app:1",
+        "kind": "postConversionAction",
+        "mode": "tell",
+        "subject": {
+          "type": "conversion",
+          "id": "23"
+        },
+        "status": "delivered",
+        "sendCount": 1,
+        "answerBy": null,
+        "applyLease": null,
+        "answeredBy": null,
+        "answeredAt": null,
+        "lastError": null,
+        "dropsAt": null,
+        "createdAt": "2026-11-24T11:42:15+00:00"
+      }
+    ]
+  },
+  "apps": [
+    {
+      "id": 1,
+      "key": "acme-crm",
+      "name": "Acme CRM",
+      "description": "Keeps the CRM in step with each approved sale, and pays rewards through the Acme ledger.",
+      "status": "active",
+      "source": "code",
+      "contacts": [],
+      "dateCreated": "2026-11-25 23:42:14",
+      "dateModified": "2026-11-25 23:42:14",
+      "url": "https://acme-crm.example.com/siren",
+      "events": [
+        "program.created",
+        "collaborator_group.created"
+      ],
+      "scopes": [
+        "event:sale",
+        "ledger:conversions:read"
+      ],
+      "apiKeyPrefix": "sk_live_fd3326d6",
+      "apiKey": {
+        "id": 1,
+        "prefix": "sk_live_fd3326d6",
+        "lastFour": "2a2e",
+        "scopes": [
+          "event:sale",
+          "ledger:conversions:read"
+        ],
+        "propertyId": null,
+        "lastUsedAt": null,
+        "dateCreated": "2026-11-25 23:42:14"
+      },
+      "address": {
+        "id": 1,
+        "url": "https://acme-crm.example.com/siren",
+        "events": [
+          "program.created",
+          "collaborator_group.created"
+        ],
+        "status": "active",
+        "dateCreated": "2026-11-25 23:42:14"
+      },
+      "features": [
+        {
+          "id": 1,
+          "ref": "app:1",
+          "appId": 1,
+          "kind": "postConversionAction",
+          "key": "tell-the-crm",
+          "name": "Tell the CRM",
+          "description": "Adds each approved sale to the CRM.",
+          "settings": {},
+          "status": "active",
+          "dateCreated": "2026-11-25 23:42:14",
+          "dateModified": "2026-11-25 23:42:14",
+          "eventTypeId": null,
+          "entitled": true,
+          "requiredCapability": null,
+          "requiredPlan": null
+        },
+        {
+          "id": 2,
+          "ref": "app:2",
+          "appId": 1,
+          "kind": "postAllocationAction",
+          "key": "note-the-share",
+          "name": "Note the share",
+          "description": "Records each bonus share in the CRM.",
+          "settings": {},
+          "status": "active",
+          "dateCreated": "2026-11-25 23:42:14",
+          "dateModified": "2026-11-25 23:42:14",
+          "eventTypeId": null,
+          "entitled": true,
+          "requiredCapability": null,
+          "requiredPlan": null
+        },
+        {
+          "id": 3,
+          "ref": "app:3",
+          "appId": 1,
+          "kind": "payoutMethod",
+          "key": "acme-ledger",
+          "name": "Acme ledger",
+          "description": "Pays rewards through the Acme ledger.",
+          "settings": {
+            "currencies": [
+              "USD"
+            ],
+            "answerWindowMinutes": 1440
+          },
+          "status": "active",
+          "dateCreated": "2026-11-25 23:42:14",
+          "dateModified": "2026-11-25 23:42:14",
+          "eventTypeId": null,
+          "entitled": true,
+          "requiredCapability": null,
+          "requiredPlan": null
+        },
+        {
+          "id": 4,
+          "ref": "app:4",
+          "appId": 1,
+          "kind": "distributionResolver",
+          "key": "crm-split",
+          "name": "Split by CRM deal size",
+          "description": "Shares a bonus by each person's deals in the CRM.",
+          "settings": {
+            "answerWindowMinutes": 60
+          },
+          "status": "active",
+          "dateCreated": "2026-11-25 23:42:14",
+          "dateModified": "2026-11-25 23:42:14",
+          "eventTypeId": null,
+          "entitled": true,
+          "requiredCapability": null,
+          "requiredPlan": null
+        }
+      ],
+      "eventsAccess": {
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null
+      },
+      "needsAttention": 1
+    },
+    {
+      "id": 2,
+      "key": "ledger-sync",
+      "name": "Ledger sync",
+      "description": "Sent each payout to the old ledger. Off since the move to Acme.",
+      "status": "inactive",
+      "source": "code",
+      "contacts": [],
+      "dateCreated": "2026-11-25 23:42:14",
+      "dateModified": "2026-11-25 23:42:14",
+      "url": "https://ledger-sync.example.com/siren",
+      "events": [],
+      "scopes": [],
+      "apiKeyPrefix": "sk_live_d483c7c8",
+      "apiKey": {
+        "id": 2,
+        "prefix": "sk_live_d483c7c8",
+        "lastFour": "b880",
+        "scopes": [],
+        "propertyId": null,
+        "lastUsedAt": null,
+        "dateCreated": "2026-11-25 23:42:14"
+      },
+      "address": {
+        "id": 2,
+        "url": "https://ledger-sync.example.com/siren",
+        "events": [],
+        "status": "paused",
+        "dateCreated": "2026-11-25 23:42:14"
+      },
+      "features": [
+        {
+          "id": 5,
+          "ref": "app:5",
+          "appId": 2,
+          "kind": "postConversionAction",
+          "key": "copy-to-ledger",
+          "name": "Copy to the ledger",
+          "description": "Copies each approved sale to the old ledger.",
+          "settings": {},
+          "status": "active",
+          "dateCreated": "2026-11-25 23:42:14",
+          "dateModified": "2026-11-25 23:42:14",
+          "eventTypeId": null,
+          "entitled": true,
+          "requiredCapability": null,
+          "requiredPlan": null
+        }
+      ],
+      "eventsAccess": {
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null
+      },
+      "needsAttention": 0
+    },
+    {
+      "id": 3,
+      "key": "reporting-script",
+      "name": "Reporting script",
+      "description": "Reads the month's rewards for the finance report.",
+      "status": "active",
+      "source": "dashboard",
+      "contacts": [],
+      "dateCreated": "2026-11-25 23:42:15",
+      "dateModified": "2026-11-25 23:42:15",
+      "url": null,
+      "events": [],
+      "scopes": [
+        "ledger:obligations:read",
+        "ledger:payouts:read"
+      ],
+      "apiKeyPrefix": "sk_live_36cbe416",
+      "apiKey": {
+        "id": 3,
+        "prefix": "sk_live_36cbe416",
+        "lastFour": "248b",
+        "scopes": [
+          "ledger:obligations:read",
+          "ledger:payouts:read"
+        ],
+        "propertyId": null,
+        "lastUsedAt": null,
+        "dateCreated": "2026-11-25 23:42:15"
+      },
+      "address": null,
+      "features": [],
+      "eventsAccess": {
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null
+      },
+      "needsAttention": 0
+    },
+    {
+      "id": 4,
+      "key": "connector-proof-1795650158592",
+      "name": "Connector proof 1795650158592",
+      "description": "",
+      "status": "active",
+      "source": "dashboard",
+      "contacts": [],
+      "dateCreated": "2026-11-25 23:42:38",
+      "dateModified": "2026-11-25 23:42:38",
+      "url": null,
+      "events": [],
+      "scopes": [
+        "records:programs:read",
+        "records:collaborators:read",
+        "records:analytics:read",
+        "ledger:conversions:read",
+        "ledger:payouts:read",
+        "ledger:obligations:read",
+        "records:applications:read",
+        "records:program-groups:read",
+        "records:distributors:read"
+      ],
+      "apiKeyPrefix": "sk_live_ceccaffc",
+      "apiKey": {
+        "id": 4,
+        "prefix": "sk_live_ceccaffc",
+        "lastFour": "6a51",
+        "scopes": [
+          "records:programs:read",
+          "records:collaborators:read",
+          "records:analytics:read",
+          "ledger:conversions:read",
+          "ledger:payouts:read",
+          "ledger:obligations:read",
+          "records:applications:read",
+          "records:program-groups:read",
+          "records:distributors:read"
+        ],
+        "propertyId": null,
+        "lastUsedAt": "2026-11-25 23:42:39",
+        "dateCreated": "2026-11-25 23:42:38"
+      },
+      "address": null,
+      "features": [],
+      "eventsAccess": {
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null
+      },
+      "needsAttention": 0
+    },
+    {
+      "id": 5,
+      "key": "connector-proof-1795650695747",
+      "name": "Connector proof 1795650695747",
+      "description": "",
+      "status": "active",
+      "source": "dashboard",
+      "contacts": [],
+      "dateCreated": "2026-11-25 23:51:36",
+      "dateModified": "2026-11-25 23:51:36",
+      "url": null,
+      "events": [],
+      "scopes": [
+        "records:programs:read",
+        "records:collaborators:read",
+        "records:analytics:read",
+        "ledger:conversions:read",
+        "ledger:payouts:read",
+        "ledger:obligations:read",
+        "records:applications:read",
+        "records:program-groups:read",
+        "records:distributors:read"
+      ],
+      "apiKeyPrefix": "sk_live_49b36148",
+      "apiKey": {
+        "id": 5,
+        "prefix": "sk_live_49b36148",
+        "lastFour": "377e",
+        "scopes": [
+          "records:programs:read",
+          "records:collaborators:read",
+          "records:analytics:read",
+          "ledger:conversions:read",
+          "ledger:payouts:read",
+          "ledger:obligations:read",
+          "records:applications:read",
+          "records:program-groups:read",
+          "records:distributors:read"
+        ],
+        "propertyId": null,
+        "lastUsedAt": "2026-11-25 23:51:40",
+        "dateCreated": "2026-11-25 23:51:36"
+      },
+      "address": null,
+      "features": [],
+      "eventsAccess": {
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null
+      },
+      "needsAttention": 0
+    },
+    {
+      "id": 6,
+      "key": "connector-proof-1795650738826",
+      "name": "Connector proof 1795650738826",
+      "description": "",
+      "status": "active",
+      "source": "dashboard",
+      "contacts": [],
+      "dateCreated": "2026-11-25 23:52:18",
+      "dateModified": "2026-11-25 23:52:18",
+      "url": null,
+      "events": [],
+      "scopes": [
+        "records:programs:read",
+        "records:collaborators:read",
+        "records:analytics:read",
+        "ledger:conversions:read",
+        "ledger:payouts:read",
+        "ledger:obligations:read",
+        "records:applications:read",
+        "records:program-groups:read",
+        "records:distributors:read"
+      ],
+      "apiKeyPrefix": "sk_live_8fbc0a95",
+      "apiKey": {
+        "id": 6,
+        "prefix": "sk_live_8fbc0a95",
+        "lastFour": "102a",
+        "scopes": [
+          "records:programs:read",
+          "records:collaborators:read",
+          "records:analytics:read",
+          "ledger:conversions:read",
+          "ledger:payouts:read",
+          "ledger:obligations:read",
+          "records:applications:read",
+          "records:program-groups:read",
+          "records:distributors:read"
+        ],
+        "propertyId": null,
+        "lastUsedAt": "2026-11-25 23:52:19",
+        "dateCreated": "2026-11-25 23:52:18"
+      },
+      "address": null,
+      "features": [],
+      "eventsAccess": {
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null
+      },
+      "needsAttention": 0
+    },
+    {
+      "id": 7,
+      "key": "connector-proof-1795654393257",
+      "name": "Connector proof 1795654393257",
+      "description": "",
+      "status": "active",
+      "source": "dashboard",
+      "contacts": [],
+      "dateCreated": "2026-11-26 00:53:13",
+      "dateModified": "2026-11-26 00:53:13",
+      "url": null,
+      "events": [],
+      "scopes": [
+        "records:programs:read",
+        "records:collaborators:read",
+        "records:analytics:read",
+        "ledger:conversions:read",
+        "ledger:payouts:read",
+        "ledger:obligations:read",
+        "records:applications:read",
+        "records:program-groups:read",
+        "records:distributors:read"
+      ],
+      "apiKeyPrefix": "sk_live_d0de3177",
+      "apiKey": {
+        "id": 7,
+        "prefix": "sk_live_d0de3177",
+        "lastFour": "e6e5",
+        "scopes": [
+          "records:programs:read",
+          "records:collaborators:read",
+          "records:analytics:read",
+          "ledger:conversions:read",
+          "ledger:payouts:read",
+          "ledger:obligations:read",
+          "records:applications:read",
+          "records:program-groups:read",
+          "records:distributors:read"
+        ],
+        "propertyId": null,
+        "lastUsedAt": "2026-11-26 00:53:13",
+        "dateCreated": "2026-11-26 00:53:13"
+      },
+      "address": null,
+      "features": [],
+      "eventsAccess": {
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null
+      },
+      "needsAttention": 0
+    },
+    {
+      "id": 8,
+      "key": "connector-proof-1795659857952",
+      "name": "Connector proof 1795659857952",
+      "description": "",
+      "status": "active",
+      "source": "dashboard",
+      "contacts": [],
+      "dateCreated": "2026-11-26 02:24:18",
+      "dateModified": "2026-11-26 02:24:18",
+      "url": null,
+      "events": [],
+      "scopes": [
+        "records:programs:read"
+      ],
+      "apiKeyPrefix": "sk_live_9851dd92",
+      "apiKey": {
+        "id": 8,
+        "prefix": "sk_live_9851dd92",
+        "lastFour": "4962",
+        "scopes": [
+          "records:programs:read"
+        ],
+        "propertyId": null,
+        "lastUsedAt": null,
+        "dateCreated": "2026-11-26 02:24:18"
+      },
+      "address": null,
+      "features": [],
+      "eventsAccess": {
+        "entitled": true,
+        "requiredCapability": null,
+        "requiredPlan": null
+      },
+      "needsAttention": 0
+    }
+  ]
+}

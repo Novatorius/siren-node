@@ -165,7 +165,7 @@ describe('review round 6, C6-n8: apps close says what a close costs once', () =>
     h.signedIn();
     expect(await runCli(['apps', 'close', SHORT], tty(h)), h.err()).toBe(0);
     const out = strip(h.out()).replace(/\s+/g, ' ');
-    expect(out.match(/earns nothing from the app/g)?.length, out).toBe(1);
+    expect(out.match(/creates no obligation from the app/g)?.length, out).toBe(1);
   });
 
   it('with --yes, which asks nothing, the answer says it', async () => {
@@ -173,7 +173,7 @@ describe('review round 6, C6-n8: apps close says what a close costs once', () =>
     const h = harness([reply(200, { requests: [closed] }), reply(200, closed), reply(200, { requests: [closed] })]);
     h.signedIn();
     expect(await h.run(['apps', 'close', SHORT, '--yes']), h.err()).toBe(0);
-    expect(h.out()).toContain('Its sale earns nothing from the app.');
+    expect(h.out()).toContain('Its transaction creates no obligation from the app.');
   });
 });
 

@@ -150,15 +150,15 @@ describe("review round 13, R13-n1: the guard's lines from Siren's program and cl
 
   it("a grouped ask names the group's fallback and turns it on, then answers", async () => {
     const err = await apply([r10.ask15872cf0], GROUPED_TRASHED, [{ ...ASK_ROW, status: 'needs_attention', next: 'turn_on_answer', closable: true, program: FALLBACK }]);
-    expect(err).toContain(`Ask 15872cf0 about sale 7794 waits on program 77, which is in the trash, so Siren pays the sale at program 108 · CLI review r10 fallback, the fallback in program group 10, which is off too. Siren takes no answer for it until that program is on. Turn program 108 on, then answer it:\n  siren programs update 108 -d status=active${LIVE}\n`);
+    expect(err).toContain(`Ask 15872cf0 about transaction 7794 waits on program 77, which is in the trash, so Siren pays the transaction at program 108 · CLI review r10 fallback, the fallback in program group 10, which is off too. Siren takes no answer for it until that program is on. Turn program 108 on, then answer it:\n  siren programs update 108 -d status=active${LIVE}\n`);
     expect(err).toContain(`  siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE}\n`);
-    expect(err).toContain(`Or close it, which can't be undone and sets the sale aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`);
+    expect(err).toContain(`Or close it, which can't be undone and sets the transaction aside:\n  siren apps close 15872cf0 --yes${LIVE}\n`);
     expect(err).not.toContain('names that program');
   });
 
   it("an ask on its own program in the trash names it from Siren's program", async () => {
     const err = await apply([SENT_ASK], TRASHED, [{ ...ASK_ROW, status: 'sent', next: 'restore_turn_on_await_app', closable: true, program: { id: 77, name: 'CLI review r10 d', status: 'deleted' } }]);
-    expect(err).toContain("Ask 15872cf0 about sale 7794 waits on program 77 · CLI review r10 d, which is in the trash, so Siren takes no answer for it yet. Restore program 77 and turn it on. Siren then waits for the app's answer:\n");
+    expect(err).toContain("Ask 15872cf0 about transaction 7794 waits on program 77 · CLI review r10 d, which is in the trash, so Siren takes no answer for it yet. Restore program 77 and turn it on. Siren then waits for the app's answer:\n");
   });
 
   it('no close where Siren takes none: an ask on an off program that holds an answer', async () => {

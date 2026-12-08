@@ -59,7 +59,7 @@ const BAD: Record<string, string> = {
   'a payout method with no currencies': file(item({ kind: 'payoutMethod' })),
   'currencies on another kind': file(item({ kind: 'postConversionAction', currencies: ['USD'] })),
   'an incentive type with no conversions': file(item({ kind: 'incentiveType' })),
-  'a conversion twice': file(item({ kind: 'incentiveType', conversionTypes: ['sale', 'sale'] })),
+  'a conversion twice': file(item({ kind: 'incentiveType', conversionTypes: ['sale', 'transaction'] })),
   'an unknown conversion': file(item({ kind: 'incentiveType', conversionTypes: ['refund'] })),
   'scoresMoney on another kind': file(item({ kind: 'postConversionAction', scoresMoney: true })),
   'scoresMoney as text': file(item({ kind: 'metricCalculation', scoresMoney: 'yes' })),

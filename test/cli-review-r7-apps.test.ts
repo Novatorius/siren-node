@@ -11,8 +11,8 @@ import { reply } from './http-fakes';
  * an open ask, with the nits C7-n2 to C7-n5.
  *
  * review-r7.json holds Siren's answers from PR 1188's preview as the
- * review saved them: ask 1bb31eb7 about sale 7680, whose sends failed on a
- * host that didn't resolve, and ask 2054ce6a about sale 7684, with the
+ * review saved them: ask 1bb31eb7 about transaction 7680, whose sends failed on a
+ * host that didn't resolve, and ask 2054ce6a about transaction 7684, with the
  * stand-in sends r7-work/cases.py merged into it through relay2.py.
  */
 const r7 = JSON.parse(readFileSync(new URL('./fixtures/review-r7.json', import.meta.url), 'utf8')) as Record<string, any>;
@@ -122,7 +122,7 @@ describe('review round 7, C7-2: an open ask that holds a delete', () => {
     expect(err).not.toContain('Records still select');
     expect(err).not.toContain('change each record');
     expect(err).toContain('It has 1 open ask: 2054ce6a.');
-    expect(err).toContain(`Close 2054ce6a first, and its sale earns nothing from the app: siren apps close 2054ce6a --yes${LIVE}\n`);
+    expect(err).toContain(`Close 2054ce6a first, and its transaction creates no obligation from the app: siren apps close 2054ce6a --yes${LIVE}\n`);
     expect(err).toContain(`Then run siren apps delete cli-review-r7 --yes${LIVE}.`);
     // Each open status is read for the app's asks.
     const statuses = h.http.requests.slice(2).map((request) => new URL(request.url).searchParams.get('status'));
@@ -138,7 +138,7 @@ describe('review round 7, C7-2: an open ask that holds a delete', () => {
     const closed = { ...openAsk, status: 'dropped', lastError: r7.closedNote };
     const after = live([reply(200, { requests: [openAsk], total: 1 }), reply(200, closed), reply(200, { requests: [openAsk], total: 1 }), reply(204)]);
     expect(await after.run(close.split(' ').slice(1)), after.err()).toBe(0);
-    expect(after.out()).toContain('Closed 2054ce6a. Its sale earns nothing from the app.');
+    expect(after.out()).toContain('Closed 2054ce6a. Its transaction creates no obligation from the app.');
     expect(await after.run(remove.split(' ').slice(1)), after.err()).toBe(0);
     expect(after.out()).toContain('Deleted cli-review-r7.');
   });
@@ -159,7 +159,7 @@ describe('review round 7, C7-2: an open ask that holds a delete', () => {
     const h = live([heldByAsk(), picked, ...asksByStatus(), reply(200, { id: 54, name: 'CLI review r7', status: 'active' })]);
     expect(await h.run(['apps', 'delete', 'cli-review-r7', '--yes', '--base-url', UAT, '--live'])).toBe(1);
     expect(h.err()).toContain('still selects app:79');
-    expect(h.err()).toContain(`Close 2054ce6a first, and its sale earns nothing from the app: siren apps close 2054ce6a --yes${LIVE}`);
+    expect(h.err()).toContain(`Close 2054ce6a first, and its transaction creates no obligation from the app: siren apps close 2054ce6a --yes${LIVE}`);
   });
 
   it("when the asks can't be read, it says how many and where they are listed, as before", async () => {

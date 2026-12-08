@@ -13,7 +13,7 @@ import { withMoneyText } from '../money';
 import { TestActivityClient, withOwnMoney, activityBody, amountIn, amountText, activityReport, askAndWait, askReport, assertSandbox, confirmLiveAsk, openWaits, requestLabel, triggerAndWait, waitSeconds } from './trigger-client';
 
 /*
- * `siren trigger <sale|refund|visit|event-slug>` and `siren trigger ask
+ * `siren trigger <transaction|refund|visit|event-slug>` and `siren trigger ask
  * <app> <feature>`. Contract: contract/devtools-trigger.md in the run
  * folder, section 4.
  */
@@ -36,25 +36,26 @@ export function featureKeyArgument(key: string): string {
 }
 
 /**
- * `siren trigger <event>`: makes one sale, refund, visit or custom event in
+ * `siren trigger <event>`: makes one transaction, refund, visit or custom event in
  * a sandbox organization through Siren's own event ingestion, and prints
- * the conversion, the rewards and who earns them. While a reward waits on
- * an app it reads the sale again every 2 seconds, up to `--wait`. A live
+ * the conversion, the obligations and who earns them. While an obligation waits on
+ * an app it reads the transaction again every 2 seconds, up to `--wait`. A live
  * target is refused before the session is sent.
  */
 export async function trigger(input: CommandInput): Promise<number> {
-  const event = input.args[0]!;
-  if (!EVENT.test(event)) throw new CliUsageError(`siren trigger takes sale, refund, visit or a custom event's slug, and ${JSON.stringify(event)} is not one.`);
+  const typedEvent = input.args[0]!;
+  if (!EVENT.test(typedEvent)) throw new CliUsageError(`siren trigger takes transaction, refund, visit or a custom event's slug, and ${JSON.stringify(typedEvent)} is not one.`);
+  const event = typedEvent === 'transaction' ? 'sale' : typedEvent;
   const { values, io } = input;
   const minor = amountIn(values.amount);
   activityBody(event, values);
   const seconds = waitSeconds(values.wait, TRIGGER_WAIT_SECONDS);
   const json = values.json === true;
   const approve = values.approve === true;
-  if (approve && event !== 'sale') throw new CliUsageError('--approve takes a sale, since only a sale makes a conversion to approve.');
+  if (approve && event !== 'sale') throw new CliUsageError('--approve takes a transaction, since only a transaction makes a conversion to approve.');
 
   const run = contextOf(input);
-  await assertSandbox(run, `trigger ${event}`);
+  await assertSandbox(run, `trigger ${typedEvent}`);
   await run.signedIn();
   const client = new TestActivityClient(run);
   const body = activityBody(event, values, minor === undefined ? undefined : await amountText(client, minor, typeof values.currency === 'string' ? values.currency : undefined));
@@ -64,7 +65,7 @@ export async function trigger(input: CommandInput): Promise<number> {
   } catch (error) {
     throw (await emptyOrgRefusal(input, run, error, body)) ?? error;
   }
-  // --approve approves each conversion the sale made, so Siren runs its post-conversion actions and tells the apps (review round 1, C3).
+  // --approve approves each conversion the transaction made, so Siren runs its post-conversion actions and tells the apps (review round 1, C3).
   if (approve) result = await approveAll(client, result);
 
   if (json) {
@@ -100,29 +101,29 @@ export async function emptyOrgRefusal(input: Pick<CommandInput, 'command'>, run:
       someone = undefined;
     }
     if (someone !== undefined) {
-      return new CliRefusal(said, { why: `Nobody active is in program ${program}, so the sale has no one to credit. Nothing was made.`, fixLead: 'Enroll someone with', fix: input.command(`collaborator-programs create -d collaboratorId=${someone} -d programId=${program}`), fixWords: 'and run this again' });
+    return new CliRefusal(said, { why: `Nobody active is in program ${program}, so the transaction has no one to credit. Nothing was made.`, fixLead: 'Enroll someone with', fix: input.command(`collaborator-programs create -d collaboratorId=${someone} -d programId=${program}`), fixWords: 'and run this again' });
     }
   }
   if (error.code === 'no_collaborator') {
-    return new CliRefusal(said, { why: 'The sale has no one to credit, so nothing was made.', fixLead: 'Make sample collaborators in every active program with', fix: input.command('seed'), fixWords: 'and run this again' });
+    return new CliRefusal(said, { why: 'The transaction has no one to credit, so nothing was made.', fixLead: 'Make sample collaborators in every active program with', fix: input.command('seed'), fixWords: 'and run this again' });
   }
   if (error.code === 'collaborator_not_enrolled' && body.collaboratorId !== undefined && Number.isInteger(program)) {
     return new CliRefusal(said, { why: 'Only someone in the program can earn in it. Nothing was made.', fixLead: 'Enroll them with', fix: input.command(`collaborator-programs create -d collaboratorId=${body.collaboratorId} -d programId=${program}`), fixWords: 'and run this again' });
   }
   if (error.code === 'no_sale') {
-    return new CliRefusal(said, { why: 'A refund undoes a sale, and there is none to undo. Nothing was made.', fixLead: 'Make one with', fix: input.command('trigger sale'), fixWords: 'first' });
+    return new CliRefusal(said, { why: 'A refund undoes a transaction, and there is none to undo. Nothing was made.', fixLead: 'Make one with', fix: input.command('trigger transaction'), fixWords: 'first' });
   }
   return undefined;
 }
 
-/** Approves each conversion the result left unapproved, then reads the sale again. A failed read keeps the result, with the statuses marked. */
+/** Approves each conversion the result left unapproved, then reads the transaction again. A failed read keeps the result, with the statuses marked. */
 async function approveAll(client: TestActivityClient, result: ActivityResult): Promise<ActivityResult> {
   const waiting = result.conversions.filter((one) => !isApproved(one));
   if (waiting.length === 0) return result;
   for (const conversion of waiting) await client.approve(conversion.id);
   if (result.transactionId !== null) {
     try {
-      const read = await client.sale(result.transactionId);
+      const read = await client.transaction(result.transactionId);
       return { ...read, event: result.event, status: result.status, message: result.message, collaborator: result.collaborator };
     } catch {
       // The approvals stand. The report marks them below.

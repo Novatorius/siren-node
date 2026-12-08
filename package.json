@@ -99,6 +99,7 @@
     "openapi:copy": "node scripts/copy-openapi.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
+    "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "recipe-schema:copy": "node scripts/copy-recipe-schema.mjs",
     "prepare": "node scripts/prepare.mjs",

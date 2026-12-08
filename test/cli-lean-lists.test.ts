@@ -130,15 +130,15 @@ describe('review of PR 94', () => {
 
 describe('default columns (lean output, section 5)', () => {
   const conversions = [
-    { id: 5632, engagementId: 41186, transactionId: 7502, obligationId: null, collaboratorName: 'Shay Okonkwo', amount: 500, obligationAwardType: 'USD', isTest: false, status: 'pending', type: 'sale', dateCreated: '2026-11-17T09:20:41+00:00', dateModified: '2026-11-17T09:20:41+00:00' },
+    { id: 5632, engagementId: 41186, transactionId: 7502, obligationId: null, collaboratorName: 'Shay Okonkwo', amount: 500, obligationAwardType: 'USD', isTest: false, status: 'pending', type: 'transaction', dateCreated: '2026-11-17T09:20:41+00:00', dateModified: '2026-11-17T09:20:41+00:00' },
   ];
   const registry = [{ code: 'USD', symbol: '$', symbolPosition: 'before', scale: 2, decimalPlaces: 2, type: 'monetary', isDefault: true }];
 
   it('shows the id, status, money, the related name and the date, and leaves relation ids out, in a pipe as in a terminal', async () => {
     const h = signedIn([reply(200, envelope(conversions)), reply(200, registry)]);
     expect(await h.run(['conversions', 'list']), h.err()).toBe(0);
-    // A conversion's amount is its reward, so the header says REWARD (review round 2, C2-29), and a pipe gives the time as ISO 8601 (C2-11, Source 16956).
-    expect(h.out()).toBe(['ID\tSTATUS\tREWARD\tCOLLABORATOR\tCREATED', '5632\tpending\t$5.00 USD\tShay Okonkwo\t2026-11-17T09:20:41+00:00', ''].join('\n'));
+    // A conversion's amount is its obligation, and a pipe gives the time as ISO 8601 (C2-11, Source 16956).
+    expect(h.out()).toBe(['ID\tSTATUS\tOBLIGATION\tCOLLABORATOR\tCREATED', '5632\tpending\t$5.00\tShay Okonkwo\t2026-11-17T09:20:41+00:00', ''].join('\n'));
   });
 
   it('shows the email when a record has no name', async () => {

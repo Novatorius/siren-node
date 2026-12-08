@@ -85,11 +85,11 @@ describe('review round 3, C3-7: apps off says what waits on the app, and asks on
     return appRecord({ waitingSales, features: [{ ...notify, id: 14, ref: 'app:14', kind: 'incentiveType', key: 'pays', name: 'Pays' }] });
   };
 
-  it("counts the sales that wait on an app that decides rewards, from Siren's waitingSales", async () => {
+  it("counts the transactions that wait on an app that decides obligations, from Siren's waitingSales", async () => {
     const h = harness([reply(200, deciding(3)), reply(200, { ...deciding(3), status: 'inactive' })]);
     h.signedIn();
     expect(await runCli(['apps', 'off', APP_KEY], tty(h)), h.err()).toBe(0);
-    expect(flat(strip(h.out()))).toContain('3 sales wait on Acme now. A sale waits 24 hours for its answer, not counting time off, and never more than 7 days.');
+    expect(flat(strip(h.out()))).toContain('3 transactions wait on Acme now. A transaction waits 24 hours for its answer, not counting time off, and never more than 7 days.');
     expect(h.prompts).toEqual([]);
   });
 
@@ -97,7 +97,7 @@ describe('review round 3, C3-7: apps off says what waits on the app, and asks on
     const h = harness([reply(200, deciding(1))], { edition: 'production', interactive: true, typed: ['n'] });
     h.signedIn({ [UAT]: session({ baseUrl: UAT, edition: 'production', orgSlug: 'uat-org' }) });
     expect(await h.run(['apps', 'off', APP_KEY, '--base-url', UAT, '--live'])).toBe(1);
-    expect(h.out()).toContain('1 sale waits on Acme now.');
+    expect(h.out()).toContain('1 transaction waits on Acme now.');
     expect(h.prompts).toEqual(['Turn off acme-payouts in Acme (uat-org), live? [y/N] ']);
     expect(h.paths()).toEqual([`GET /apps/${APP_KEY}`]);
   });
@@ -106,7 +106,7 @@ describe('review round 3, C3-7: apps off says what waits on the app, and asks on
     const h = harness([reply(200, deciding(2)), reply(200, deciding(2)), reply(200, { ...deciding(2), status: 'inactive' })], { edition: 'production' });
     h.signedIn({ [UAT]: session({ baseUrl: UAT, edition: 'production', orgSlug: 'uat-org' }) });
     expect(await h.run(['apps', 'off', APP_KEY, '--base-url', UAT, '--live'])).toBe(1);
-    expect(flat(h.err())).toContain('Turning off acme-payouts in Acme (uat-org), live needs a yes, and there is no terminal to ask in. 2 sales wait on Acme now.');
+    expect(flat(h.err())).toContain('Turning off acme-payouts in Acme (uat-org), live needs a yes, and there is no terminal to ask in. 2 transactions wait on Acme now.');
     expect(flat(h.err())).toContain(`Run siren apps off ${APP_KEY} --yes --base-url ${UAT} --live.`);
     expect(await h.run(['apps', 'off', APP_KEY, '--base-url', UAT, '--live', '--yes']), h.err()).toBe(0);
     expect(h.paths()).toEqual([`GET /apps/${APP_KEY}`, `GET /apps/${APP_KEY}`, `POST /apps/${APP_KEY}/status`]);
@@ -184,9 +184,9 @@ describe('review round 3, C3-12: the output a developer reads most is shorter', 
     expect(lines).toEqual(['Nothing picks notify-crm and acme-ledger yet, so Siren never calls them. Pick notify-crm on a program and acme-ledger on an autofulfiller in the dashboard.']);
   });
 
-  it('prints an ask about a sale in brief, a line a record, and says where the rest is', async () => {
+  it('prints an ask about a transaction in brief, a line a record, and says where the rest is', async () => {
     const data = {
-      reason: 'sale',
+      reason: 'transaction',
       program: { id: 31, name: 'CLI review r3', units: 'USD' },
       transaction: { id: 7605, status: 'complete', currency: { id: 'USD', symbol: '$', position: 'before', scale: 2 }, total: 2000, lines: [{ id: 10269, name: 'Item', value: 2000 }] },
       engagements: [{ engagementId: 41623, collaboratorId: 484, score: 100 }],
@@ -197,7 +197,7 @@ describe('review round 3, C3-12: the output a developer reads most is shorter', 
     expect(await h.run(['apps', 'requests', request.id]), h.err()).toBe(0);
     const shown = h.out().slice(h.out().indexOf('DATA'));
     // Every-command run, round 2, B7: an amount reads as money, with its currency, never as 2000 that looks like dollars.
-    expect(shown).toContain('  transaction  id 7605, status complete, total $20.00 USD, lines (1)\n');
+    expect(shown).toContain('  transaction  id 7605, status complete, total $20.00, lines (1)\n');
     expect(shown).toContain('    1  engagementId 41623, collaboratorId 484, score 100\n');
     expect(shown).not.toContain('symbol');
     expect(shown.trimEnd().split('\n').length).toBeLessThanOrEqual(8);
