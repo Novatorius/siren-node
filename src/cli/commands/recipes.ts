@@ -741,10 +741,11 @@ function undoRowsOf(run: CommandContext, out: { command(text: string): string },
 /**
  * A row for each person the import put in a record the organization already had, such as "Dana Reyes joined Creator
  * Circle", from the import's `bindings` link results (round 7). Siren names the people by recipe key and the record by
- * id, so the person's name comes from what the import made, and the record's from Siren.
+ * id, so the person's name comes from what the import made, and the record's from Siren. Each place someone left comes
+ * the same way from a `removeBindings` row, as "Rhea Vance left Standard Affiliate" under its own Left row.
  */
 async function joinedRows(run: CommandContext, job: RecipeImport): Promise<Array<[string, string]>> {
-  const bindings = (Array.isArray(job.linkResults) ? job.linkResults : []).filter((row) => row.field === 'bindings' && row.outcome !== 'failed' && Array.isArray(row.added) && row.added.length > 0);
+  const bindings = (Array.isArray(job.linkResults) ? job.linkResults : []).filter((row) => (row.field === 'bindings' || row.field === 'removeBindings') && row.outcome !== 'failed' && Array.isArray(row.added) && row.added.length > 0);
   if (bindings.length === 0) return [];
   const people = new Map<string, string>();
   for (const result of Array.isArray(job.collaboratorResults) ? job.collaboratorResults : []) if (typeof result.key === 'string') people.set(result.key, say(result.name ?? result.email ?? result.key));
@@ -760,9 +761,10 @@ async function joinedRows(run: CommandContext, job: RecipeImport): Promise<Array
   };
   const words: Record<string, string> = { collaboratorGroups: 'group', programs: 'program', distributors: 'distributor' };
   const lines: string[] = [];
+  const leaves: string[] = [];
   for (const row of bindings) {
     const stanza = say(row.stanza);
-    const id = typeof row.id === 'number' ? row.id : Number(row.id);
+    const id = typeof row.id === 'number' ? row.id : Number(row.id ?? row.targetId);
     let place = say(row.name ?? '');
     if (place === '' && Number.isInteger(id) && id > 0) {
       try {
@@ -782,9 +784,10 @@ async function joinedRows(run: CommandContext, job: RecipeImport): Promise<Array
     if (place === '') place = `${words[stanza] ?? sectionWords(stanza).toLowerCase()} ${say(row.id)}`;
     // Siren names each person who joined in addedRecords, which a name from the results only backs up.
     const named = new Map((Array.isArray(row.addedRecords) ? row.addedRecords : []).filter((one): one is Record<string, unknown> => typeof one === 'object' && one !== null).map((one) => [say(one.key ?? ''), say(one.name ?? '')]));
-    for (const key of row.added as unknown[]) lines.push(`${named.get(say(key)) || people.get(say(key)) || say(key)} joined ${place}`);
+    const left = row.field === 'removeBindings';
+    for (const key of row.added as unknown[]) (left ? leaves : lines).push(`${named.get(say(key)) || people.get(say(key)) || say(key)} ${left ? 'left' : 'joined'} ${place}`);
   }
-  return lines.map((line, at) => [at === 0 ? 'Joined' : '', line]);
+  return [...lines.map((line, at): [string, string] => [at === 0 ? 'Joined' : '', line]), ...leaves.map((line, at): [string, string] => [at === 0 ? 'Left' : '', line])];
 }
 
 /**
@@ -804,12 +807,15 @@ export function updatedRows(job: Pick<RecipeImport, 'collaboratorResults'>): Arr
 }
 
 /** The notes Siren gives a person it removed, such as places it took them out of before the trash, one line each. */
-function removedNotes(job: Pick<RecipeImport, 'collaboratorResults'>): Array<[string, string]> {
+function removedNotes(job: Pick<RecipeImport, 'collaboratorResults' | 'linkResults'>): Array<[string, string]> {
+  // A person named in a removeBindings row already has a Left line, so their "Left the program …" note would say it twice.
+  const leavers = new Set((Array.isArray(job.linkResults) ? job.linkResults : []).filter((row) => row.field === 'removeBindings' && Array.isArray(row.added)).flatMap((row) => (row.added as unknown[]).map((key) => say(key))));
   const lines: string[] = [];
   for (const row of Array.isArray(job.collaboratorResults) ? job.collaboratorResults : []) {
     if (row.outcome !== 'removed' || !Array.isArray(row.notes)) continue;
     const who = say(row.name ?? '') || say(row.email ?? '') || say(row.key ?? '');
-    for (const note of row.notes) if (typeof note === 'string' && note.trim() !== '') lines.push(`${who}: ${say(note.trim())}`);
+    const left = leavers.has(say(row.key ?? ''));
+    for (const note of row.notes) if (typeof note === 'string' && note.trim() !== '' && !(left && /^Left the /.test(note.trim()))) lines.push(`${who}: ${say(note.trim())}`);
   }
   return lines.map((line) => ['', line]);
 }

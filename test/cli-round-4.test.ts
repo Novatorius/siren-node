@@ -1103,4 +1103,45 @@ describe('an import read names updated people and joins into what it made (round
     expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
     expect(h.out()).toMatch(/Removed +person 556 · Tobi Reyes\n +Tobi Reyes: Took them out of VIP Circle before the trash\.\n/);
   });
+  it('prints Left for each place someone left, by the name Siren gives or reads, without the note saying it again', async () => {
+    const job = importDetail({
+      created: {},
+      removed: [{ kind: 'collaborator', id: 556, name: 'Rhea Vance' }],
+      collaboratorResults: [
+        { key: 'rhea', email: 'rhea@example.com', outcome: 'removed', reason: null, notes: ['Left the program "Standard Affiliate".', 'Went back to the trash.'], emailed: null, id: 556, name: 'Rhea Vance' },
+        { key: 'ana', email: 'ana@example.com', outcome: 'updated', reason: null, notes: ['Left the collaborator group "Crew".'], emailed: null, gained: {}, id: 557, name: 'Ana Ortiz' },
+      ],
+      collaboratorSummary: { added: 0, updated: 1, skipped: 0, failed: 0, emailed: 0 },
+      linkResults: [
+        { stanza: 'programs', key: 'standard', id: 4, targetId: 4, name: 'Standard Affiliate', field: 'removeBindings', outcome: 'removed', added: ['rhea'], addedRecords: [{ key: 'rhea', id: 556, name: 'Rhea Vance' }] },
+        { stanza: 'collaboratorGroups', key: 'collaboratorGroup_9', targetId: 9, field: 'removeBindings', outcome: 'removed', added: ['ana'] },
+      ],
+      tally: { made: 0, changed: 3, removed: 1 },
+    });
+    const h = signedIn([reply(200, job), reply(200, { id: 9, name: 'Crew' })]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    const out = h.out();
+    expect(out).toMatch(/Left +Rhea Vance left Standard Affiliate\n +Ana Ortiz left Crew\n/);
+    expect(out).not.toContain('Joined');
+    expect(out).toMatch(/Removed +person 556 · Rhea Vance\n +Rhea Vance: Went back to the trash\.\n/);
+    expect(out).not.toContain('Left the program');
+    // Only the group Siren named by id alone needs a read.
+    expect(h.paths()).toEqual(['GET /recipes/imports/job7f3a', 'GET /collaborator-groups/9']);
+  });
+
+  it('prints joins before leaves when an import does both', async () => {
+    const job = importDetail({
+      created: { programs: [{ key: 'gold', id: 12, name: 'Gold' }] },
+      collaboratorResults: [{ key: 'ana', email: 'ana@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: {}, id: 557, name: 'Ana Ortiz' }],
+      collaboratorSummary: { added: 0, updated: 1, skipped: 0, failed: 0, emailed: 0 },
+      linkResults: [
+        { stanza: 'programs', key: 'standard', targetId: 4, name: 'Standard Affiliate', field: 'removeBindings', outcome: 'removed', added: ['ana'] },
+        { stanza: 'programs', key: 'gold', made: true, field: 'bindings', outcome: 'added', added: ['ana'] },
+      ],
+      tally: { made: 1, changed: 2, removed: 0 },
+    });
+    const h = signedIn([reply(200, job)]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    expect(h.out()).toMatch(/Joined +Ana Ortiz joined Gold\n +Left +Ana Ortiz left Standard Affiliate\n/);
+  });
 });
