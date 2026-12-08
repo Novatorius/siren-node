@@ -171,7 +171,7 @@ const RECORD_WRITE = /^(?:(?:post|put|patch|delete) |[a-z][a-z-]* (?:create|upda
 /** True when `words`, a command and its arguments, start with a command of {@link LIVE_WRITES}, or change a record ({@link RECORD_WRITE}). */
 function changesLive(words: string): boolean {
   // A plan only holds changes until it launches, so its create, update and merge need no --live (UAT round 3).
-  if (/^plans? (?:create|update|merge)(?: |$)/.test(words)) return false;
+  if (/^plans? (?:create|update|merge|undo)(?: |$)/.test(words)) return false;
   return RECORD_WRITE.test(words) || LIVE_WRITES.some((command) => words === command || words.startsWith(`${command} `));
 }
 

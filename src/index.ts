@@ -177,6 +177,7 @@ export type {
   PlanScenario,
   PlanSimulateOptions,
   PlanLaunch,
+  PlanUndo,
   PlanAnswerer,
 } from './resources/plans';
 export { RecipesResource, recipeProblems } from './resources/recipes';

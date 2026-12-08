@@ -99,6 +99,8 @@ export interface RecipeImportSummary {
 /** One import in full, from `POST /recipes/apply` or `GET /recipes/imports/{jobId}`. */
 export interface RecipeImport extends RecipeImportSummary {
   created: Record<string, unknown>;
+  /** What the import removed, such as by an undo plan, where Siren lists it. */
+  removed?: unknown;
   collaboratorResults: Array<Record<string, unknown>>;
   collaboratorSummary: RecipeOutcomes & { emailed: number };
   productResults: Array<Record<string, unknown>>;

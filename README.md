@@ -1699,6 +1699,7 @@ gain each one under the same name. The `siren` command-line tool ships with this
 | `siren.plans.changes()` | `GET /plans/{id}/changes` | Says what launching the plan would do to each record. |
 | `siren.plans.simulate()` | `POST /plans/{id}/simulate` | Runs a scenario against the plan's recipe and keeps nothing. `{ at }` judges the plan's schedules at a moment, `now` or a date-time with a time zone. |
 | `siren.plans.launch()` | `POST /plans/{id}/launch` | Applies the plan as one recipe import and deletes the plan. |
+| `siren.plans.undo()` | `POST /plans/{id}/undo` | Saves a new draft plan that undoes what launching plan `id` made and changed, with Siren's notices. It works after the launch deleted the plan. |
 
 ## Storefront module (browser)
 
@@ -2315,6 +2316,7 @@ change, save a plan like this one and launch it:
 | `siren plan preview <id>` | Lays out the same report to read at a glance: a table for each kind of record, the links drawn as trees, the records nothing links to, the dates in order, then what Siren flags. `--format mermaid` prints the links as a Mermaid flowchart to paste into docs, and `--ascii` draws the trees with plain characters, as a terminal that isn't UTF-8 gets. |
 | `siren plan simulate <id>` | Runs a sale, or a scenario file, against the plan's recipe, keeps nothing, and says what it would pay and why. `--referred-by` takes a person by their key in the plan's recipe, or one the organization has, and the rest of the flags are `siren simulate`'s. Without `--at`, every program the plan makes counts as switched on. `--at now` or `--at 2027-03-01T00:00:00Z` judges the plan's schedules at that moment, so a program that isn't on yet pays nothing. Siren's steps give each date in the organization's time zone, and `--json` carries the moment it judged at, in UTC. |
 | `siren plan launch <id>` | Shows the changes, asks, and launches the plan at the version shown, then follows the import to its end and lists what it made. Siren deletes the plan. `--yes` needs `--version`, so a script launches only the plan it checked. `--dry-run` launches nothing. |
+| `siren plan undo <id>` | Saves a new draft plan that undoes what launching plan `id` made and changed, prints Siren's notices and what launching it would change, then the `siren plan launch <new> --version 1` line. It works after the launch deleted the plan, and needs no `--live`, since nothing changes until that launch. `siren recipes imports` lists the launches. `--json` prints the new plan as Siren sent it. |
 | `siren plan delete <id>` | Deletes a saved plan, after asking. `--yes` skips the question. |
 
 update, merge and launch name the version you read with `--version`, and Siren refuses one that

@@ -164,7 +164,7 @@ describe('a plan says it removes and undoes, not only sets up', () => {
   it('in siren --help, under the plan commands', async () => {
     const h = harness([]);
     expect(await h.run(['--help'])).toBe(0);
-    expect(h.out().replace(/\s+/g, ' ')).toContain('A plan sets things up, and changes, removes or undoes what is there by naming a record by targetId with changes or remove: true. siren plan --help shows an example.');
+    expect(h.out().replace(/\s+/g, ' ')).toContain('A plan sets things up, and changes, removes or undoes what is there by naming a record by targetId with changes or remove: true. siren plan undo writes one that undoes a launch, and siren plan --help shows an example.');
   });
 
   it('in siren plan --help, with an example that removes a record by targetId', async () => {
@@ -201,6 +201,74 @@ describe('a plan says it removes and undoes, not only sets up', () => {
     const running = signedIn([reply(200, importDetail({ status: 'running', processedItems: 1 }))]);
     expect(await running.run(['recipes', 'status', 'job7f3a']), running.err()).toBe(0);
     expect(running.out() + running.err()).not.toContain('To undo it');
-    expect(h.err().replace(/\s+/g, ' ')).toContain('To undo it, save a plan whose entries name what it made by targetId, with remove: true or changes back to what was there, and launch it. siren plan --help shows an example.');
+    expect(h.err().replace(/\s+/g, ' ')).toContain('To undo it, run siren plan undo <plan id> when a plan launched it. Otherwise save a plan whose entries name what it made by targetId, with remove: true or changes back to what was there, and launch it. siren plan --help shows an example.');
+  });
+});
+
+// POST /plans/{id}/undo on ayria/plans 4fff89f06b, live on PR 1300: plan 42 made group 64, and undo answered plan 43.
+describe('siren plan undo', () => {
+  const UNDO = {
+    id: 43,
+    name: 'Undo Undo check group',
+    description: 'Takes away what launching "Undo check group" made and changed.',
+    created: '2026-12-08T00:27:04+00:00',
+    modified: '2026-12-08T00:27:04+00:00',
+    version: 1,
+    document: { version: 1, name: 'Undo Undo check group', description: 'Takes away what launching "Undo check group" made and changed.', collaboratorGroups: { undoCheck: { targetId: 64, remove: true } } },
+    notices: ['Collaborator group 64 had members added after the launch. Removing it removes them too.'],
+  };
+  // GET /plans/43/changes on PR 1300, as Siren answered it.
+  const CHANGES_43 = {
+    planId: 43,
+    name: 'Undo Undo check group',
+    description: 'Takes away what launching "Undo check group" made and changed.',
+    url: '/plans/43',
+    counts: { new: 0, changed: 0, removed: 1, existing: 0, dated: 0, changes: 1 },
+    records: [{ kind: 'collaborator_group', key: 'undoCheck', name: 'Undo check group', liveName: 'Undo check group', url: '/collaborator-groups/64', change: 'removed', removes: 'Siren deletes this collaborator group.' }],
+    links: [],
+    dated: [],
+    stale: [],
+    problems: [],
+    warnings: [],
+    launch: null,
+    simulation: null,
+  };
+
+  it('saves the undo plan, prints its notices and what launching it would change, and the launch line', async () => {
+    const h = harness([reply(201, UNDO), reply(200, CHANGES_43)], { env: { TZ: 'UTC' }, edition: 'production' });
+    h.signedIn({ [SANDBOX_BASE_URL]: session({ edition: 'production', baseUrl: SANDBOX_BASE_URL }) });
+    expect(await h.run(['plan', 'undo', '42']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['POST /plans/42/undo', 'GET /plans/43/changes']);
+    const out = h.out();
+    expect(out).toContain('Saved plan 43, Undo Undo check group, at version 1. It undoes what launching plan 42 made and changed');
+    expect(out).toContain('Notices (1)\n  Collaborator group 64 had members added after the launch.');
+    expect(out).toContain('Plan 43: Undo Undo check group\nRecords: 1 removed.');
+    expect(out).toContain('Siren deletes this collaborator group.');
+    // Undo writes a draft, so a live organization needs no --live for it. The launch it names does.
+    expect(h.err()).toContain('siren plan launch 43 --version 1 --live');
+  });
+
+  it("prints Siren's answer with --json", async () => {
+    const h = signedIn([reply(201, UNDO)]);
+    expect(await h.run(['plan', 'undo', '42', '--json']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toMatchObject({ id: 43, version: 1, notices: UNDO.notices, document: { collaboratorGroups: { undoCheck: { targetId: 64, remove: true } } } });
+  });
+
+  it("passes on Siren's word when it has no launch of the plan, and points at the launches", async () => {
+    const h = signedIn([reply(404, { error: { message: 'Siren has no launch of plan 9999 to undo. Only a plan launched since undo arrived can be undone this way.' } })]);
+    expect(await h.run(['plan', 'undo', '9999'])).toBe(1);
+    expect(h.err()).toContain('Siren has no launch of plan 9999 to undo.');
+    expect(h.err()).toContain('siren recipes imports');
+  });
+});
+
+describe('a launch summary lists what the import removed', () => {
+  it('as Removed rows, from a list or a map of section to records', async () => {
+    const listed = signedIn([reply(200, importDetail({ created: {}, removed: [{ kind: 'collaboratorGroup', id: 64, name: 'Undo check group' }, { kind: 'program', id: 142, name: 'Spring 2027' }] }))]);
+    expect(await listed.run(['recipes', 'status', 'job7f3a']), listed.err()).toBe(0);
+    expect(listed.out()).toMatch(/Removed +group 64 · Undo check group\n +program 142 · Spring 2027/);
+    const mapped = signedIn([reply(200, importDetail({ removed: { collaboratorGroups: [{ id: 64, name: 'Undo check group' }] } }))]);
+    expect(await mapped.run(['recipes', 'status', 'job7f3a']), mapped.err()).toBe(0);
+    expect(mapped.out()).toMatch(/Removed +group 64 · Undo check group/);
   });
 });

@@ -489,7 +489,7 @@ export async function follow(run: CommandContext, input: CommandInput, started: 
 function printImport(run: CommandContext, input: CommandInput, job: RecipeImport, shown: string): void {
   const out = styleFor(input.io, 'stdout', input.values);
   const people = job.collaboratorSummary;
-  const rows: Array<[string, string]> = [['Import', job.jobId], ['Progress', progressLine(job)], ...madeRows(job)];
+  const rows: Array<[string, string]> = [['Import', job.jobId], ['Progress', progressLine(job)], ...madeRows(job), ...removedRows(job)];
   if (people.added + people.updated + people.skipped + people.failed > 0) {
     rows.push(['People', `${people.added} added, ${people.updated} updated, ${people.skipped} skipped, ${people.failed} failed${people.emailed > 0 ? `, ${people.emailed} emailed` : ''}`]);
   }
@@ -513,6 +513,48 @@ const MADE_WORDS: Readonly<Record<string, string>> = {
   collaboratorGroups: 'Group',
   collaborators: 'Person',
 };
+
+/** The words a removed record's row uses, by its recipe section or kind. */
+const REMOVED_WORDS: Readonly<Record<string, string>> = {
+  ...MADE_WORDS,
+  conditionSets: 'Condition set',
+  enrollers: 'Enroller',
+  notifications: 'Notification',
+  program: 'Program',
+  programGroup: 'Program group',
+  distributor: 'Distributor',
+  collaboratorGroup: 'Group',
+  conditionSet: 'Condition set',
+  enroller: 'Enroller',
+  notification: 'Notification',
+};
+
+/**
+ * A row for each record the import removed, such as ["Removed", "group 64 ·
+ * Undo check group"], from the import's `removed`: a list of {kind, id,
+ * name}, or a map of section to such a list or to key and id, as `created`
+ * is read. An undo plan's launch removes what an earlier one made.
+ */
+export function removedRows(job: Pick<RecipeImport, 'removed'>): Array<[string, string]> {
+  const removed = job.removed;
+  const entries: Array<{ word: string; record: Record<string, unknown> }> = [];
+  const wordOf = (kind: unknown) => (typeof kind === 'string' ? (REMOVED_WORDS[kind] ?? kind.replace(/([a-z])([A-Z])/g, '$1 $2')) : 'record').toLowerCase();
+  const add = (kind: unknown, value: unknown) => {
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) entries.push({ word: wordOf((value as Record<string, unknown>).kind ?? (value as Record<string, unknown>).type ?? (value as Record<string, unknown>).section ?? kind), record: value as Record<string, unknown> });
+    else if (typeof value === 'number' || typeof value === 'string') entries.push({ word: wordOf(kind), record: { id: value } });
+  };
+  if (Array.isArray(removed)) for (const value of removed) add(undefined, value);
+  else if (typeof removed === 'object' && removed !== null) {
+    for (const [section, value] of Object.entries(removed)) {
+      if (Array.isArray(value)) for (const one of value) add(section, one);
+      else if (typeof value === 'object' && value !== null) for (const [key, id] of Object.entries(value)) add(section, typeof id === 'object' && id !== null ? id : { key, id });
+    }
+  }
+  return entries.map(({ word, record }, at) => {
+    const name = say(record.name ?? record.key ?? '');
+    return [at === 0 ? 'Removed' : '', `${word} ${say(record.id ?? '?')}${name === '' ? '' : ` · ${name}`}`];
+  });
+}
 
 /**
  * A row for each record the import made, with its id and name, such as
@@ -557,7 +599,7 @@ export async function recipesStatus(input: CommandInput): Promise<number> {
   printImport(run, input, job, job.source?.fileName ? say(job.source.fileName) : `import ${job.jobId}`);
   // Source 18116: an import is undone as one reviewable change, by a plan that names what it made by targetId.
   if (job.status === 'complete') {
-    run.hint(out, `To undo it, save a plan whose entries name what it made by targetId, with remove: true or changes back to what was there, and launch it. ${out.command(run.command('plan --help'))} shows an example.`);
+    run.hint(out, `To undo it, run ${out.command(run.command('plan undo <plan id>'))} when a plan launched it. Otherwise save a plan whose entries name what it made by targetId, with remove: true or changes back to what was there, and launch it. ${out.command(run.command('plan --help'))} shows an example.`);
   }
   return 0;
 }

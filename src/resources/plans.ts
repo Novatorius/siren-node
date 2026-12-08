@@ -117,6 +117,15 @@ export interface PlanLaunch {
 }
 
 /**
+ * What `POST /plans/{id}/undo` answers: a new draft plan that takes away
+ * what launching plan `id` made and changed, with Siren's notices about what
+ * it can't undo. Nothing in the organization changes until it launches.
+ */
+export interface PlanUndo extends Plan {
+  notices: unknown[];
+}
+
+/**
  * Answers the questions Siren asks before it merges, for
  * {@link PlansResource.mergeWithAnswers}. It gets every open question at
  * once and returns an answer for each it can, keyed by the question's `key`.
@@ -249,6 +258,17 @@ export class PlansResource {
     if (!isJsonObject(scenario) || !Array.isArray(scenario.actions)) throw new SirenError('plans.simulate() takes a scenario with a list of actions.');
     if (options.at !== undefined && (typeof options.at !== 'string' || options.at.trim() === '')) throw new SirenError('plans.simulate() takes at as the word now or a date-time with a time zone, such as 2027-03-01T00:00:00Z.');
     return writeRecordResent<Record<string, unknown>>(this.http, 'POST', `/plans/${planId}/simulate`, { scenario, ...(options.at === undefined ? {} : { at: options.at.trim() }) });
+  }
+
+  /**
+   * Saves a new draft plan that undoes what launching plan `id` made and
+   * changed, with `POST /plans/{id}/undo`. It works after the launch deleted
+   * the plan. Siren answers 404 when it has no launch of that plan to undo.
+   */
+  async undo(id: number): Promise<PlanUndo> {
+    const planId = recordId(id, 'plans.undo()');
+    const body = await writeRecord<Record<string, unknown>>(this.http, 'POST', `/plans/${planId}/undo`, {});
+    return { ...planOf(body, 'POST /plans/{id}/undo'), notices: Array.isArray(body.notices) ? body.notices : [] };
   }
 
   /**

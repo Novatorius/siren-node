@@ -1,6 +1,6 @@
 import { NeedsInputError, NotFoundError, PlanChangedError, SirenError, ValidationError } from '../../errors';
 import type { PlanQuestion } from '../../errors';
-import type { Plan, PlanChanges } from '../../resources/plans';
+import type { Plan, PlanChanges, PlanUndo } from '../../resources/plans';
 import type { Recipe } from '../../resources/recipes';
 import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
@@ -625,6 +625,56 @@ export async function changesOf(run: CommandContext, id: number): Promise<PlanCh
   }
 }
 
+/** A notice Siren sent with an undo plan, as one line: its text, or its message. */
+function noticeText(notice: unknown): string {
+  if (typeof notice === 'string') return say(notice);
+  if (typeof notice === 'object' && notice !== null) {
+    const record = notice as Record<string, unknown>;
+    return say(record.text ?? record.message ?? record.humanMessage ?? JSON.stringify(notice));
+  }
+  return say(notice);
+}
+
+/**
+ * `siren plan undo <id>`: saves a new draft plan that takes away what
+ * launching plan `id` made and changed, with POST /plans/{id}/undo, which
+ * works after the launch deleted the plan. It prints the new plan, Siren's
+ * notices, what launching it would change, and the launch line. Nothing in
+ * the organization changes until that launch, so it needs no --live.
+ */
+export async function planUndo(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  const id = planIdOf(input.args[0]);
+  await run.signedIn();
+  let undo: PlanUndo;
+  try {
+    undo = await run.siren().plans.undo(id);
+  } catch (error) {
+    if (error instanceof NotFoundError) {
+      throw new CliRefusal(sentence(say(error.message.replace(/^Siren: /, ''))), {
+        why: 'Undo takes the id of a launched plan, which launching deleted, so plan list no longer shows it. recipes imports lists the launches.',
+        fix: run.command('recipes imports'),
+        fixWords: 'to find the launch',
+      });
+    }
+    throw planRefusal(run, error, id, run.command(`plan undo ${id}`));
+  }
+  if (input.values.json === true) {
+    run.print(JSON.stringify(withIsoTimes(undo), null, 2));
+    return 0;
+  }
+  const out = styleFor(input.io, 'stdout', input.values);
+  run.print(out.success(`Saved plan ${undo.id}, ${out.bold(say(undo.name))}, at version ${undo.version}. It undoes what launching plan ${id} made and changed, and nothing changes until you launch it.`));
+  if (undo.notices.length > 0) {
+    run.print(['', out.bold(`Notices (${undo.notices.length})`), ...undo.notices.map((notice) => out.wrap('  ', noticeText(notice), '  '))].join('\n'));
+  }
+  const report = await changesOf(run, undo.id);
+  const lines = changeLines(report);
+  run.print(['', out.bold(lines[0]!), ...lines.slice(1)].join('\n'));
+  if (rows(report.problems).length === 0) run.hint(out, `${out.command(run.command(`plan launch ${undo.id} --version ${undo.version}`))} makes these changes, after asking.`);
+  return 0;
+}
+
 /** `siren plan changes <id>`: what launching the plan would do to each record, in words. Writes nothing. */
 export async function planChanges(input: CommandInput): Promise<number> {
   const run = contextOf(input);
@@ -805,7 +855,10 @@ export async function planLaunch(input: CommandInput): Promise<number> {
     return 0;
   }
   if (values.json !== true) run.print(out.success(`Launched plan ${id} and deleted it. The import is job ${launch.jobId}.`));
-  return follow(run, input, await run.siren().recipes.import(launch.jobId), `plan ${id}`);
+  const code = await follow(run, input, await run.siren().recipes.import(launch.jobId), `plan ${id}`);
+  // A launch is undone as one reviewable change, by a new plan Siren writes for it.
+  if (code === 0 && values.json !== true) run.hint(out, `${out.command(run.command(`plan undo ${id}`))} saves a plan that undoes this launch.`);
+  return code;
 }
 
 /** `siren plan delete <id>`: deletes a saved plan, after asking. Nothing else in the organization changes. */

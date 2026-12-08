@@ -106,6 +106,7 @@ export const COMMANDS = [
   'plan preview',
   'plan simulate',
   'plan launch',
+  'plan undo',
   'plan delete',
   'docs get',
   'condition-sets list',
@@ -1028,6 +1029,19 @@ const SPECS: Record<Command, CommandSpec> = {
     readsOnly: true,
     run: plans.planSimulate,
   },
+  'plan undo': {
+    usage: 'plan undo <id> [flags]',
+    summary:
+      "Save a new draft plan that undoes what launching plan <id> made and changed, then show what launching it would change. It works after launch deleted the plan: recipes imports lists the launches. Nothing in the organization changes until you launch the new plan.",
+    group: 'Plans',
+    short: 'Save a plan that undoes a launch',
+    options: { json: { type: 'boolean' } },
+    flags: { json: ['--json', 'Print the new plan, with its recipe and notices, as JSON'] },
+    examples: ['siren plan undo 3'],
+    positionals: [1, 1],
+    stagesOnly: true,
+    run: plans.planUndo,
+  },
   'plan launch': {
     usage: 'plan launch <id> [flags]',
     summary:
@@ -1343,7 +1357,7 @@ function recipesHelpText(style: Style): string {
 }
 
 /** The note under siren --help's plan commands. */
-const PLAN_NOTE = 'A plan sets things up, and changes, removes or undoes what is there by naming a record by targetId with changes or remove: true. siren plan --help shows an example.';
+const PLAN_NOTE = 'A plan sets things up, and changes, removes or undoes what is there by naming a record by targetId with changes or remove: true. siren plan undo writes one that undoes a launch, and siren plan --help shows an example.';
 
 /** What `siren sandbox`, `siren logs`, `siren condition-sets` and `siren enrollers` print alone: what they are, and their commands. */
 const GROUP_SUMMARIES = {
