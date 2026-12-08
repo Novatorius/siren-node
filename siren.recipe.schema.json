@@ -129,9 +129,11 @@
     },
     "currencies": {
       "type": "object",
-      "description": "Custom (internal) currencies keyed by recipe-local identifier. Programs and autofulfillers reference these by currency code.",
+      "description": "Custom (internal) currencies keyed by recipe-local identifier. Programs and autofulfillers reference these by currency code. An entry may instead remove a currency the site has, named by its code (see currencyRemoval).",
       "additionalProperties": {
-        "$ref": "#/$defs/currency"
+        "if": { "required": ["remove"] },
+        "then": { "$ref": "#/$defs/currencyRemoval" },
+        "else": { "$ref": "#/$defs/currency" }
       }
     },
     "autofulfillers": {
@@ -147,14 +149,18 @@
       "maxProperties": 50,
       "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$" },
       "additionalProperties": {
-        "$ref": "#/$defs/conditionSet"
+        "if": { "required": ["targetId"] },
+        "then": { "$ref": "#/$defs/conditionSetReference" },
+        "else": { "$ref": "#/$defs/conditionSet" }
       }
     },
     "enrollers": {
       "type": "object",
       "description": "Enrollers keyed by recipe-local identifier. Each is a rule that adds a person to programs, distributors and collaborator groups, or takes them out, when its starting moment happens to them. Places are named by the keys of the programs, distributors and collaborator groups this recipe makes. Made last, once every record the recipe makes exists, through the same checks and save as an enroller a manager makes. Only a build and plan with enrollers (Plus and Pro, and Siren Cloud on a Plus plan or higher) make them. Anywhere else the rest of the recipe applies and each enroller is reported skipped. A recipe never changes an enroller that exists. Applying the recipe again makes a second set of programs, distributors and collaborator groups, so it makes a second enroller for them and leaves the first as the merchant left it. Only an enroller an earlier apply made for exactly the same places and condition set is kept as it was, and no apply reuses places today.",
       "additionalProperties": {
-        "$ref": "#/$defs/enroller"
+        "if": { "required": ["targetId"] },
+        "then": { "$ref": "#/$defs/enrollerReference" },
+        "else": { "$ref": "#/$defs/enroller" }
       }
     },
     "notifications": {
@@ -165,9 +171,36 @@
         "then": { "$ref": "#/$defs/recordReference" },
         "else": { "$ref": "#/$defs/notification" }
       }
+    },
+    "applicationForms": {
+      "type": "object",
+      "description": "Application forms keyed by recipe-local identifier: the public pages where people apply to join. Siren Cloud only. Each enrolls applicants into programs, and optionally distributors and collaborator groups, named by this recipe's keys or by the ids of records the org has. Every form gets its own address on the org's portal. An entry may instead be a reference, {\"targetId\": <id>}, to a form that already exists, with changes to set any field below (see recordReference).",
+      "additionalProperties": {
+        "if": { "required": ["targetId"] },
+        "then": { "$ref": "#/$defs/recordReference" },
+        "else": { "$ref": "#/$defs/applicationForm" }
+      }
     }
   },
   "$defs": {
+    "currencyRemoval": {
+      "type": "object",
+      "required": ["remove"],
+      "additionalProperties": false,
+      "description": "Removes a custom currency the site has, as deleting it on the currency screen does. It names the currency by code, or by the entry's key when it gives none. The removals batch removes it last, after the programs the recipe removes, so a plan can take away a program and the currency it paid in. The check refuses a code the site has no currency for, a currency with rewards, payouts or credit balances still in it, one a program the plan keeps still pays in, and one a program or automatic payout in the plan uses.",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The code of the currency to remove."
+        },
+        "remove": {
+          "type": "boolean",
+          "const": true,
+          "description": "True to remove the currency."
+        }
+      }
+    },
     "conditionSet": {
       "type": "object",
       "description": "One condition set, with the fields of the condition set record.",
@@ -236,7 +269,7 @@
         },
         "triggerArgs": {
           "type": "object",
-          "description": "The starting moment's settings, as the enroller record takes them. Defaults to none. A setting that picks programs, distributors or collaborator groups, such as reward_earned's programs, may name this recipe's own records by key, which the import turns into their ids. A key this recipe doesn't hold skips the enroller. Name the condition set a moment starts from with setKey, not here."
+          "description": "The starting moment's settings, as the enroller record takes them. Defaults to none. A setting that picks programs, distributors or collaborator groups, such as reward_earned's programs, may name this recipe's records by key, made or referenced by targetId, which the import turns into their ids. A key this recipe doesn't hold skips the enroller. Name the condition set a moment starts from with setKey, not here."
         },
         "setKey": {
           "type": "string",
@@ -244,42 +277,42 @@
         },
         "addProgramKeys": {
           "type": "array",
-          "description": "Programs to add people to, referenced by key into recipe.programs.",
+          "description": "Programs to add people to, each by the key of an entry in recipe.programs: one the recipe makes, or a reference ({\"targetId\": id}) to a program the organization already has.",
           "items": {
             "type": "string"
           }
         },
         "addDistributorKeys": {
           "type": "array",
-          "description": "Distributors to add people to, referenced by key into recipe.distributors.",
+          "description": "Distributors to add people to, each by the key of an entry in recipe.distributors: one the recipe makes, or a reference ({\"targetId\": id}) to a distributor the organization already has.",
           "items": {
             "type": "string"
           }
         },
         "addGroupKeys": {
           "type": "array",
-          "description": "Collaborator groups to add people to, referenced by key into recipe.collaboratorGroups.",
+          "description": "Collaborator groups to add people to, each by the key of an entry in recipe.collaboratorGroups: one the recipe makes, or a reference ({\"targetId\": id}) to a group the organization already has.",
           "items": {
             "type": "string"
           }
         },
         "removeProgramKeys": {
           "type": "array",
-          "description": "Programs to take people out of, referenced by key into recipe.programs.",
+          "description": "Programs to take people out of, each by the key of an entry in recipe.programs: one the recipe makes, or a reference ({\"targetId\": id}) to a program the organization already has.",
           "items": {
             "type": "string"
           }
         },
         "removeDistributorKeys": {
           "type": "array",
-          "description": "Distributors to take people out of, referenced by key into recipe.distributors.",
+          "description": "Distributors to take people out of, each by the key of an entry in recipe.distributors: one the recipe makes, or a reference ({\"targetId\": id}) to a distributor the organization already has.",
           "items": {
             "type": "string"
           }
         },
         "removeGroupKeys": {
           "type": "array",
-          "description": "Collaborator groups to take people out of, referenced by key into recipe.collaboratorGroups.",
+          "description": "Collaborator groups to take people out of, each by the key of an entry in recipe.collaboratorGroups: one the recipe makes, or a reference ({\"targetId\": id}) to a group the organization already has.",
           "items": {
             "type": "string"
           }
@@ -305,7 +338,7 @@
         "targetId"
       ],
       "additionalProperties": false,
-      "description": "A record that already exists in the org the recipe is applied to, named by its ID, in place of a definition. A program, program group, distributor, collaborator group or notification entry may be one. Apply makes nothing for it, and changes nothing unless the entry carries changes or remove, or, for a collaborator group or program group, links to add (see collaboratorGroupReference and programGroupReference). Validation refuses an ID the org doesn't have, another org's among them. Only a condition set's condition may name its key, to watch the members of the record. No other entry may: a binding names an existing record by its own targetId, and a program limit by a variable. A filtered export (GET /recipes/export with ids) writes these records this way, so applying it back to the same org changes nothing.",
+      "description": "A record that already exists in the org the recipe is applied to, named by its ID, in place of a definition. A program, program group, distributor, collaborator group, notification, condition set or enroller entry may be one (see conditionSetReference and enrollerReference). Apply makes nothing for it, and changes nothing unless the entry carries changes or remove, or, for a collaborator group or program group, links to add or take away (see collaboratorGroupReference and programGroupReference). Validation refuses an ID the org doesn't have, another org's among them. A condition set's condition may name its key, to watch the members of the record, and so may the link lists of a collaborator group or program group reference, to add the record to that group or take it out. No other entry may: a binding names an existing record by its own targetId, and a program limit by a variable. A filtered export (GET /recipes/export with ids) writes these records this way, so applying it back to the same org changes nothing.",
       "properties": {
         "targetId": {
           "type": "integer",
@@ -314,16 +347,96 @@
         },
         "changes": {
           "type": "object",
-          "description": "Fields to set on the existing record, named as the stanza's own create definition names them and held to the same rules. Only some of a stanza's fields can change, and validation refuses any other by name: programs take name, description, status, activatesAt and deactivatesAt. Program groups take name, description and sorter. Distributors take name and description. Collaborator groups take name and description. Notifications take enabled, subject, body, name, description, teaser, delay, conditions, triggerSettings and customAddress. Siren sets each one through the domain that owns the record. A field that already holds the value changes nothing. An export never writes it."
+          "description": "Fields to set on the existing record, named as the stanza's own create definition names them and held to the same rules. Only some of a stanza's fields can change, and validation refuses any other by name. GET /recipes/schema/{part} lists them as changeFields. Programs take every field of their definition but units: name, description, status, activatesAt, deactivatesAt, incentiveType, incentiveResolverType, incentiveArgs, engagementTypes, transactionCompilers, activeConversionTypes, autoApprove, expirationDays, lineItemFilters, postConversionActions, engagementFilters, propertyIds and the sale rules. A list replaces the program's whole list, an empty propertyIds makes it run in every store, and a new incentiveType needs its incentiveArgs beside it. A program that is switched on must stay ready to go live. Program groups take name, description and sorter. Distributors take every field of their definition but units: name, description, status, distributionResolver, distributionPoolResolver, poolResolverArgs, schedule, engagementTypes, transactionCompilers, lineItemFilters, postAllocationActions, metricFilters, conditions and the sale rules. A sale engagement type on a changed distributor counts any program, since its program keys name a recipe's new programs. Collaborator groups take name and description. Notifications take enabled, subject, body, name, description, teaser, delay, conditions, triggerSettings, customAddress and scope. A changed notification's scope records, its triggerSettings records and a condition's earlier step name the recipe's keys, as a new notification's do, so they may name what the same recipe makes. Siren sets each one through the domain that owns the record. A field that already holds the value changes nothing. An export never writes it."
         },
         "remove": {
           "type": "boolean",
           "const": true,
           "description": "True to remove the existing record, as the domain's own delete does: a program or distributor goes to the trash, a program group or collaborator group is deleted, and a notification you made is deleted. A built-in notification can't be removed. Removing a program that another entry of the recipe still names is refused. Not together with changes. An export never writes it."
+        },
+        "restore": {
+          "type": "boolean",
+          "const": true,
+          "description": "True to bring a program or distributor back from the trash, as Restore in its list does: a program that went live comes back switched off and one that never did as a draft, and a distributor comes back switched off. It may carry changes too, which are set once the record is back, such as status active to switch it on. Not together with remove. A record that is not in the trash is left where it is."
         }
       },
       "not": {
         "required": ["changes", "remove"]
+      }
+    },
+    "conditionSetReference": {
+      "type": "object",
+      "required": [
+        "targetId"
+      ],
+      "additionalProperties": false,
+      "description": "A condition set that already exists, named by its ID (see recordReference). It may rename the set, or remove it. Removing a set a rule uses is refused, unless the plan removes that rule too, as an enroller reference that removes its enroller. A new enroller of the recipe may start from it by naming its key in setKey.",
+      "properties": {
+        "targetId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The ID of the existing record."
+        },
+        "changes": {
+          "type": "object",
+          "description": "Fields to set on the set. Only name may change. Its conditions stay as they are.",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "remove": {
+          "type": "boolean",
+          "const": true,
+          "description": "True to remove the existing record, as its screen's delete does. Removals run after everything else the plan does. Not together with changes."
+        }
+      },
+      "not": {
+        "required": [
+          "changes",
+          "remove"
+        ]
+      }
+    },
+    "enrollerReference": {
+      "type": "object",
+      "required": [
+        "targetId"
+      ],
+      "additionalProperties": false,
+      "description": "An enroller that already exists, named by its ID (see recordReference). A recipe changes no field of an enroller, so it may only remove one. An enroller that still holds people needs people to say what happens to them.",
+      "properties": {
+        "targetId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The ID of the existing record."
+        },
+        "changes": {
+          "type": "object",
+          "description": "An enroller has no field a recipe changes.",
+          "maxProperties": 0
+        },
+        "remove": {
+          "type": "boolean",
+          "const": true,
+          "description": "True to remove the existing record, as its screen's delete does. Removals run after everything else the plan does. Not together with changes."
+        },
+        "people": {
+          "type": "string",
+          "enum": [
+            "keep",
+            "takeOut"
+          ],
+          "description": "What happens to the people the enroller still holds when it is removed, as its screen's delete asks: keep leaves everyone where it put them, and takeOut takes everyone out. Needed when it holds anyone. Only beside remove."
+        }
+      },
+      "not": {
+        "required": [
+          "changes",
+          "remove"
+        ]
       }
     },
     "collaboratorGroupReference": {
@@ -332,14 +445,34 @@
         "targetId"
       ],
       "additionalProperties": false,
-      "description": "A collaborator group that already exists, named by its ID (see recordReference). Beside changes, it may add links to the group: members puts people the recipe makes or matches into it, programKeys opens programs the recipe makes to its members, and distributorKeys does the same for distributors. Each list names entries of this recipe by key, as on a new group. Apply only adds. People already in the group stay, with no second row, and a program or distributor already open to it stays as it is, so applying twice adds nothing twice. Not together with remove. An export never writes these lists on a reference.",
+      "description": "A collaborator group that already exists, named by its ID (see recordReference). Beside changes, it may add links to the group: members puts people the recipe makes or matches into it, programKeys opens programs the recipe makes to its members, and distributorKeys does the same for distributors. Each list names entries of this recipe by key, as on a new group, and may name a reference to a record the org has. Apply adds. People already in the group stay, with no second row, and a program or distributor already open to it stays as it is, so applying twice adds nothing twice. It may also take links away: removeMembers takes people out of the group, removeProgramKeys stops programs paying its members, and removeDistributorKeys does the same for distributors. Each names entries of this recipe by key, often references to records the org has, so a plan can undo what an earlier one added. Taking away a link the group doesn't have changes nothing. One entry can't add and take away the same record. Beside remove, only the lists that take away may stay, and they run first, so a plan can unbind the programs a cascade pays through and then remove the group. An export never writes these lists on a reference.",
       "properties": {
         "targetId": { "$ref": "#/$defs/recordReference/properties/targetId" },
         "changes": { "$ref": "#/$defs/recordReference/properties/changes" },
         "remove": { "$ref": "#/$defs/recordReference/properties/remove" },
         "members": { "$ref": "#/$defs/collaboratorGroup/properties/members" },
         "programKeys": { "$ref": "#/$defs/collaboratorGroup/properties/programKeys" },
-        "distributorKeys": { "$ref": "#/$defs/collaboratorGroup/properties/distributorKeys" }
+        "distributorKeys": { "$ref": "#/$defs/collaboratorGroup/properties/distributorKeys" },
+        "removeMembers": {
+          "type": "array",
+          "description": "People to take out of the group, each by the key of a collaborator entry in this recipe. Someone not in the group is left as they are.",
+          "items": {
+            "type": "object",
+            "required": ["collaboratorKey"],
+            "additionalProperties": false,
+            "properties": { "collaboratorKey": { "type": "string" } }
+          }
+        },
+        "removeProgramKeys": {
+          "type": "array",
+          "description": "Programs that stop paying the group's members, each by the key of a program entry in this recipe, usually a reference. A program not open to this group is left as it is.",
+          "items": { "type": "string" }
+        },
+        "removeDistributorKeys": {
+          "type": "array",
+          "description": "Distributors that stop sharing with the group's members, each by the key of a distributor entry in this recipe, usually a reference. A distributor not open to this group is left as it is.",
+          "items": { "type": "string" }
+        }
       },
       "not": {
         "anyOf": [
@@ -356,18 +489,56 @@
         "targetId"
       ],
       "additionalProperties": false,
-      "description": "A program group that already exists, named by its ID (see recordReference). Beside changes, it may carry programs, naming programs the recipe makes by key, to add them to the group. Apply only adds, and a program already in the group stays as it is, so applying twice adds nothing twice. Not together with remove. An export never writes the list on a reference.",
+      "description": "A program group that already exists, named by its ID (see recordReference). Beside changes, it may carry programs, naming programs of the recipe by key, to add them to the group, and removePrograms to take programs out of it. Either list may name a reference to a program the org has. A program already in the group stays as it is, so applying twice adds nothing twice, and taking out a program that isn't in it changes nothing. One entry can't add and take out the same program. Beside remove, only removePrograms may stay, and it runs first. An export never writes these lists on a reference.",
       "properties": {
         "targetId": { "$ref": "#/$defs/recordReference/properties/targetId" },
         "changes": { "$ref": "#/$defs/recordReference/properties/changes" },
         "remove": { "$ref": "#/$defs/recordReference/properties/remove" },
-        "programs": { "$ref": "#/$defs/programGroup/properties/programs" }
+        "programs": { "$ref": "#/$defs/programGroup/properties/programs" },
+        "removePrograms": {
+          "type": "array",
+          "description": "Programs to take out of the group, each by the key of a program entry in this recipe, usually a reference. A program not in the group is left as it is.",
+          "items": { "type": "string" }
+        }
       },
       "not": {
         "anyOf": [
           { "required": ["changes", "remove"] },
           { "required": ["remove", "programs"] }
         ]
+      }
+    },
+    "applicationForm": {
+      "type": "object",
+      "required": ["name", "programs"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The form's name, which applicants see as its title." },
+        "slug": { "type": "string", "maxLength": 100, "description": "Optional. The last part of the form's address. Without one the form gets one made from its name, with a number after it when another form has it." },
+        "enabled": { "type": "boolean", "description": "Whether the form takes applications. Defaults to true." },
+        "programs": { "type": "array", "minItems": 1, "items": { "type": ["string", "integer"] }, "description": "The programs an applicant joins: keys of this recipe's programs, or ids of programs the org has." },
+        "distributors": { "type": "array", "items": { "type": ["string", "integer"] }, "description": "Optional. The distributors an applicant joins, by recipe key or id. Needs a plan with distributors." },
+        "collaboratorGroups": { "type": "array", "items": { "type": ["string", "integer"] }, "description": "Optional. The collaborator groups an applicant joins, by recipe key or id. Needs a plan with collaborator groups." },
+        "statusForSignups": { "type": "string", "enum": ["pending", "active"], "description": "pending holds each application for an admin to approve, and active approves everyone who applies. Defaults to pending." },
+        "approveExisting": { "type": "boolean", "description": "Whether someone the org already approved joins at once when they apply. Defaults to false." },
+        "submitMessage": { "type": "string", "minLength": 1, "maxLength": 255, "description": "What an applicant reads after they apply. Defaults to Siren's own thank-you message." },
+        "confirmationUrl": { "type": ["string", "null"], "description": "Optional. A full https address of the merchant's own confirmation page, shown in place of Siren's after someone applies." },
+        "fields": {
+          "type": "array",
+          "description": "Optional. The form's own questions beyond name and email, in order. A change replaces the whole list.",
+          "items": {
+            "type": "object",
+            "required": ["label", "type"],
+            "additionalProperties": false,
+            "properties": {
+              "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "type": { "type": "string", "enum": ["short_text", "long_text", "url", "number", "select", "checkboxes", "checkbox"] },
+              "required": { "type": "boolean" },
+              "help": { "type": "string", "maxLength": 255 },
+              "options": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 120 }, "description": "The choices of a select or checkboxes field." }
+            }
+          }
+        }
       }
     },
     "notification": {
@@ -382,22 +553,8 @@
       "properties": {
         "event": {
           "type": "string",
-          "enum": [
-            "applied",
-            "approved",
-            "declined",
-            "joined",
-            "reward_earned",
-            "reward_approved",
-            "reward_reversed",
-            "payout_sent",
-            "reward_held",
-            "payout_failed",
-            "payout_waiting",
-            "payout_setup",
-            "store_connection_broken"
-          ],
-          "description": "When the email goes: someone applies, an application is approved or declined, a collaborator joins more, a reward is earned, approved, reversed or held for review, a payout is sent, an automatic payout fails, a payout waits on the collaborator's Stripe or PayPal setup, a collaborator needs to set up payouts, or a store connection breaks."
+          "minLength": 1,
+          "description": "When the email goes: any event the Notifications screen offers, such as applied, joined, left, added_to_group, enrolled_by_rule, condition_set_entered, reward_earned or custom_event. GET /recipes/schema/notifications lists every event this site sends on under events, each with the audiences it can email and the triggerSettings it takes."
         },
         "audience": {
           "type": "string",
@@ -459,7 +616,7 @@
         },
         "triggerSettings": {
           "type": "object",
-          "description": "Optional settings for this notification's event, in the same shape as the Notifications screen saves them. A setting that names programs, distributors or collaborator groups may name this recipe's own entries by key, such as {\"programs\": [\"bonus\"]} on the joined event, so the email sends when someone joins a program the recipe makes. An entry with settings, a scope, conditions or a delay makes its own rule beside Siren's default email for its event."
+          "description": "Optional settings for this notification's event, in the same shape as the Notifications screen saves them, under the setting names GET /recipes/schema/notifications lists for the event. On joined and left they are programs, distributors and groups, where groups names collaborator groups. A setting that names records may name this recipe's own entries by key, such as {\"programs\": [\"bonus\"]} or {\"groups\": [\"roster\"]} on the joined event, so the email sends when someone joins a program or group the recipe makes. A name the event doesn't list is refused when the plan is saved. An entry with settings, a scope, conditions or a delay makes its own rule beside Siren's default email for its event."
         },
         "delay": {
           "type": "object",
@@ -475,12 +632,16 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["dimension", "records"],
-          "description": "Optional audience limit. Records name keys in the recipe's matching stanza, including entries that use targetId.",
+          "description": "Optional audience limit, as the Notifications screen's scope sets it: the email goes only to people in at least one of the records. Records name keys in the recipe's matching stanza, including entries that use targetId.",
           "properties": {
-            "dimension": { "type": "string" },
+            "dimension": {
+              "type": "string",
+              "enum": ["programs", "program_groups", "distributors", "collaborator_groups"],
+              "description": "Which kind of record the scope names: programs, program_groups, distributors or collaborator_groups. A programs scope also holds the members of the group a program is open to."
+            },
             "records": {
               "type": "array",
-              "description": "Keys into the stanza the dimension names: programs, programGroups, distributors or collaboratorGroups.",
+              "description": "Keys into the stanza the dimension names: programs for programs, programGroups for program_groups, distributors for distributors and collaboratorGroups for collaborator_groups.",
               "minItems": 1,
               "maxItems": 50,
               "items": { "type": "string", "minLength": 1 }
@@ -916,9 +1077,20 @@
     "collaborator": {
       "type": "object",
       "required": [
-        "email",
-        "status"
+        "email"
       ],
+      "if": {
+        "not": {
+          "required": [
+            "remove"
+          ]
+        }
+      },
+      "then": {
+        "required": [
+          "status"
+        ]
+      },
       "additionalProperties": false,
       "properties": {
         "fullName": {
@@ -934,7 +1106,7 @@
         },
         "status": {
           "type": "string",
-          "description": "Collaborator lifecycle status (e.g. active, pending, rejected). Registry-backed via CollaboratorStatusProvider. `invited` is honoured only with `invitation`, and otherwise applies as pending."
+          "description": "Collaborator lifecycle status (e.g. active, pending, rejected). Registry-backed via CollaboratorStatusProvider. `invited` is honoured only with `invitation`, and otherwise applies as pending. Required, except beside remove, which needs only the email."
         },
         "aliases": {
           "type": "array",
@@ -1005,6 +1177,36 @@
               "description": "The status an invited collaborator gets when they accept. Defaults to active."
             }
           }
+        },
+        "remove": {
+          "const": true,
+          "description": "Removes someone already in Siren, as the delete on the collaborator screen does: they go to the trash, and someone only invited has the invitation cancelled. It can't come with anything that adds to them or takes links away. Someone not in Siren is left out, so applying it twice changes nothing."
+        },
+        "removeCoupons": {
+          "type": "array",
+          "description": "Coupon codes to take away from someone already in Siren, each named as in coupons. A code they hold is unlinked from them, and removed from Siren too when no store sent it and no shopper used it, as when a plan recorded it. A code they don't hold is left as it is.",
+          "items": { "$ref": "#/$defs/coupon" }
+        },
+        "removeAliases": {
+          "type": "array",
+          "description": "Aliases to take away from someone already in Siren, each by type and code. An alias they don't have is left as it is.",
+          "items": {
+            "type": "object",
+            "required": ["type", "code"],
+            "additionalProperties": false,
+            "properties": { "type": { "type": "string" }, "code": { "type": "string" } }
+          }
+        },
+        "removeBindings": {
+          "type": "array",
+          "description": "Programs, distributors and collaborator groups to take someone already in Siren out of, each named as in bindings: by the key of an entry in this recipe, often a reference, or by targetId. They leave it as when a manager takes them out. One they are not in is left as it is.",
+          "items": { "$ref": "#/$defs/binding" }
+        },
+        "clearFields": {
+          "type": "array",
+          "description": "Fields to empty on someone already in Siren: fullName, nickname or both. A blank fullName or nickname leaves what they have, so this list is the way to empty one. With onExisting update, the fields are emptied as they are updated. With remove, they are emptied just before the person goes to the trash. A field listed here can't also be given a value in the same entry. To empty a custom field, give it \"\" in meta instead.",
+          "items": { "type": "string", "enum": ["fullName", "nickname"] },
+          "uniqueItems": true
         }
       }
     },

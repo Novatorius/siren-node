@@ -1,0 +1,2495 @@
+{
+  "sirenCommit": "b645467b97",
+  "parts": [
+    {
+      "name": "version",
+      "required": true,
+      "type": "integer",
+      "description": "Recipe schema version. Additive growth (new stanzas, new optional fields) stays at version 1. Breaking changes bump the version.",
+      "fields": []
+    },
+    {
+      "name": "name",
+      "required": true,
+      "type": "string",
+      "description": "",
+      "fields": []
+    },
+    {
+      "name": "description",
+      "required": true,
+      "type": "string",
+      "description": "",
+      "fields": []
+    },
+    {
+      "name": "recipeId",
+      "required": false,
+      "type": "string|null",
+      "description": "Beacon recipe ID when this recipe was fetched from Beacon; otherwise null or omitted.",
+      "fields": []
+    },
+    {
+      "name": "tracking",
+      "required": false,
+      "type": "object",
+      "description": "Site-wide attribution settings. Optional; an omitted stanza preserves the target install's existing values (upsert semantic).",
+      "fields": [
+        {
+          "name": "urlKey",
+          "required": false,
+          "type": "string",
+          "description": "The URL parameter name used for affiliate referral links (e.g. 'ref' produces ?ref=slug). Migration-critical. Must match the source platform's parameter name so existing links keep resolving."
+        },
+        {
+          "name": "minimumIdLength",
+          "required": false,
+          "type": "integer",
+          "description": "Minimum character length for a collaborator's tracking slug. Aliases shorter than this value are rejected."
+        }
+      ]
+    },
+    {
+      "name": "commerce",
+      "required": false,
+      "type": "object",
+      "description": "Site-wide commerce settings. Optional; an omitted stanza preserves the target install's existing values (upsert semantic).",
+      "fields": [
+        {
+          "name": "defaultCurrency",
+          "required": false,
+          "type": "string",
+          "description": "Default currency identifier for records that don't specify one. Resolved at apply time against CurrencyProviderService."
+        }
+      ]
+    },
+    {
+      "name": "customEvents",
+      "required": false,
+      "type": "object",
+      "description": "The org's own trigger events the recipe uses, keyed by recipe-local identifier. Siren Cloud only. A program or distributor names one as an engagement trigger with the type customEvent:<key>. On import Siren reuses the org's active event with the same name, ignoring case, or makes a new one with its own address, and wires the programs and distributors to it. New events count toward the plan's limit.",
+      "entryFields": [
+        "name",
+        "description",
+        "fieldSchema"
+      ],
+      "entryRequired": [
+        "name"
+      ],
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": "string",
+          "description": "The name members see, such as \"Posted a comment\". Unique among the org's active events, ignoring case."
+        },
+        {
+          "name": "description",
+          "required": false,
+          "type": "string",
+          "description": "What the event means, shown on its page and in the trigger pickers."
+        },
+        {
+          "name": "fieldSchema",
+          "required": false,
+          "type": "object",
+          "description": "The fields a send may carry, as the event types API takes them: {\"fields\": {\"<name>\": {\"type\": \"string\" | \"integer\" | \"numeric\" | \"boolean\", \"required\": bool}}}. Optional."
+        }
+      ]
+    },
+    {
+      "name": "variables",
+      "required": false,
+      "type": "object",
+      "description": "Records the recipe uses but does not create, keyed by an identifier a distributor's program limit names where it would name a program or program group key. The person importing the recipe chooses each record, and the apply request carries the answers in variableAnswers.",
+      "entryFields": [
+        "type",
+        "name",
+        "help"
+      ],
+      "entryRequired": [
+        "type",
+        "name"
+      ],
+      "fields": [
+        {
+          "name": "type",
+          "required": true,
+          "type": "string",
+          "description": "The kind of record, such as program or programGroup."
+        },
+        {
+          "name": "name",
+          "required": true,
+          "type": "string",
+          "description": "What the import asks about, such as Dealer program."
+        },
+        {
+          "name": "help",
+          "required": false,
+          "type": "string",
+          "description": "One more sentence shown under the name."
+        }
+      ]
+    },
+    {
+      "name": "programs",
+      "required": false,
+      "type": "object",
+      "description": "Programs keyed by recipe-local identifier. Other stanzas reference programs by this key. An entry may instead be a reference, {\"targetId\": <id>}, to one that already exists (see recordReference).",
+      "entryFields": [
+        "name",
+        "description",
+        "status",
+        "incentiveType",
+        "incentiveResolverType",
+        "incentiveArgs",
+        "units",
+        "autoApprove",
+        "expirationDays",
+        "activeConversionTypes",
+        "engagementTypes",
+        "transactionCompilers",
+        "lineItemFilters",
+        "postConversionActions",
+        "engagementFilters",
+        "propertyIds",
+        "activatesAt",
+        "deactivatesAt",
+        "excludeOwnPurchases",
+        "excludeOtherCollaboratorsPurchases"
+      ],
+      "entryRequired": [
+        "name",
+        "description",
+        "status",
+        "incentiveType",
+        "incentiveResolverType",
+        "units"
+      ],
+      "referenceFields": [
+        "targetId",
+        "changes",
+        "remove",
+        "restore"
+      ],
+      "referenceDescription": "A record that already exists in the org the recipe is applied to, named by its ID, in place of a definition. A program, program group, distributor, collaborator group, notification, condition set or enroller entry may be one (see conditionSetReference and enrollerReference). Apply makes nothing for it, and changes nothing unless the entry carries changes or remove, or, for a collaborator group or program group, links to add or take away (see collaboratorGroupReference and programGroupReference). Validation refuses an ID the org doesn't have, another org's among them. A condition set's condition may name its key, to watch the members of the record, and so may the link lists of a collaborator group or program group reference, to add the record to that group or take it out. No other entry may: a binding names an existing record by its own targetId, and a program limit by a variable. A filtered export (GET /recipes/export with ids) writes these records this way, so applying it back to the same org changes nothing.",
+      "changeFields": [
+        "name",
+        "description",
+        "status",
+        "activatesAt",
+        "deactivatesAt",
+        "incentiveType",
+        "incentiveResolverType",
+        "incentiveArgs",
+        "engagementTypes",
+        "transactionCompilers",
+        "activeConversionTypes",
+        "autoApprove",
+        "expirationDays",
+        "lineItemFilters",
+        "postConversionActions",
+        "engagementFilters",
+        "propertyIds",
+        "excludeOwnPurchases",
+        "excludeOtherCollaboratorsPurchases"
+      ],
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": "string",
+          "description": ""
+        },
+        {
+          "name": "description",
+          "required": true,
+          "type": "string",
+          "description": ""
+        },
+        {
+          "name": "status",
+          "required": true,
+          "type": "string",
+          "description": "",
+          "enum": [
+            "active",
+            "inactive"
+          ]
+        },
+        {
+          "name": "incentiveType",
+          "required": true,
+          "type": "string",
+          "description": "Registered incentive type key. Resolved at apply time against IncentiveStorageService."
+        },
+        {
+          "name": "incentiveResolverType",
+          "required": true,
+          "type": "string",
+          "description": "Registered incentive resolver key. Resolved at apply time against IncentiveResolverStorageService."
+        },
+        {
+          "name": "incentiveArgs",
+          "required": false,
+          "type": "object",
+          "description": "Type-specific arguments whose shape depends on incentiveType (e.g. transactionPercent for saleTransactionPercentage, payoutPerTransaction for saleFixedPerTransaction, payoutPerProduct for saleFixedPerProduct, payoutPerLead + leadRequalificationDays for leadFixed). Not schema-enforced here because the set of incentive types is registry-backed and extension packages add their own; per-type validation happens at apply time. Leaves room to later publish per-type sub-schemas that the preview layer can look up and enforce."
+        },
+        {
+          "name": "units",
+          "required": true,
+          "type": "string",
+          "description": "Currency identifier. Resolved at apply time against CurrencyProviderService."
+        },
+        {
+          "name": "autoApprove",
+          "required": false,
+          "type": "boolean",
+          "description": "When true, conversions produced by this program are auto-approved rather than held pending operator review."
+        },
+        {
+          "name": "expirationDays",
+          "required": false,
+          "type": "integer",
+          "description": "Attribution window in days. Controls how long an engagement from this program remains eligible to convert."
+        },
+        {
+          "name": "activeConversionTypes",
+          "required": false,
+          "type": "array",
+          "description": "Conversion types this program responds to (e.g. sale, renewal, lead). Registry-backed; unknown values surface in the preview as requiring a feature the install lacks."
+        },
+        {
+          "name": "engagementTypes",
+          "required": false,
+          "type": "array",
+          "description": "Engagement triggers this program listens to, with optional score weighting.",
+          "fields": [
+            {
+              "name": "type",
+              "required": true,
+              "type": "string",
+              "description": "Registered engagement trigger key, or customEvent:<key> for one of the recipe's own events in the customEvents stanza."
+            },
+            {
+              "name": "value",
+              "required": false,
+              "type": "integer",
+              "description": "Score weight for this engagement. Used by the 'fixed' calculation type. When omitted, the apply-time default is used."
+            },
+            {
+              "name": "calculationType",
+              "required": false,
+              "type": "string",
+              "description": "Registered engagement/metric calculation strategy key (e.g. 'fixed', 'upline', 'downline'). Defaults to 'fixed' when omitted. Registry-backed; unknown values surface in the preview as requiring a feature the install lacks."
+            },
+            {
+              "name": "args",
+              "required": false,
+              "type": "object",
+              "description": "Calculation-type-specific arguments stored as config values. Shape depends on calculationType (e.g. pointsAtLayer1..pointsAtLayer5 for cascade calculations). Not schema-enforced; per-type validation happens at apply time."
+            }
+          ]
+        },
+        {
+          "name": "transactionCompilers",
+          "required": false,
+          "type": "array",
+          "description": "Transaction detail compilers applied when evaluating this program."
+        },
+        {
+          "name": "lineItemFilters",
+          "required": false,
+          "type": "object",
+          "description": "Filters controlling which transaction line items count toward the containing entity's rewards or pool. withSkus and inCategories reference external catalog data (WooCommerce/EDD product SKUs and taxonomy terms); these surface in the preview when the target install lacks them.",
+          "fields": [
+            {
+              "name": "withTypes",
+              "required": false,
+              "type": "array",
+              "description": ""
+            },
+            {
+              "name": "collaboratorOwned",
+              "required": false,
+              "type": "boolean",
+              "description": ""
+            },
+            {
+              "name": "withSkus",
+              "required": false,
+              "type": "array",
+              "description": ""
+            },
+            {
+              "name": "inCategories",
+              "required": false,
+              "type": "array",
+              "description": ""
+            }
+          ]
+        },
+        {
+          "name": "postConversionActions",
+          "required": false,
+          "type": "array",
+          "description": "Post-conversion action strategies bound to this program. Each entry references a registered PostConversionActionStrategy by type ID. Concrete actions own any additional configuration via their own datastores.",
+          "fields": [
+            {
+              "name": "type",
+              "required": true,
+              "type": "string",
+              "description": "Registered PostConversionActionStrategy key."
+            }
+          ]
+        },
+        {
+          "name": "engagementFilters",
+          "required": false,
+          "type": "array",
+          "description": "Engagement (customer) filter ids this program opts into — vetoes applied before an engagement is created (e.g. suppressAttributedOpportunity). Registry-backed; an id with no registered filter is a harmless no-op at apply time."
+        },
+        {
+          "name": "propertyIds",
+          "required": false,
+          "type": "array",
+          "description": "Optional store ids this program runs on. An empty list makes it run on every store."
+        },
+        {
+          "name": "activatesAt",
+          "required": false,
+          "type": "string",
+          "description": "When Siren switches the program on: an ISO 8601 date-time with a time zone, such as 2027-01-04T00:00:00-05:00. It must be a future time. A program with activatesAt is created inactive, whatever its status says, and Siren makes it active at that time unless someone has changed its status since. Siren has no program start date of its own, so the date is kept with the program until it passes."
+        },
+        {
+          "name": "deactivatesAt",
+          "required": false,
+          "type": "string",
+          "description": "When Siren switches the program off: an ISO 8601 date-time with a time zone. It must be a future time, and after activatesAt when the program has both. Siren makes the program inactive at that time unless someone has changed its status since. Siren has no program end date of its own, so the date is kept with the program until it passes."
+        },
+        {
+          "name": "excludeOwnPurchases",
+          "required": false,
+          "type": "boolean",
+          "description": "Whether the program leaves out a collaborator's own purchases and the leads or events they send themselves, matched by their store account or email. Left out, the program leaves them out. A points or loyalty program that rewards members for what they buy sets it to false."
+        },
+        {
+          "name": "excludeOtherCollaboratorsPurchases",
+          "required": false,
+          "type": "boolean",
+          "description": "Whether the program credits nobody on an order another collaborator placed, matched by that collaborator's store account. Left out, the program pays the referrer of a collaborator as it would any customer's."
+        }
+      ]
+    },
+    {
+      "name": "programGroups",
+      "required": false,
+      "type": "object",
+      "description": "Program groups keyed by recipe-local identifier. Groups reference their member programs by program key. An entry may instead be a reference, {\"targetId\": <id>}, to one that already exists, and a reference may add programs to it (see programGroupReference).",
+      "entryFields": [
+        "name",
+        "description",
+        "sorter",
+        "programs"
+      ],
+      "entryRequired": [
+        "name",
+        "description",
+        "sorter"
+      ],
+      "referenceFields": [
+        "targetId",
+        "changes",
+        "remove",
+        "programs",
+        "removePrograms"
+      ],
+      "referenceDescription": "A program group that already exists, named by its ID (see recordReference). Beside changes, it may carry programs, naming programs of the recipe by key, to add them to the group, and removePrograms to take programs out of it. Either list may name a reference to a program the org has. A program already in the group stays as it is, so applying twice adds nothing twice, and taking out a program that isn't in it changes nothing. One entry can't add and take out the same program. Beside remove, only removePrograms may stay, and it runs first. An export never writes these lists on a reference.",
+      "changeFields": [
+        "name",
+        "description",
+        "sorter"
+      ],
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": "string",
+          "description": ""
+        },
+        {
+          "name": "description",
+          "required": true,
+          "type": "string",
+          "description": ""
+        },
+        {
+          "name": "sorter",
+          "required": true,
+          "type": "string",
+          "description": "Registered sorter strategy key (e.g. newestBindingWins, oldestBindingWins). Real registry lives in GroupSorterStorageService; unknown values surface in preview as 'requires feature X'."
+        },
+        {
+          "name": "programs",
+          "required": false,
+          "type": "array",
+          "description": "Member programs, referenced by program key."
+        }
+      ]
+    },
+    {
+      "name": "distributors",
+      "required": false,
+      "type": "object",
+      "description": "Distributors keyed by recipe-local identifier. An entry may instead be a reference, {\"targetId\": <id>}, to one that already exists (see recordReference).",
+      "entryFields": [
+        "name",
+        "description",
+        "status",
+        "units",
+        "distributionResolver",
+        "distributionArgs",
+        "distributionPoolResolver",
+        "poolResolverArgs",
+        "schedule",
+        "engagementTypes",
+        "transactionCompilers",
+        "lineItemFilters",
+        "postAllocationActions",
+        "metricFilters",
+        "excludeOwnPurchases",
+        "excludeOtherCollaboratorsPurchases",
+        "conditions"
+      ],
+      "entryRequired": [
+        "name",
+        "description",
+        "status",
+        "units",
+        "distributionResolver",
+        "distributionPoolResolver"
+      ],
+      "referenceFields": [
+        "targetId",
+        "changes",
+        "remove",
+        "restore"
+      ],
+      "referenceDescription": "A record that already exists in the org the recipe is applied to, named by its ID, in place of a definition. A program, program group, distributor, collaborator group, notification, condition set or enroller entry may be one (see conditionSetReference and enrollerReference). Apply makes nothing for it, and changes nothing unless the entry carries changes or remove, or, for a collaborator group or program group, links to add or take away (see collaboratorGroupReference and programGroupReference). Validation refuses an ID the org doesn't have, another org's among them. A condition set's condition may name its key, to watch the members of the record, and so may the link lists of a collaborator group or program group reference, to add the record to that group or take it out. No other entry may: a binding names an existing record by its own targetId, and a program limit by a variable. A filtered export (GET /recipes/export with ids) writes these records this way, so applying it back to the same org changes nothing.",
+      "changeFields": [
+        "name",
+        "description",
+        "status",
+        "distributionResolver",
+        "distributionPoolResolver",
+        "schedule",
+        "engagementTypes",
+        "transactionCompilers",
+        "poolResolverArgs",
+        "lineItemFilters",
+        "postAllocationActions",
+        "metricFilters",
+        "conditions",
+        "excludeOwnPurchases",
+        "excludeOtherCollaboratorsPurchases"
+      ],
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": "string",
+          "description": ""
+        },
+        {
+          "name": "description",
+          "required": true,
+          "type": "string",
+          "description": ""
+        },
+        {
+          "name": "status",
+          "required": true,
+          "type": "string",
+          "description": "",
+          "enum": [
+            "active",
+            "inactive"
+          ]
+        },
+        {
+          "name": "units",
+          "required": true,
+          "type": "string",
+          "description": "Currency identifier. Resolved at apply time against CurrencyProviderService."
+        },
+        {
+          "name": "distributionResolver",
+          "required": true,
+          "type": "string",
+          "description": "Registered distribution resolver key (e.g. newestBindingWins, evenlySharedPool). Resolved at apply time against DistributionIncentiveResolverStorageService."
+        },
+        {
+          "name": "distributionArgs",
+          "required": false,
+          "type": "object",
+          "description": "Type-specific arguments whose shape depends on distributionResolver. Not schema-enforced here because the set is registry-backed; per-resolver validation happens at apply time. Empty or omitted when the resolver takes no args."
+        },
+        {
+          "name": "distributionPoolResolver",
+          "required": true,
+          "type": "string",
+          "description": "Pool source key. Two are recognized. revenueSinceLastDistribution pays out of the revenue counted since the last distribution, and needs at least one transaction compiler. scoreTotal pays out of the scores added up at close, and accrues nothing as sales come in. The split ids older recipes put here (evenlySharedPool, performanceSharedPool, topScoreWins) are read as revenueSinceLastDistribution. Any other value is refused, and the recipe is not applied."
+        },
+        {
+          "name": "poolResolverArgs",
+          "required": false,
+          "type": "object",
+          "description": "Type-specific arguments whose shape depends on distributionPoolResolver. Both pool sources carry percentage, an integer 0-100. For revenueSinceLastDistribution it is the share of the counted revenue that goes to the pool. For scoreTotal it is the share of the scores added up that goes to the pool, so 100 with a performance split pays each person their score in minor units. Previously stored globally in the configs table. Storing it per distributor fixes the known parallel-importer clobbering bug."
+        },
+        {
+          "name": "schedule",
+          "required": false,
+          "type": "array",
+          "description": "When the distributor pays out: an ordered list of date modifier expressions applied to \"now\" to compute the next trigger date, such as [\"first day of next month\"]. Each string is passed to PHP's DateTime::modify(). If the computed date is in the past, apply bumps it forward one year. Required, with at least one expression: a distributor with no schedule never opens a period, so it scores nothing and pays nothing, and the recipe is refused. A structured alternative (e.g. monthly-on-the-first) is a future addition."
+        },
+        {
+          "name": "engagementTypes",
+          "required": false,
+          "type": "array",
+          "description": "Engagement triggers this distributor listens to, with optional score weighting.",
+          "fields": [
+            {
+              "name": "type",
+              "required": true,
+              "type": "string",
+              "description": ""
+            },
+            {
+              "name": "value",
+              "required": false,
+              "type": "integer",
+              "description": "What one trigger scores at the fixed calculation, a whole number. On a scoreTotal pool each score is paid as money, so value is an amount in the distributor's minor units, the unit a program's payoutPerTransaction uses: 30000 pays $300 for each customer in USD. There it must be 1 or more, except on the manual metric, where a credit added by hand may carry its own amount. On a revenueSinceLastDistribution pool it is a weight that sets each person's share of the pool. When omitted, apply stores 1."
+            },
+            {
+              "name": "calculationType",
+              "required": false,
+              "type": "string",
+              "description": "How each trigger is scored. fixed, the default when omitted, scores value each time. saleValue scores a percent of what the sale is worth to the distributor, in minor units, and needs args.rate. It works only on a metric that fires on a sale, such as awardedSale. On a scoreTotal pool its score is paid as money. On a revenueSinceLastDistribution pool it is a weight, and it can't sit beside a fixed metric. Other registered keys take their own args."
+            },
+            {
+              "name": "args",
+              "required": false,
+              "type": "object",
+              "description": "Arguments of the calculation, stored as config values. saleValue takes rate, the percent of each sale's value, above 0 and at most 100, with decimals allowed: 5 pays 5 percent of each sale. fixed reads value instead. Other calculations take their own, such as pointsAtLayer1..pointsAtLayer5 for cascade calculations."
+            },
+            {
+              "name": "triggerArgs",
+              "required": false,
+              "type": "object",
+              "description": "The programs whose awarded sales the metric counts. programScope is any or listed. programs and programGroups name keys of the recipe's programs and programGroups stanzas."
+            }
+          ]
+        },
+        {
+          "name": "transactionCompilers",
+          "required": false,
+          "type": "array",
+          "description": "The parts of a sale this distributor counts, as registered transaction compiler keys, such as includeLineItems for products and subscriptions. At least one is required when the pool is revenueSinceLastDistribution, since the pool adds up the parts picked. It is also required on a scoreTotal bonus with a metric that fires on a sale, such as awardedSale, at any calculation, or with a saleValue metric: a sale counts only when a compiler picks one of its lines, and saleValue scores the total of the lines picked. Without one, such a distributor counts no sale and pays nothing, so the recipe is refused. A bonus whose metrics never read a sale, such as one paid only by credits added by hand, may leave it out."
+        },
+        {
+          "name": "lineItemFilters",
+          "required": false,
+          "type": "object",
+          "description": "Filters controlling which transaction line items count toward the containing entity's rewards or pool. withSkus and inCategories reference external catalog data (WooCommerce/EDD product SKUs and taxonomy terms); these surface in the preview when the target install lacks them.",
+          "fields": [
+            {
+              "name": "withTypes",
+              "required": false,
+              "type": "array",
+              "description": ""
+            },
+            {
+              "name": "collaboratorOwned",
+              "required": false,
+              "type": "boolean",
+              "description": ""
+            },
+            {
+              "name": "withSkus",
+              "required": false,
+              "type": "array",
+              "description": ""
+            },
+            {
+              "name": "inCategories",
+              "required": false,
+              "type": "array",
+              "description": ""
+            }
+          ]
+        },
+        {
+          "name": "postAllocationActions",
+          "required": false,
+          "type": "array",
+          "description": "Post-allocation action strategies bound to this distributor. Each entry references a registered PostAllocationActionStrategy by type ID. Concrete actions own any additional configuration via their own datastores.",
+          "fields": [
+            {
+              "name": "type",
+              "required": true,
+              "type": "string",
+              "description": "Registered PostAllocationActionStrategy key."
+            }
+          ]
+        },
+        {
+          "name": "metricFilters",
+          "required": false,
+          "type": "array",
+          "description": "Metric (customer) filter ids this distributor opts into — vetoes applied before a metric is created (e.g. suppressAttributedOpportunity). Registry-backed; an id with no registered filter is a harmless no-op at apply time."
+        },
+        {
+          "name": "excludeOwnPurchases",
+          "required": false,
+          "type": "boolean",
+          "description": "Whether the distributor leaves out a collaborator's own purchases, matched by their store account or email. Left out, the distributor leaves them out."
+        },
+        {
+          "name": "excludeOtherCollaboratorsPurchases",
+          "required": false,
+          "type": "boolean",
+          "description": "Whether the distributor counts nothing for anyone on an order another collaborator placed, matched by that collaborator's store account. Left out, the distributor counts it as it would any customer's."
+        },
+        {
+          "name": "conditions",
+          "required": false,
+          "type": "array",
+          "description": "Conditions a person's period result must meet to be paid, such as at least 10 triggers. Each names a registered condition and its args. Checked against the conditions registry when the recipe is validated.",
+          "fields": [
+            {
+              "name": "type",
+              "required": true,
+              "type": "string",
+              "description": ""
+            },
+            {
+              "name": "args",
+              "required": true,
+              "type": "object",
+              "description": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "collaboratorGroups",
+      "required": false,
+      "type": "object",
+      "description": "Collaborator groups keyed by recipe-local identifier. Groups reference their member collaborators by collaborator key, and bind to programs and distributors via programKeys and distributorKeys. An entry may instead be a reference, {\"targetId\": <id>}, to one that already exists, and a reference may add members, programKeys and distributorKeys to it (see collaboratorGroupReference).",
+      "entryFields": [
+        "name",
+        "description",
+        "structure",
+        "members",
+        "programKeys",
+        "distributorKeys"
+      ],
+      "entryRequired": [
+        "name",
+        "description",
+        "structure"
+      ],
+      "referenceFields": [
+        "targetId",
+        "changes",
+        "remove",
+        "members",
+        "programKeys",
+        "distributorKeys",
+        "removeMembers",
+        "removeProgramKeys",
+        "removeDistributorKeys"
+      ],
+      "referenceDescription": "A collaborator group that already exists, named by its ID (see recordReference). Beside changes, it may add links to the group: members puts people the recipe makes or matches into it, programKeys opens programs the recipe makes to its members, and distributorKeys does the same for distributors. Each list names entries of this recipe by key, as on a new group, and may name a reference to a record the org has. Apply adds. People already in the group stay, with no second row, and a program or distributor already open to it stays as it is, so applying twice adds nothing twice. It may also take links away: removeMembers takes people out of the group, removeProgramKeys stops programs paying its members, and removeDistributorKeys does the same for distributors. Each names entries of this recipe by key, often references to records the org has, so a plan can undo what an earlier one added. Taking away a link the group doesn't have changes nothing. One entry can't add and take away the same record. Beside remove, only the lists that take away may stay, and they run first, so a plan can unbind the programs a cascade pays through and then remove the group. An export never writes these lists on a reference.",
+      "changeFields": [
+        "name",
+        "description"
+      ],
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": "string",
+          "description": ""
+        },
+        {
+          "name": "description",
+          "required": true,
+          "type": "string",
+          "description": ""
+        },
+        {
+          "name": "structure",
+          "required": true,
+          "type": "string",
+          "description": "Registered structure resolver key (e.g. flat). Resolved at apply time against CollaboratorGroupStructureResolverProviderService."
+        },
+        {
+          "name": "members",
+          "required": false,
+          "type": "array",
+          "description": "Group members, each referencing a collaborator by recipe key. Members are populated after the collaborators stanza is processed.",
+          "fields": [
+            {
+              "name": "collaboratorKey",
+              "required": true,
+              "type": "string",
+              "description": "Key into recipe.collaborators. Resolved at apply time to a collaborator ID."
+            },
+            {
+              "name": "metadata",
+              "required": false,
+              "type": "object",
+              "description": "Structure-specific metadata for this member. Interpretation depends on the group's structure resolver. Flat structures ignore metadata; hierarchical structures may read parent pointers, weights, etc."
+            }
+          ]
+        },
+        {
+          "name": "programKeys",
+          "required": false,
+          "type": "array",
+          "description": "Programs governed by this group, referenced by program key. Binds each program to this collaborator group so only group members are eligible."
+        },
+        {
+          "name": "distributorKeys",
+          "required": false,
+          "type": "array",
+          "description": "Distributors governed by this group, referenced by distributor key. Binds each distributor to this collaborator group so only group members are eligible."
+        }
+      ]
+    },
+    {
+      "name": "collaborators",
+      "required": false,
+      "type": "object",
+      "description": "Collaborators keyed by recipe-local identifier. Upsert by email at apply time; the recipe-local key exists only for references from mappings and bindings.",
+      "entryFields": [
+        "fullName",
+        "nickname",
+        "email",
+        "status",
+        "aliases",
+        "coupons",
+        "bindings",
+        "referralCode",
+        "meta",
+        "onExisting",
+        "invitation",
+        "remove",
+        "removeCoupons",
+        "removeAliases",
+        "removeBindings",
+        "clearFields"
+      ],
+      "entryRequired": [
+        "email",
+        "status"
+      ],
+      "fields": [
+        {
+          "name": "fullName",
+          "required": false,
+          "type": "string",
+          "description": ""
+        },
+        {
+          "name": "nickname",
+          "required": false,
+          "type": "string",
+          "description": ""
+        },
+        {
+          "name": "email",
+          "required": true,
+          "type": "string",
+          "description": "Natural key for upsert at apply time. CollaboratorSubmissionService::getOrCreateCollaborator uses this to find-or-create; when a collaborator with this email already exists on the target, the recipe's fields update it and omitted fields preserve existing values."
+        },
+        {
+          "name": "status",
+          "required": true,
+          "type": "string",
+          "description": "Collaborator lifecycle status (e.g. active, pending, rejected). Registry-backed via CollaboratorStatusProvider. `invited` is honoured only with `invitation`, and otherwise applies as pending. Required, except beside remove, which needs only the email."
+        },
+        {
+          "name": "aliases",
+          "required": false,
+          "type": "array",
+          "description": "Typed identity aliases this collaborator owns. Nested rather than a separate stanza because aliases belong to exactly one collaborator.",
+          "fields": [
+            {
+              "name": "type",
+              "required": true,
+              "type": "string",
+              "description": "Registered alias type (e.g. tracking, coupon). Registry-backed; unknown types surface in the preview as requiring a feature the install lacks."
+            },
+            {
+              "name": "code",
+              "required": true,
+              "type": "string",
+              "description": "The alias value (tracking slug, coupon code, etc). Unique within its type on the target."
+            },
+            {
+              "name": "issuedDate",
+              "required": false,
+              "type": "string",
+              "description": "ISO 8601 date-time the alias was originally issued. Carried from migration sources so historical attribution stays correct; when omitted, apply uses now."
+            }
+          ]
+        },
+        {
+          "name": "coupons",
+          "required": false,
+          "type": "array",
+          "description": "Coupon codes that credit this collaborator. Each names a code, and may name the integration and the store it belongs to. A code that names neither counts at every store. Coupon codes in `aliases`, the older shape, are still accepted.",
+          "fields": [
+            {
+              "name": "code",
+              "required": true,
+              "type": "string",
+              "description": "The code shoppers type."
+            },
+            {
+              "name": "integration",
+              "required": false,
+              "type": "string",
+              "description": "The integration the code belongs to, such as wc, edd or shopify. Omit for every integration."
+            },
+            {
+              "name": "propertyId",
+              "required": false,
+              "type": "integer",
+              "description": "The Siren Cloud Property the code belongs to. Omit for every store, or on a WordPress site."
+            }
+          ]
+        },
+        {
+          "name": "bindings",
+          "required": false,
+          "type": "array",
+          "description": "Intra-Siren relationships this collaborator participates in: programs, distributors and collaborator groups, named by recipe key or by the ID of an existing record. Nested on collaborator rather than a separate stanza because collaborator is always one side of every known binding junction.",
+          "fields": [
+            {
+              "name": "targetType",
+              "required": true,
+              "type": "string",
+              "description": "Registered target domain type: program, distributor or collaboratorGroup. Registry-backed; unknown values surface in the preview as requiring a feature the install lacks."
+            },
+            {
+              "name": "targetKey",
+              "required": false,
+              "type": "string",
+              "description": "Key into the recipe stanza matching targetType. targetType 'program' + targetKey 'gold' resolves to recipe.programs.gold, which apply-time resolves to the Siren ID for the junction insert."
+            },
+            {
+              "name": "targetId",
+              "required": false,
+              "type": "integer",
+              "description": "The ID of a record that already exists in Siren, for a binding to something the recipe does not create. Use it instead of targetKey."
+            }
+          ]
+        },
+        {
+          "name": "referralCode",
+          "required": false,
+          "type": "string",
+          "description": "The collaborator's referral code, the one their links carry, set exactly as given and made their current code. A code another collaborator holds fails this collaborator rather than giving them a new one. Use it to keep the codes people already shared on another platform. Unlike `aliases`, it replaces the code Siren generates for a new collaborator."
+        },
+        {
+          "name": "meta",
+          "required": false,
+          "type": "object",
+          "description": "Custom fields kept on the collaborator, as key and text value. Keys are lower case letters, digits and underscores, starting with a letter. An empty value removes the field."
+        },
+        {
+          "name": "onExisting",
+          "required": false,
+          "type": "string",
+          "description": "What to do when a collaborator with this email already exists. `merge` (the default) adds what the entry names, such as bindings, aliases and coupons, and leaves their name, status and referral code alone. `update` also sets their name, status, referral code and custom fields from the entry. `skip` leaves them untouched.",
+          "enum": [
+            "merge",
+            "update",
+            "skip"
+          ]
+        },
+        {
+          "name": "invitation",
+          "required": false,
+          "type": "object",
+          "description": "Emails the collaborator a link to set up their account, through the same invitation email the Collaborators screen sends. With status `invited` they join as invited and become a collaborator when they accept. With any other status they are added now and the email lets them set up their account. Nobody is emailed twice within a week, nobody who already has an account is emailed, and every email waits until the organization's email address is confirmed. Only platforms that send invitation emails accept it.",
+          "fields": [
+            {
+              "name": "message",
+              "required": false,
+              "type": "string|null",
+              "description": "The organization's own words for the email, as plain text."
+            },
+            {
+              "name": "statusOnAccept",
+              "required": false,
+              "type": "string",
+              "description": "The status an invited collaborator gets when they accept. Defaults to active.",
+              "enum": [
+                "active",
+                "pending"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "remove",
+          "required": false,
+          "type": "any",
+          "description": "Removes someone already in Siren, as the delete on the collaborator screen does: they go to the trash, and someone only invited has the invitation cancelled. It can't come with anything that adds to them or takes links away. Someone not in Siren is left out, so applying it twice changes nothing."
+        },
+        {
+          "name": "removeCoupons",
+          "required": false,
+          "type": "array",
+          "description": "Coupon codes to take away from someone already in Siren, each named as in coupons. A code they hold is unlinked from them, and removed from Siren too when no store sent it and no shopper used it, as when a plan recorded it. A code they don't hold is left as it is.",
+          "fields": [
+            {
+              "name": "code",
+              "required": true,
+              "type": "string",
+              "description": "The code shoppers type."
+            },
+            {
+              "name": "integration",
+              "required": false,
+              "type": "string",
+              "description": "The integration the code belongs to, such as wc, edd or shopify. Omit for every integration."
+            },
+            {
+              "name": "propertyId",
+              "required": false,
+              "type": "integer",
+              "description": "The Siren Cloud Property the code belongs to. Omit for every store, or on a WordPress site."
+            }
+          ]
+        },
+        {
+          "name": "removeAliases",
+          "required": false,
+          "type": "array",
+          "description": "Aliases to take away from someone already in Siren, each by type and code. An alias they don't have is left as it is.",
+          "fields": [
+            {
+              "name": "type",
+              "required": true,
+              "type": "string",
+              "description": ""
+            },
+            {
+              "name": "code",
+              "required": true,
+              "type": "string",
+              "description": ""
+            }
+          ]
+        },
+        {
+          "name": "removeBindings",
+          "required": false,
+          "type": "array",
+          "description": "Programs, distributors and collaborator groups to take someone already in Siren out of, each named as in bindings: by the key of an entry in this recipe, often a reference, or by targetId. They leave it as when a manager takes them out. One they are not in is left as it is.",
+          "fields": [
+            {
+              "name": "targetType",
+              "required": true,
+              "type": "string",
+              "description": "Registered target domain type: program, distributor or collaboratorGroup. Registry-backed; unknown values surface in the preview as requiring a feature the install lacks."
+            },
+            {
+              "name": "targetKey",
+              "required": false,
+              "type": "string",
+              "description": "Key into the recipe stanza matching targetType. targetType 'program' + targetKey 'gold' resolves to recipe.programs.gold, which apply-time resolves to the Siren ID for the junction insert."
+            },
+            {
+              "name": "targetId",
+              "required": false,
+              "type": "integer",
+              "description": "The ID of a record that already exists in Siren, for a binding to something the recipe does not create. Use it instead of targetKey."
+            }
+          ]
+        },
+        {
+          "name": "clearFields",
+          "required": false,
+          "type": "array",
+          "description": "Fields to empty on someone already in Siren: fullName, nickname or both. A blank fullName or nickname leaves what they have, so this list is the way to empty one. With onExisting update, the fields are emptied as they are updated. With remove, they are emptied just before the person goes to the trash. A field listed here can't also be given a value in the same entry. To empty a custom field, give it \"\" in meta instead."
+        }
+      ]
+    },
+    {
+      "name": "products",
+      "required": false,
+      "type": "object",
+      "description": "Products keyed by recipe-local identifier. Each names a product Siren already has by SKU, or a store listing by its store's id, and sets its name and owners. Products come from stores, so an entry only creates one when it names the store's id for it. Applied after collaborators, so owners can name collaborators the same recipe adds.",
+      "entryFields": [
+        "sku",
+        "platformId",
+        "integration",
+        "propertyId",
+        "name",
+        "owners",
+        "ownersMode",
+        "onExisting"
+      ],
+      "entryRequired": [],
+      "fields": [
+        {
+          "name": "sku",
+          "required": false,
+          "type": "string",
+          "description": "The SKU a store gave the product."
+        },
+        {
+          "name": "platformId",
+          "required": false,
+          "type": "string",
+          "description": "The store's own id for the listing, such as a WooCommerce post ID or a Shopify product ID."
+        },
+        {
+          "name": "integration",
+          "required": false,
+          "type": "string",
+          "description": "The integration the listing belongs to, such as wc, shopify or stripe."
+        },
+        {
+          "name": "propertyId",
+          "required": false,
+          "type": "integer",
+          "description": "The store (Property) the listing belongs to. 0, the default, means every store, as on a WordPress site."
+        },
+        {
+          "name": "name",
+          "required": false,
+          "type": "string",
+          "description": "The product's name in Siren. A new listing takes it, and an update renames the product."
+        },
+        {
+          "name": "owners",
+          "required": false,
+          "type": "array",
+          "description": "The collaborators who own the product and earn from its sales under product owner programs. Needs a plan with product ownership.",
+          "fields": [
+            {
+              "name": "collaboratorKey",
+              "required": false,
+              "type": "string",
+              "description": "Key into recipe.collaborators."
+            },
+            {
+              "name": "collaboratorId",
+              "required": false,
+              "type": "integer",
+              "description": ""
+            },
+            {
+              "name": "email",
+              "required": false,
+              "type": "string",
+              "description": ""
+            },
+            {
+              "name": "referralCode",
+              "required": false,
+              "type": "string",
+              "description": ""
+            }
+          ]
+        },
+        {
+          "name": "ownersMode",
+          "required": false,
+          "type": "string",
+          "description": "`replace` (the default) makes `owners` the product's whole list of owners. `add` keeps the owners it has and adds these, up to ten in all.",
+          "enum": [
+            "replace",
+            "add"
+          ]
+        },
+        {
+          "name": "onExisting",
+          "required": false,
+          "type": "string",
+          "description": "What to do when the product is found. `update` (the default) sets its name and owners. `skip` leaves it as it is.",
+          "enum": [
+            "update",
+            "skip"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mappings",
+      "required": false,
+      "type": "array",
+      "description": "Cross-system identity bridges. Each entry maps a Siren-owned entity (localType + localKey into a recipe stanza) to an external-system entity (externalType + externalId). Registry-backed on both type fields; unknown pairings surface in the preview as requiring an integration the install lacks. Export emits only localTypes that have a recipe stanza (collaborator, program, distributor) so localKey resolves on re-import; runtime-only mappings such as opportunity→collaborator lifetime bindings are per-customer history and are intentionally excluded.",
+      "entryFields": [
+        "localType",
+        "localKey",
+        "externalType",
+        "externalId"
+      ],
+      "entryRequired": [
+        "localType",
+        "localKey",
+        "externalType",
+        "externalId"
+      ],
+      "fields": [
+        {
+          "name": "localType",
+          "required": true,
+          "type": "string",
+          "description": "Siren domain type on the local side (e.g. collaborator, program, distributor). Registry-backed; resolved at apply time against Siren's mapping type registry."
+        },
+        {
+          "name": "localKey",
+          "required": true,
+          "type": "string",
+          "description": "Key into this recipe's stanza for localType. localType 'collaborator' + localKey 'alice' resolves to recipe.collaborators.alice, which apply-time resolves to a Siren ID."
+        },
+        {
+          "name": "externalType",
+          "required": true,
+          "type": "string",
+          "description": "External system type (e.g. wc_product, edd_download, llms_course, ld_course, nc_product, gf_field, user). Registry-backed; unknown types surface in the preview as requiring an integration the install lacks."
+        },
+        {
+          "name": "externalId",
+          "required": true,
+          "type": "string",
+          "description": "Identifier in the external system (SKU, post ID, user ID, etc.) as a string. Apply layer coerces to the integration's native type based on externalType."
+        }
+      ]
+    },
+    {
+      "name": "currencies",
+      "required": false,
+      "type": "object",
+      "description": "Custom (internal) currencies keyed by recipe-local identifier. Programs and autofulfillers reference these by currency code. An entry may instead remove a currency the site has, named by its code (see currencyRemoval).",
+      "entryFields": [
+        "code",
+        "name",
+        "symbol",
+        "symbolPosition",
+        "exchangeRate"
+      ],
+      "entryRequired": [
+        "name",
+        "symbol"
+      ],
+      "referenceFields": [
+        "code",
+        "remove"
+      ],
+      "referenceDescription": "Removes a custom currency the site has, as deleting it on the currency screen does. It names the currency by code, or by the entry's key when it gives none. The removals batch removes it last, after the programs the recipe removes, so a plan can take away a program and the currency it paid in. The check refuses a code the site has no currency for, a currency with rewards, payouts or credit balances still in it, one a program the plan keeps still pays in, and one a program or automatic payout in the plan uses.",
+      "fields": [
+        {
+          "name": "code",
+          "required": false,
+          "type": "string",
+          "description": "Currency code. Defaults to the recipe-local key when omitted."
+        },
+        {
+          "name": "name",
+          "required": true,
+          "type": "string",
+          "description": ""
+        },
+        {
+          "name": "symbol",
+          "required": true,
+          "type": "string",
+          "description": ""
+        },
+        {
+          "name": "symbolPosition",
+          "required": false,
+          "type": "string",
+          "description": "",
+          "enum": [
+            "before",
+            "after"
+          ]
+        },
+        {
+          "name": "exchangeRate",
+          "required": false,
+          "type": "integer",
+          "description": "Internal currency units per $1."
+        }
+      ]
+    },
+    {
+      "name": "autofulfillers",
+      "required": false,
+      "type": "object",
+      "description": "Autofulfiller mappings keyed by recipe-local identifier. Each binds a currency to a fulfillment method.",
+      "entryFields": [
+        "currency",
+        "method"
+      ],
+      "entryRequired": [
+        "currency",
+        "method"
+      ],
+      "fields": [
+        {
+          "name": "currency",
+          "required": true,
+          "type": "string",
+          "description": "Currency code this autofulfiller handles."
+        },
+        {
+          "name": "method",
+          "required": true,
+          "type": "string",
+          "description": "Registered fulfillment method key."
+        }
+      ]
+    },
+    {
+      "name": "conditionSets",
+      "required": false,
+      "type": "object",
+      "description": "Condition sets keyed by recipe-local identifier. Each is a named list of up to three conditions about a person, such as \"in the Standard program for at least 60 days\". An enroller starts from one by naming its key in setKey. A condition setting that names a program, distributor or collaborator group names it by this recipe's key for that record, or by the key of a reference entry, {\"targetId\": <id>}, for one the org already has. Made just before the enrollers, through the same checks as a set a manager makes. Only a build and plan with condition sets (Plus and Pro, and Siren Cloud on a Plus plan or higher) make them. Anywhere else the rest of the recipe applies and each set is reported skipped, with every enroller that starts from it. Applying the recipe again keeps the set an earlier apply made when its conditions, with keys turned into ids, come out the same, as they do for a set that names no record. A set that names a record this apply made is about different records, so a second apply makes a second set.",
+      "entryFields": [
+        "name",
+        "conditions"
+      ],
+      "entryRequired": [
+        "name",
+        "conditions"
+      ],
+      "referenceFields": [
+        "targetId",
+        "changes",
+        "remove"
+      ],
+      "referenceDescription": "A condition set that already exists, named by its ID (see recordReference). It may rename the set, or remove it. Removing a set a rule uses is refused, unless the plan removes that rule too, as an enroller reference that removes its enroller. A new enroller of the recipe may start from it by naming its key in setKey.",
+      "changeFields": [
+        "name"
+      ],
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": "string",
+          "description": "The set's name, as the merchant sees it."
+        },
+        {
+          "name": "conditions",
+          "required": true,
+          "type": "array",
+          "description": "Up to three conditions, all of which a person must meet.",
+          "fields": [
+            {
+              "name": "id",
+              "required": true,
+              "type": "string",
+              "description": "The condition's id, such as in_program_for_days or last_conversion_days. A condition this site doesn't have skips the set."
+            },
+            {
+              "name": "args",
+              "required": false,
+              "type": "object",
+              "description": "The condition's settings, as the condition set record takes them. A setting that names programs, distributors or collaborator groups holds this recipe's keys for them, or the keys of reference entries, never ids."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "enrollers",
+      "required": false,
+      "type": "object",
+      "description": "Enrollers keyed by recipe-local identifier. Each is a rule that adds a person to programs, distributors and collaborator groups, or takes them out, when its starting moment happens to them. Places are named by the keys of the programs, distributors and collaborator groups this recipe makes. Made last, once every record the recipe makes exists, through the same checks and save as an enroller a manager makes. Only a build and plan with enrollers (Plus and Pro, and Siren Cloud on a Plus plan or higher) make them. Anywhere else the rest of the recipe applies and each enroller is reported skipped. A recipe never changes an enroller that exists. Applying the recipe again makes a second set of programs, distributors and collaborator groups, so it makes a second enroller for them and leaves the first as the merchant left it. Only an enroller an earlier apply made for exactly the same places and condition set is kept as it was, and no apply reuses places today.",
+      "entryFields": [
+        "name",
+        "status",
+        "enabled",
+        "triggerId",
+        "triggerArgs",
+        "setKey",
+        "addProgramKeys",
+        "addDistributorKeys",
+        "addGroupKeys",
+        "removeProgramKeys",
+        "removeDistributorKeys",
+        "removeGroupKeys",
+        "addForDays",
+        "onlyWhileMatching",
+        "runOnceAt"
+      ],
+      "entryRequired": [
+        "name",
+        "triggerId"
+      ],
+      "referenceFields": [
+        "targetId",
+        "changes",
+        "remove",
+        "people"
+      ],
+      "referenceDescription": "An enroller that already exists, named by its ID (see recordReference). A recipe changes no field of an enroller, so it may only remove one. An enroller that still holds people needs people to say what happens to them.",
+      "changeFields": [],
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": "string",
+          "description": "The enroller's name, as the merchant sees it. The enroller save checks its length."
+        },
+        {
+          "name": "status",
+          "required": false,
+          "type": "string",
+          "description": "The status it arrives with: draft does nothing yet, active acts each time its trigger happens, inactive is paused. Defaults to active. It acts only on what happens after it is made, so applying the recipe moves no one.",
+          "enum": [
+            "draft",
+            "active",
+            "inactive"
+          ]
+        },
+        {
+          "name": "enabled",
+          "required": false,
+          "type": "boolean",
+          "description": "The switch recipes carried before statuses, read when status is absent. true makes the enroller active, and false makes it a draft, since it has never run on this site."
+        },
+        {
+          "name": "triggerId",
+          "required": true,
+          "type": "string",
+          "description": "The starting moment, a rule trigger id such as approved. A moment this site doesn't offer skips the enroller."
+        },
+        {
+          "name": "triggerArgs",
+          "required": false,
+          "type": "object",
+          "description": "The starting moment's settings, as the enroller record takes them. Defaults to none. A setting that picks programs, distributors or collaborator groups, such as reward_earned's programs, may name this recipe's records by key, made or referenced by targetId, which the import turns into their ids. A key this recipe doesn't hold skips the enroller. Name the condition set a moment starts from with setKey, not here."
+        },
+        {
+          "name": "setKey",
+          "required": false,
+          "type": "string",
+          "description": "The condition set the starting moment watches, by its key in recipe.conditionSets, for a moment such as condition_set_entered that takes one. The import puts the id of the set it made or kept into the moment's condition set setting. When the set isn't made, the enroller isn't either."
+        },
+        {
+          "name": "addProgramKeys",
+          "required": false,
+          "type": "array",
+          "description": "Programs to add people to, each by the key of an entry in recipe.programs: one the recipe makes, or a reference ({\"targetId\": id}) to a program the organization already has."
+        },
+        {
+          "name": "addDistributorKeys",
+          "required": false,
+          "type": "array",
+          "description": "Distributors to add people to, each by the key of an entry in recipe.distributors: one the recipe makes, or a reference ({\"targetId\": id}) to a distributor the organization already has."
+        },
+        {
+          "name": "addGroupKeys",
+          "required": false,
+          "type": "array",
+          "description": "Collaborator groups to add people to, each by the key of an entry in recipe.collaboratorGroups: one the recipe makes, or a reference ({\"targetId\": id}) to a group the organization already has."
+        },
+        {
+          "name": "removeProgramKeys",
+          "required": false,
+          "type": "array",
+          "description": "Programs to take people out of, each by the key of an entry in recipe.programs: one the recipe makes, or a reference ({\"targetId\": id}) to a program the organization already has."
+        },
+        {
+          "name": "removeDistributorKeys",
+          "required": false,
+          "type": "array",
+          "description": "Distributors to take people out of, each by the key of an entry in recipe.distributors: one the recipe makes, or a reference ({\"targetId\": id}) to a distributor the organization already has."
+        },
+        {
+          "name": "removeGroupKeys",
+          "required": false,
+          "type": "array",
+          "description": "Collaborator groups to take people out of, each by the key of an entry in recipe.collaboratorGroups: one the recipe makes, or a reference ({\"targetId\": id}) to a group the organization already has."
+        },
+        {
+          "name": "addForDays",
+          "required": false,
+          "type": "integer",
+          "description": "How many days what the enroller adds stays. Omit it for no limit."
+        },
+        {
+          "name": "onlyWhileMatching",
+          "required": false,
+          "type": "boolean",
+          "description": "Whether the enroller acts only while the person matches. When they stop matching, it takes them out of what it added them to and puts them back where it took them from. Defaults to false."
+        },
+        {
+          "name": "runOnceAt",
+          "required": false,
+          "type": "string",
+          "description": "When Siren runs the enroller once over everyone who matches then: an ISO 8601 date-time with a time zone, such as 2027-01-04T00:00:00-05:00, or the word launch for as soon as the import finishes. It must be a future time. Only an enroller that starts from a condition set can run this way. An enroller that is off is switched on for the run and switched off when it ends. One that is on stays on. The run happens once, however many times the task arrives. An enroller kept from an earlier apply schedules nothing. An export never writes it."
+        }
+      ]
+    },
+    {
+      "name": "notifications",
+      "required": false,
+      "type": "object",
+      "description": "Notification rules keyed by recipe-local identifier. Each says: when an event happens, email an audience a subject and body. Siren Cloud only. A WordPress site refuses a recipe that holds any. Applying the recipe again updates the rules it made rather than making more. The approval request (applied to org_admins) and the approved and declined emails to the collaborator are one rule each, so an entry for one of them updates the rule the site already has. An entry may instead be a reference, {\"targetId\": <id>}, to one that already exists (see recordReference).",
+      "entryFields": [
+        "event",
+        "audience",
+        "subject",
+        "body",
+        "enabled",
+        "customAddress",
+        "name",
+        "description",
+        "teaser",
+        "triggerSettings",
+        "delay",
+        "scope",
+        "conditions"
+      ],
+      "entryRequired": [
+        "event",
+        "audience",
+        "subject",
+        "body"
+      ],
+      "referenceFields": [
+        "targetId",
+        "changes",
+        "remove",
+        "restore"
+      ],
+      "referenceDescription": "A record that already exists in the org the recipe is applied to, named by its ID, in place of a definition. A program, program group, distributor, collaborator group, notification, condition set or enroller entry may be one (see conditionSetReference and enrollerReference). Apply makes nothing for it, and changes nothing unless the entry carries changes or remove, or, for a collaborator group or program group, links to add or take away (see collaboratorGroupReference and programGroupReference). Validation refuses an ID the org doesn't have, another org's among them. A condition set's condition may name its key, to watch the members of the record, and so may the link lists of a collaborator group or program group reference, to add the record to that group or take it out. No other entry may: a binding names an existing record by its own targetId, and a program limit by a variable. A filtered export (GET /recipes/export with ids) writes these records this way, so applying it back to the same org changes nothing.",
+      "changeFields": [
+        "enabled",
+        "subject",
+        "body",
+        "name",
+        "description",
+        "teaser",
+        "delay",
+        "conditions",
+        "triggerSettings",
+        "customAddress",
+        "scope"
+      ],
+      "fields": [
+        {
+          "name": "event",
+          "required": true,
+          "type": "string",
+          "description": "When the email goes: any event the Notifications screen offers, such as applied, joined, left, added_to_group, enrolled_by_rule, condition_set_entered, reward_earned or custom_event. GET /recipes/schema/notifications lists every event this site sends on under events, each with the audiences it can email and the triggerSettings it takes."
+        },
+        {
+          "name": "audience",
+          "required": true,
+          "type": "string",
+          "description": "Who the email goes to. property_admins is offered only on the reward events, and reward_held emails only the merchant's side. custom goes to customAddress.",
+          "enum": [
+            "collaborator",
+            "org_admins",
+            "property_admins",
+            "custom"
+          ]
+        },
+        {
+          "name": "subject",
+          "required": true,
+          "type": "string",
+          "description": "The subject. It may carry merge tags such as {org.name}."
+        },
+        {
+          "name": "body",
+          "required": true,
+          "type": "any",
+          "description": "The body. Plain text, where each blank line starts a new paragraph, or an editor document with type doc. It may carry merge tags such as {collaborator.nickname}."
+        },
+        {
+          "name": "enabled",
+          "required": false,
+          "type": "boolean",
+          "description": "Whether the rule sends. Defaults to true."
+        },
+        {
+          "name": "customAddress",
+          "required": false,
+          "type": "string",
+          "description": "The address a custom audience rule goes to. Required while a custom rule is on."
+        },
+        {
+          "name": "name",
+          "required": false,
+          "type": "string",
+          "description": "Optional. The title the merchant sees for this rule in their own notifications list, in plain text. The list keeps the generated sentence beside it. It never goes in an email. Applying the recipe again leaves a saved rule's name alone when the entry has none, and an empty name clears it."
+        },
+        {
+          "name": "description",
+          "required": false,
+          "type": "string",
+          "description": "Optional. A short note for the merchant's own list, in plain text. It never goes in an email."
+        },
+        {
+          "name": "teaser",
+          "required": false,
+          "type": "string|null",
+          "description": "Optional. The short text an inbox shows as the preview line, and a portal notice shows as its summary. Plain text that may carry merge tags such as {org.name}. Applying the recipe again leaves a saved rule's teaser alone when the entry has none, and null counts as none, the same as leaving the field out. An empty teaser clears it."
+        },
+        {
+          "name": "triggerSettings",
+          "required": false,
+          "type": "object",
+          "description": "Optional settings for this notification's event, in the same shape as the Notifications screen saves them, under the setting names GET /recipes/schema/notifications lists for the event. On joined and left they are programs, distributors and groups, where groups names collaborator groups. A setting that names records may name this recipe's own entries by key, such as {\"programs\": [\"bonus\"]} or {\"groups\": [\"roster\"]} on the joined event, so the email sends when someone joins a program or group the recipe makes. A name the event doesn't list is refused when the plan is saved. An entry with settings, a scope, conditions or a delay makes its own rule beside Siren's default email for its event."
+        },
+        {
+          "name": "delay",
+          "required": false,
+          "type": "object",
+          "description": "Optional delay before this notification sends.",
+          "fields": [
+            {
+              "name": "amount",
+              "required": true,
+              "type": "integer",
+              "description": ""
+            },
+            {
+              "name": "unit",
+              "required": true,
+              "type": "string",
+              "description": "",
+              "enum": [
+                "hours",
+                "days"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "scope",
+          "required": false,
+          "type": "object",
+          "description": "Optional audience limit, as the Notifications screen's scope sets it: the email goes only to people in at least one of the records. Records name keys in the recipe's matching stanza, including entries that use targetId.",
+          "fields": [
+            {
+              "name": "dimension",
+              "required": true,
+              "type": "string",
+              "description": "Which kind of record the scope names: programs, program_groups, distributors or collaborator_groups. A programs scope also holds the members of the group a program is open to.",
+              "enum": [
+                "programs",
+                "program_groups",
+                "distributors",
+                "collaborator_groups"
+              ]
+            },
+            {
+              "name": "records",
+              "required": true,
+              "type": "array",
+              "description": "Keys into the stanza the dimension names: programs for programs, programGroups for program_groups, distributors for distributors and collaboratorGroups for collaborator_groups."
+            }
+          ]
+        },
+        {
+          "name": "conditions",
+          "required": false,
+          "type": "array",
+          "description": "Optional send-time conditions, in the same shape as the Notifications screen saves them.",
+          "fields": [
+            {
+              "name": "id",
+              "required": true,
+              "type": "string",
+              "description": ""
+            },
+            {
+              "name": "args",
+              "required": false,
+              "type": "object",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "events": [
+        {
+          "id": "applied",
+          "label": "Applied",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "programs",
+              "type": "records",
+              "label": "Programs",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "program",
+              "recipeStanza": "programs"
+            }
+          ]
+        },
+        {
+          "id": "approved",
+          "label": "Approved",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "programs",
+              "type": "records",
+              "label": "Programs",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "program",
+              "recipeStanza": "programs"
+            },
+            {
+              "key": "form",
+              "type": "records",
+              "label": "Forms",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "form"
+            },
+            {
+              "key": "answer_tests",
+              "type": "answer_tests",
+              "label": "Answer tests",
+              "min": 0,
+              "max": 10,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": null
+            }
+          ]
+        },
+        {
+          "id": "declined",
+          "label": "Declined",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": []
+        },
+        {
+          "id": "joined",
+          "label": "Joined",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "programs",
+              "type": "records",
+              "label": "Programs",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "program",
+              "recipeStanza": "programs"
+            },
+            {
+              "key": "distributors",
+              "type": "records",
+              "label": "Distributors",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "distributor",
+              "recipeStanza": "distributors"
+            },
+            {
+              "key": "groups",
+              "type": "records",
+              "label": "Collaborator groups",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "collaborator_group",
+              "recipeStanza": "collaboratorGroups"
+            }
+          ]
+        },
+        {
+          "id": "reward_earned",
+          "label": "Reward earned",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "property_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "programs",
+              "type": "records",
+              "label": "Programs",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "program",
+              "recipeStanza": "programs"
+            },
+            {
+              "key": "products",
+              "type": "products",
+              "label": "Products",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "product"
+            },
+            {
+              "key": "minimumAmount",
+              "type": "money",
+              "label": "Minimum amount",
+              "min": 1,
+              "max": null,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": null
+            },
+            {
+              "key": "currency",
+              "type": "currency",
+              "label": "Currency",
+              "min": null,
+              "max": null,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": null
+            },
+            {
+              "key": "rewardStatus",
+              "type": "choice",
+              "label": "Reward status",
+              "min": null,
+              "max": null,
+              "default": null,
+              "choices": [
+                {
+                  "key": "draft",
+                  "label": "Waiting for approval"
+                },
+                {
+                  "key": "approved",
+                  "label": "Approved"
+                }
+              ],
+              "required": false,
+              "recordType": null
+            },
+            {
+              "key": "afterQuietDays",
+              "type": "int",
+              "label": "Quiet for at least",
+              "min": 1,
+              "max": 3650,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": null,
+              "unit": "days"
+            }
+          ]
+        },
+        {
+          "id": "reward_approved",
+          "label": "Reward approved",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "property_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "programs",
+              "type": "records",
+              "label": "Programs",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "program",
+              "recipeStanza": "programs"
+            }
+          ]
+        },
+        {
+          "id": "reward_reversed",
+          "label": "Reward reversed",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "property_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "programs",
+              "type": "records",
+              "label": "Programs",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "program",
+              "recipeStanza": "programs"
+            }
+          ]
+        },
+        {
+          "id": "payout_sent",
+          "label": "Payout sent",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": []
+        },
+        {
+          "id": "reward_held",
+          "label": "Reward held for review",
+          "audiences": [
+            "org_admins",
+            "property_admins",
+            "custom"
+          ],
+          "triggerSettings": []
+        },
+        {
+          "id": "payout_failed",
+          "label": "Payout failed",
+          "audiences": [
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": []
+        },
+        {
+          "id": "payout_waiting",
+          "label": "Payout waiting on setup",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": []
+        },
+        {
+          "id": "payout_setup",
+          "label": "Payout setup needed",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": []
+        },
+        {
+          "id": "store_connection_broken",
+          "label": "Store connection broken",
+          "audiences": [
+            "org_admins",
+            "property_admins",
+            "custom"
+          ],
+          "triggerSettings": []
+        },
+        {
+          "id": "distributor_metric",
+          "label": "Distributor metric counted",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "type",
+              "type": "choice",
+              "label": "Metric type",
+              "min": null,
+              "max": null,
+              "default": null,
+              "choices": [],
+              "required": true,
+              "recordType": null
+            },
+            {
+              "key": "distributors",
+              "type": "records",
+              "label": "Distributors",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "distributor",
+              "recipeStanza": "distributors"
+            }
+          ]
+        },
+        {
+          "id": "added_to_group",
+          "label": "Added to a group",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "groups",
+              "type": "records",
+              "label": "Collaborator groups",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "collaborator_group",
+              "recipeStanza": "collaboratorGroups"
+            }
+          ]
+        },
+        {
+          "id": "left",
+          "label": "Left",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "programs",
+              "type": "records",
+              "label": "Programs",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "program",
+              "recipeStanza": "programs"
+            },
+            {
+              "key": "distributors",
+              "type": "records",
+              "label": "Distributors",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "distributor",
+              "recipeStanza": "distributors"
+            },
+            {
+              "key": "groups",
+              "type": "records",
+              "label": "Collaborator groups",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "collaborator_group",
+              "recipeStanza": "collaboratorGroups"
+            }
+          ]
+        },
+        {
+          "id": "condition_set_entered",
+          "label": "Starts matching a condition set",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "set",
+              "type": "records",
+              "label": "Condition set",
+              "min": 1,
+              "max": 1,
+              "default": null,
+              "choices": [],
+              "required": true,
+              "recordType": "condition_set",
+              "recipeStanza": "conditionSets"
+            }
+          ]
+        },
+        {
+          "id": "condition_set_left",
+          "label": "Stops matching a condition set",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "set",
+              "type": "records",
+              "label": "Condition set",
+              "min": 1,
+              "max": 1,
+              "default": null,
+              "choices": [],
+              "required": true,
+              "recordType": "condition_set",
+              "recipeStanza": "conditionSets"
+            }
+          ]
+        },
+        {
+          "id": "enrolled_by_rule",
+          "label": "Enrolled by a rule",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": []
+        },
+        {
+          "id": "removed_by_rule",
+          "label": "Removed by a rule",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": []
+        },
+        {
+          "id": "purchase_recorded",
+          "label": "A purchase is recorded",
+          "audiences": [
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "products",
+              "type": "products",
+              "label": "Products",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "product"
+            },
+            {
+              "key": "minimumAmount",
+              "type": "money",
+              "label": "Minimum amount",
+              "min": 1,
+              "max": null,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": null
+            },
+            {
+              "key": "currency",
+              "type": "currency",
+              "label": "Currency",
+              "min": null,
+              "max": null,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": null
+            }
+          ]
+        },
+        {
+          "id": "purchase_completed",
+          "label": "A purchase is completed",
+          "audiences": [
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "products",
+              "type": "products",
+              "label": "Products",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "product"
+            },
+            {
+              "key": "minimumAmount",
+              "type": "money",
+              "label": "Minimum amount",
+              "min": 1,
+              "max": null,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": null
+            },
+            {
+              "key": "currency",
+              "type": "currency",
+              "label": "Currency",
+              "min": null,
+              "max": null,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": null
+            }
+          ]
+        },
+        {
+          "id": "first_reward_earned",
+          "label": "First reward earned",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "property_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "programs",
+              "type": "records",
+              "label": "Programs",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "program",
+              "recipeStanza": "programs"
+            }
+          ]
+        },
+        {
+          "id": "milestone_reached",
+          "label": "Milestone reached",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "sales",
+              "type": "int",
+              "label": "Sales reach",
+              "min": 1,
+              "max": 1000000,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": null
+            },
+            {
+              "key": "earnings",
+              "type": "money",
+              "label": "Lifetime earnings reach",
+              "min": 1,
+              "max": null,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": null
+            },
+            {
+              "key": "currency",
+              "type": "currency",
+              "label": "Currency",
+              "min": null,
+              "max": null,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": null
+            }
+          ]
+        },
+        {
+          "id": "engagement",
+          "label": "Engagement counted",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "type",
+              "type": "choice",
+              "label": "Engagement type",
+              "min": null,
+              "max": null,
+              "default": null,
+              "choices": [],
+              "required": true,
+              "recordType": null
+            },
+            {
+              "key": "programs",
+              "type": "records",
+              "label": "Programs",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "program",
+              "recipeStanza": "programs"
+            }
+          ]
+        },
+        {
+          "id": "custom_event",
+          "label": "A custom event",
+          "audiences": [
+            "collaborator",
+            "org_admins",
+            "custom"
+          ],
+          "triggerSettings": [
+            {
+              "key": "events",
+              "type": "records",
+              "label": "Custom events",
+              "min": 1,
+              "max": 50,
+              "default": null,
+              "choices": [],
+              "required": false,
+              "recordType": "custom_event"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "applicationForms",
+      "required": false,
+      "type": "object",
+      "description": "Application forms keyed by recipe-local identifier: the public pages where people apply to join. Siren Cloud only. Each enrolls applicants into programs, and optionally distributors and collaborator groups, named by this recipe's keys or by the ids of records the org has. Every form gets its own address on the org's portal. An entry may instead be a reference, {\"targetId\": <id>}, to a form that already exists, with changes to set any field below (see recordReference).",
+      "entryFields": [
+        "name",
+        "slug",
+        "enabled",
+        "programs",
+        "distributors",
+        "collaboratorGroups",
+        "statusForSignups",
+        "approveExisting",
+        "submitMessage",
+        "confirmationUrl",
+        "fields"
+      ],
+      "entryRequired": [
+        "name",
+        "programs"
+      ],
+      "referenceFields": [
+        "targetId",
+        "changes",
+        "remove",
+        "restore"
+      ],
+      "referenceDescription": "A record that already exists in the org the recipe is applied to, named by its ID, in place of a definition. A program, program group, distributor, collaborator group, notification, condition set or enroller entry may be one (see conditionSetReference and enrollerReference). Apply makes nothing for it, and changes nothing unless the entry carries changes or remove, or, for a collaborator group or program group, links to add or take away (see collaboratorGroupReference and programGroupReference). Validation refuses an ID the org doesn't have, another org's among them. A condition set's condition may name its key, to watch the members of the record, and so may the link lists of a collaborator group or program group reference, to add the record to that group or take it out. No other entry may: a binding names an existing record by its own targetId, and a program limit by a variable. A filtered export (GET /recipes/export with ids) writes these records this way, so applying it back to the same org changes nothing.",
+      "changeFields": [
+        "name",
+        "slug",
+        "enabled",
+        "programs",
+        "distributors",
+        "collaboratorGroups",
+        "statusForSignups",
+        "approveExisting",
+        "submitMessage",
+        "confirmationUrl",
+        "fields"
+      ],
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": "string",
+          "description": "The form's name, which applicants see as its title."
+        },
+        {
+          "name": "slug",
+          "required": false,
+          "type": "string",
+          "description": "Optional. The last part of the form's address. Without one the form gets one made from its name, with a number after it when another form has it."
+        },
+        {
+          "name": "enabled",
+          "required": false,
+          "type": "boolean",
+          "description": "Whether the form takes applications. Defaults to true."
+        },
+        {
+          "name": "programs",
+          "required": true,
+          "type": "array",
+          "description": "The programs an applicant joins: keys of this recipe's programs, or ids of programs the org has."
+        },
+        {
+          "name": "distributors",
+          "required": false,
+          "type": "array",
+          "description": "Optional. The distributors an applicant joins, by recipe key or id. Needs a plan with distributors."
+        },
+        {
+          "name": "collaboratorGroups",
+          "required": false,
+          "type": "array",
+          "description": "Optional. The collaborator groups an applicant joins, by recipe key or id. Needs a plan with collaborator groups."
+        },
+        {
+          "name": "statusForSignups",
+          "required": false,
+          "type": "string",
+          "description": "pending holds each application for an admin to approve, and active approves everyone who applies. Defaults to pending.",
+          "enum": [
+            "pending",
+            "active"
+          ]
+        },
+        {
+          "name": "approveExisting",
+          "required": false,
+          "type": "boolean",
+          "description": "Whether someone the org already approved joins at once when they apply. Defaults to false."
+        },
+        {
+          "name": "submitMessage",
+          "required": false,
+          "type": "string",
+          "description": "What an applicant reads after they apply. Defaults to Siren's own thank-you message."
+        },
+        {
+          "name": "confirmationUrl",
+          "required": false,
+          "type": "string|null",
+          "description": "Optional. A full https address of the merchant's own confirmation page, shown in place of Siren's after someone applies."
+        },
+        {
+          "name": "fields",
+          "required": false,
+          "type": "array",
+          "description": "Optional. The form's own questions beyond name and email, in order. A change replaces the whole list.",
+          "fields": [
+            {
+              "name": "label",
+              "required": true,
+              "type": "string",
+              "description": ""
+            },
+            {
+              "name": "type",
+              "required": true,
+              "type": "string",
+              "description": "",
+              "enum": [
+                "short_text",
+                "long_text",
+                "url",
+                "number",
+                "select",
+                "checkboxes",
+                "checkbox"
+              ]
+            },
+            {
+              "name": "required",
+              "required": false,
+              "type": "boolean",
+              "description": ""
+            },
+            {
+              "name": "help",
+              "required": false,
+              "type": "string",
+              "description": ""
+            },
+            {
+              "name": "options",
+              "required": false,
+              "type": "array",
+              "description": "The choices of a select or checkboxes field."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

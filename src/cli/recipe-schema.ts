@@ -51,6 +51,14 @@ function nodeAt(path: readonly string[]): SchemaNode | undefined {
   return node;
 }
 
+/**
+ * True when the bundled schema describes the field at `path`, such as `collaborators.*.clearFields`, where `*` stands
+ * for an entry's key and a number for a list item. test/recipe-schema-drift.test.ts holds the copy to what Siren says.
+ */
+export function describes(path: string): boolean {
+  return nodeAt(path.split('.').filter((segment) => segment !== '')) !== undefined;
+}
+
 /** The values the field at `path` takes, when the schema lists them, such as ["active", "inactive"]. */
 export function allowedValues(path: string): unknown[] | undefined {
   const node = nodeAt(path.split('.').filter((segment) => segment !== ''));
