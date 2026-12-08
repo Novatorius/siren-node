@@ -760,7 +760,7 @@ describe('a launch summary lists the emails by what sent them', () => {
   // ayria/plans e8f0e79f16: each row also says how many sends the mail engine refused, still trying or given up.
   it('says how many are retrying or failed, with the reason, and warns in the headline when any failed', async () => {
     const reason = 'The mail engine rejected the message (HTTP 403)';
-    expect(emailRows({ emails: [{ email: 'Welcome', by: 'this import', count: 4, now: 2, later: 0, retrying: 2, failed: 0, failedReason: reason }] })).toEqual([['Emails', `"Welcome" 2 now, 2 retrying: ${reason}, by this import`]]);
+    expect(emailRows({ emails: [{ email: 'Welcome', by: 'this import', count: 4, now: 2, later: 0, retrying: 2, failed: 0, failedReason: `${reason}.` }] })).toEqual([['Emails', `"Welcome" 2 now, 2 retrying: ${reason}, by this import`]]);
     const h = signedIn([reply(200, importDetail({ emails: [{ email: 'Welcome', by: "this plan's launch", count: 2, now: 0, later: 0, failed: 2, retrying: 0, failedReason: reason }] }))]);
     expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
     expect(h.out()).toContain(`"Welcome" 2, 2 failed: ${reason}, by this plan's launch`);

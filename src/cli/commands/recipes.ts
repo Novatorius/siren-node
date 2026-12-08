@@ -533,7 +533,8 @@ export function emailRows(job: Pick<RecipeImport, 'emails' | 'emailNotes' | 'ema
       const counts = now + later === 0 ? `${all}` : [now > 0 ? `${now} now` : '', later > 0 ? laterText : ''].filter((text) => text !== '').join(' and ');
       const audience = twice.has(say(row.email)) && say(row.audience ?? '') !== '' ? ` (${say(row.audience)})` : '';
       // Sends the mail engine refused, still being tried or given up on, each with Siren's reason (round 9).
-      const reason = say(row.failedReason ?? '');
+      // Siren's reason ends in a period, which would sit before the row's " · " or ", by".
+      const reason = say(row.failedReason ?? '').replace(/\.+$/, '');
       const trouble = [
         [number(row.retrying), 'retrying'],
         [number(row.failed), 'failed'],
