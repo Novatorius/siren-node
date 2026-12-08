@@ -275,8 +275,8 @@ describe('the dead methods are gone', () => {
     }
   });
 
-  it('names what replaces them in the Unreleased Breaking notes', () => {
-    const unreleased = section(CHANGELOG, '## [Unreleased]');
+  it('names what replaces them in the 0.5.0 Breaking notes', () => {
+    const unreleased = section(CHANGELOG, '## [0.5.0] - 2026-12-08');
     const breaking = oneLine(section(unreleased, '### Breaking'));
     const line = breaking.split(/ - /).find((item) => item.includes('`siren.apiKeys`'));
     expect(line, breaking).toBeDefined();

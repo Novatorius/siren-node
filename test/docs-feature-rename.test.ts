@@ -45,7 +45,7 @@ describe('feature rename: the docs use the new names', () => {
 
   it('records the rename under Breaking in the CHANGELOG', () => {
     const changelog = flat(raw('CHANGELOG.md'));
-    const unreleased = changelog.slice(changelog.indexOf('## [Unreleased]'), changelog.indexOf('## [', changelog.indexOf('## [Unreleased]') + 5));
+    const unreleased = changelog.slice(changelog.indexOf('## [0.5.0]'), changelog.indexOf('## [', changelog.indexOf('## [0.5.0]') + 5));
     const breaking = unreleased.slice(unreleased.indexOf('### Breaking'));
     for (const words of ['`FeatureKind`', '`siren.apps.features`', '`request.feature`', '`/apps/{app}/features`', '`app_features_need_key_and_address`', '`AppFeature', 'src/app-kinds.json']) {
       expect(breaking, words).toContain(words);

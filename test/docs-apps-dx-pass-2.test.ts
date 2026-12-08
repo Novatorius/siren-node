@@ -80,7 +80,7 @@ describe('DX pass 2: the README', () => {
 
   it('records the changes in the CHANGELOG', () => {
     const changelog = flat(raw('CHANGELOG.md'));
-    const unreleased = changelog.slice(0, changelog.indexOf('## [', changelog.indexOf('## [Unreleased]') + 5));
+    const unreleased = changelog.slice(0, changelog.indexOf('## [', changelog.indexOf('## [0.5.0]') + 5));
     for (const words of ['`answers.later()`', '`extraKinds`', '`AppItemKind.FulfillmentMethod`', '`app_answer_invalid`', '`siren apps resend']) {
       expect(unreleased, words).toContain(words);
     }

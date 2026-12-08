@@ -53,8 +53,8 @@ describe("apps-sdk-gaps docs: openapi.json, Siren's spec", () => {
 });
 
 describe('apps-sdk-gaps docs: CHANGELOG', () => {
-  it('names each new call, resource, scope list and type under Unreleased, Added', () => {
-    const added = section(section(read('CHANGELOG.md'), '## [Unreleased]'), '### Added');
+  it('names each new call, resource, scope list and type under 0.5.0, Added', () => {
+    const added = section(section(read('CHANGELOG.md'), '## [0.5.0] - 2026-12-08'), '### Added');
 
     for (const name of [
       'payouts.retrieve',
@@ -78,8 +78,8 @@ describe('apps-sdk-gaps docs: CHANGELOG', () => {
     }
   });
 
-  it('names each new route under Unreleased, Added', () => {
-    const added = section(section(read('CHANGELOG.md'), '## [Unreleased]'), '### Added');
+  it('names each new route under 0.5.0, Added', () => {
+    const added = section(section(read('CHANGELOG.md'), '## [0.5.0] - 2026-12-08'), '### Added');
 
     for (const [key, method] of ROUTES) {
       expect(added, `${method} ${key}`).toContain(`${method.toUpperCase()} ${key}`);

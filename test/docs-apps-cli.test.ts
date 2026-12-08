@@ -89,7 +89,7 @@ describe('apps-cli docs', () => {
   });
 
   it('the CHANGELOG names the apps calls, the siren command and the sandbox key rule', () => {
-    const unreleased = section(read('CHANGELOG.md'), '## [Unreleased]');
+    const unreleased = section(read('CHANGELOG.md'), '## [0.5.0] - 2026-12-08');
     for (const name of ['siren.apps', 'verifyRequest', 'requests.answer', '`siren`', 'sk_test_', 'SANDBOX_BASE_URL', 'AppErrorCode']) {
       expect(unreleased, name).toContain(name);
     }
