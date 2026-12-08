@@ -1754,10 +1754,14 @@ export async function runCli(given: readonly string[], io: CliIo): Promise<numbe
     const verbose = argv.includes('--verbose') || io.env.SIREN_DEBUG === '1';
     // Review round 4, C4-n17: with --json, a file's problems print as a JSON error, in the shape record commands
     // give one, so a script reads one shape whichever command it ran.
-    if (argv.includes('--json') && error instanceof CliRefusal && (error.parts.problems?.length ?? 0) > 0) {
+    // Round 9: a refusal that carries a code, such as the --live guard's, prints as a JSON error too, with the why and
+    // the command that runs it, so an agent reads what to add and why without parsing a sentence.
+    if (argv.includes('--json') && error instanceof CliRefusal && ((error.parts.problems?.length ?? 0) > 0 || error.parts.code !== undefined)) {
       const fix = fixSentence(error.parts).replace(/\u00a0/g, ' ');
-      const problems = error.parts.problems!.map((problem) => ({ at: problem.at, message: problem.message }));
-      io.stderr(`${JSON.stringify({ error: { message: error.headline, status: null, code: null, fix, context: { problems } } }, null, 2)}\n`);
+      const problems = (error.parts.problems ?? []).map((problem) => ({ at: problem.at, message: problem.message }));
+      const command = error.parts.fix === undefined ? undefined : error.parts.fix.replace(/\u00a0/g, ' ');
+      const context = { ...(problems.length > 0 ? { problems } : {}), ...(command === undefined ? {} : { command }) };
+      io.stderr(`${JSON.stringify({ error: { message: error.headline, status: null, code: error.parts.code ?? null, why: error.parts.why, fix, context } }, null, 2)}\n`);
       return 1;
     }
     // Review round 11: a change Siren refused while open app requests wait on it names each request and what clears

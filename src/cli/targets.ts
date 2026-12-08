@@ -277,12 +277,14 @@ function fullAddress(given: string): string {
 export function assertEditionAllowed(target: Target, edition: Edition, words: string, action = 'A change to a live organization'): void {
   if (edition === 'production' && !target.live) {
     throw new CliRefusal(`${hostName(target.baseUrl)} is a live Siren.`, {
+      code: 'live_required',
       why: `${action} needs --live, so none happens by accident.`,
       fix: commandLine(target, words, true),
     });
   }
   if (edition === 'sandbox' && target.live) {
     throw new CliRefusal(`${hostName(target.baseUrl)} is a sandbox Siren, so --live doesn't apply.`, {
+      code: 'live_not_applicable',
       why: '--live is only for a live organization.',
       fix: commandLine(target, words, false),
       fixWords: 'without it',
@@ -324,6 +326,8 @@ export class CliUsageError extends Error {
 export type RefusalParts = {
   /** Why it happened, in a sentence or two. Every refusal has one (CLI pass 3, must-fix 2). */
   why: string;
+  /** A short code a script can branch on, given with --json, such as `live_required`. */
+  code?: string;
   /**
    * Problems found in a file, each at its place, such as `siren.app.json:7:7`,
    * printed under the why: dim place, message wrapped under it. Piped, each is
