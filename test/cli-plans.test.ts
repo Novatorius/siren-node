@@ -268,7 +268,7 @@ describe('siren plan changes', () => {
         '    Pays 10% of each referred sale.',
         'Makes collaborator "Maya Lin"',
         'Changes program group "Every program", called "All programs" in the plan (https://app.example/program-groups/4)',
-        '    Programs: 1 to 2',
+        '    Programs   1 → 2',
         'Happens on a date:',
         '  2027-01-01 00:00 UTC, "Partners": Switches on.',
         'How the records connect:',
@@ -281,14 +281,40 @@ describe('siren plan changes', () => {
     expect(h.err()).toContain('siren plan launch 7');
   });
 
-  it('names a person by the name Siren holds, and says what launch renames them to (round 14)', async () => {
+  it('names a person by the name Siren holds, with each field launch sets lined up under them (round 14)', async () => {
     // Plan 124 on PR 1300 renamed person 569 and read "Changes collaborator "R14 Tess Renamed", now named "R11 Tess Waiting"".
+    // Siren now lists the fields an update sets, and a removal the fields it sets before the trash (d0d009e53b).
     const report = {
       ...CHANGES,
       counts: { new: 0, changed: 1, removed: 1, existing: 0, dated: 0 },
       records: [
-        { kind: 'collaborator', key: 'tess', name: 'R14 Tess Renamed', liveName: 'R11 Tess Waiting', url: '/collaborators/569', change: 'changed', meta: ['Already in Siren as deleted, so launch updates them and adds no one new.'] },
-        { kind: 'collaborator', key: 'uma', name: 'R11 Uma Waiting', liveName: 'R11 Uma Waiting', url: '/collaborators/570', change: 'removed', meta: ['Empties their nickname'] },
+        {
+          kind: 'collaborator',
+          key: 'tess',
+          name: 'R14 Tess Renamed',
+          liveName: 'R11 Tess Waiting',
+          url: '/collaborators/569',
+          change: 'changed',
+          fields: [
+            { label: 'Full name', was: 'R11 Tess Waiting', now: 'R14 Tess Renamed' },
+            { label: 'Nickname', was: 'not set', now: 'r14tess' },
+            { label: 'Status', was: 'in the trash', now: 'active' },
+          ],
+          meta: ['In the trash, and launch brings them back.'],
+        },
+        {
+          kind: 'collaborator',
+          key: 'uma',
+          name: 'R11 Uma Waiting',
+          liveName: 'R14 Uma Renamed',
+          url: '/collaborators/570',
+          change: 'removed',
+          fields: [
+            { label: 'Full name', was: 'R14 Uma Renamed', now: 'R11 Uma Waiting' },
+            { label: 'Nickname', was: 'r14uma', now: 'not set' },
+          ],
+          removes: 'Siren moves this person to the trash, where they can be restored.',
+        },
       ],
       links: [],
       dated: [],
@@ -299,13 +325,47 @@ describe('siren plan changes', () => {
     expect(h.out()).toContain(
       [
         'Changes collaborator "R11 Tess Waiting" (/collaborators/569)',
-        '    Renames them "R14 Tess Renamed"',
-        '    Already in Siren as deleted, so launch updates them and adds no one new.',
-        'Removes collaborator "R11 Uma Waiting" (/collaborators/570)',
-        '    Empties their nickname',
+        '    Full name   R11 Tess Waiting → R14 Tess Renamed',
+        '    Nickname    not set → r14tess',
+        '    Status      in the trash → active',
+        '    In the trash, and launch brings them back.',
+        'Removes collaborator "R14 Uma Renamed" (/collaborators/570)',
+        '    Full name   R14 Uma Renamed → R11 Uma Waiting',
+        '    Nickname    r14uma → not set',
+        '    Siren moves this person to the trash, where they can be restored.',
       ].join('\n'),
     );
-    expect(h.out()).not.toContain('now named');
+    expect(h.out()).not.toMatch(/now named|Renames them|in the plan/);
+  });
+
+  it('plan preview names a person by the name Siren holds, with the fields launch sets in DETAILS', async () => {
+    const report = {
+      ...CHANGES,
+      counts: { new: 0, changed: 1, removed: 0, existing: 0, dated: 0 },
+      records: [
+        {
+          kind: 'collaborator',
+          key: 'tess',
+          name: 'R14 Tess Renamed',
+          liveName: 'R11 Tess Waiting',
+          url: '/collaborators/569',
+          change: 'changed',
+          fields: [
+            { label: 'Full name', was: 'R11 Tess Waiting', now: 'R14 Tess Renamed' },
+            { label: 'Status', was: 'in the trash', now: 'active' },
+          ],
+          meta: [],
+        },
+      ],
+      links: [],
+      dated: [],
+      warnings: [],
+    };
+    const h = signedIn([reply(200, report)]);
+    expect(await h.run(['plan', 'preview', '7']), h.err()).toBe(0);
+    const out = h.out().replace(/\s+/g, ' ');
+    expect(out).toContain('R11 Tess Waiting');
+    expect(out).toContain('Full name: R11 Tess Waiting → R14 Tess Renamed; Status: in the trash → active');
   });
 
   it('names the key of each record that shares its name with another, and says so in a notice', async () => {

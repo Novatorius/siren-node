@@ -639,6 +639,21 @@ function metaLines(meta: string): string[] {
   return [`    ${warning}`, ...fixes.map((fix) => `      - ${fix}`)];
 }
 
+/** A field change as `Full name: R11 Tess Waiting → R14 Tess Renamed`, for a line that holds several. */
+export function fieldChange(field: Record<string, unknown>): string {
+  return `${say(field.label)}: ${say(field.was)} → ${say(field.now)}`;
+}
+
+/**
+ * A record's field changes, one a line, with the values lined up after the labels, such as
+ * `Full name   R11 Tess Waiting → R14 Tess Renamed` over `Status      in the trash → active` (round 14).
+ */
+export function fieldLines(fields: unknown, indent: string): string[] {
+  const list = rows(fields);
+  const width = Math.max(0, ...list.map((field) => say(field.label).length)) + 3;
+  return list.map((field) => `${indent}${say(field.label).padEnd(width)}${say(field.was)} → ${say(field.now)}`);
+}
+
 export function changeLines(report: PlanChanges): string[] {
   const lines = [`Plan${typeof report.planId === 'number' ? ` ${report.planId}` : ''}: ${say(report.name) || 'Untitled'}`];
   const counted = countsLine(report);
@@ -652,6 +667,7 @@ export function changeLines(report: PlanChanges): string[] {
     // A record Siren has goes by the name Siren holds, as the plan card names it. `name` is what the plan calls it: for a
     // person, the full name launch gives them. Plan 124 renamed person 569 and read "Changes collaborator "R14 Tess
     // Renamed", now named "R11 Tess Waiting"", backwards (round 14).
+    // A person's new full name is one of their fields, so only another record says what the plan calls it.
     const live = typeof record.liveName === 'string' && record.liveName !== '' && record.liveName !== name ? say(record.liveName) : undefined;
     const person = say(record.kind) === 'collaborator';
     let line = `${VERBS[say(record.change)] ?? 'Uses'} ${kindOf(record)} ${nameInQuotes(live ?? name)}`;
@@ -659,8 +675,7 @@ export function changeLines(report: PlanChanges): string[] {
     if (live !== undefined && !person) line += `, called "${name}" in the plan`;
     if (typeof record.url === 'string' && record.url !== '') line += ` (${say(record.url)})`;
     lines.push(line);
-    if (live !== undefined && person) lines.push(`    Renames them "${name}"`);
-    for (const field of rows(record.fields)) lines.push(`    ${say(field.label)}: ${say(field.was)} to ${say(field.now)}`);
+    lines.push(...fieldLines(record.fields, '    '));
     for (const meta of Array.isArray(record.meta) ? record.meta : []) if (typeof meta === 'string' && meta !== '') lines.push(...metaLines(say(meta)));
     if (typeof record.removes === 'string' && record.removes !== '') lines.push(`    ${say(record.removes)}`);
     lines.push(...emailLines(record.email, '    '));

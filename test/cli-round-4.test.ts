@@ -937,8 +937,8 @@ describe('three new server outputs read in full and wrapped (round 9)', () => {
     expect(lines.filter((line) => /^ {6}- (To send it once, |Or )/.test(line))).toHaveLength(3);
     expect(out.replace(/\s+- /g, ' ').replace(/\s+/g, ' ')).toContain(TWICE);
     // The changed email's fields, then the email as it will read.
-    expect(out.replace(/\s+/g, ' ')).toContain('Scope: Every program, distributor and group to Programs: Live crew bonus');
-    expect(out.replace(/\s+/g, ' ')).toContain('Subject: How is it going? to How is it going, {collaborator.nickname}?');
+    expect(out.replace(/\s+/g, ' ')).toContain('Scope Every program, distributor and group → Programs: Live crew bonus');
+    expect(out.replace(/\s+/g, ' ')).toContain('Subject How is it going? → How is it going, {collaborator.nickname}?');
     expect(out).toContain('      Subject: How is it going, Sam?');
   });
 
@@ -961,13 +961,13 @@ describe('three new server outputs read in full and wrapped (round 9)', () => {
       })
       .join(' ')
       .replace(/\s+/g, ' ');
-    expect(details).toContain('Scope: Every program, distributor and group to Programs: Live crew bonus; Subject: How is it going? to How is it going, {collaborator.nickname}?');
+    expect(details).toContain('Scope: Every program, distributor and group → Programs: Live crew bonus; Subject: How is it going? → How is it going, {collaborator.nickname}?');
     expect(details).toContain(TWICE);
     expect(out).toMatch(/Emails \(1\)\n {2}How is it going\?\n/);
     // Piped, DETAILS holds every word in one cell.
     const piped = signedIn([reply(200, REPORT), reply(200, plan({ id: 42, version: 2 }))]);
     expect(await piped.run(['plan', 'preview', '42']), piped.err()).toBe(0);
-    expect(piped.out()).toContain(`Scope: Every program, distributor and group to Programs: Live crew bonus; Subject: How is it going? to How is it going, {collaborator.nickname}?`);
+    expect(piped.out()).toContain(`Scope: Every program, distributor and group → Programs: Live crew bonus; Subject: How is it going? → How is it going, {collaborator.nickname}?`);
     expect(piped.out()).toContain(TWICE);
   });
 
@@ -1127,6 +1127,27 @@ describe('an import read names updated people and joins into what it made (round
     expect(out).not.toContain('Left the program');
     // Only the group Siren named by id alone needs a read.
     expect(h.paths()).toEqual(['GET /recipes/imports/job7f3a', 'GET /collaborator-groups/9']);
+  });
+
+  it('says when an update leaves someone in the trash, or changes their status, from the status Siren gives after (round 14)', async () => {
+    // Plan 128 merged person 570, in the trash, into Standard Affiliate, and its import read only "Updated person 570 · R11 Uma Waiting".
+    const job = importDetail({
+      created: {},
+      collaboratorResults: [
+        { key: 'uma', email: 'uma@example.com', outcome: 'updated', reason: null, notes: ["Still in the trash, so the places and coupons this gave them won't earn until someone restores them."], emailed: null, gained: { programIds: [11] }, id: 570, name: 'R11 Uma Waiting', status: 'deleted' },
+        { key: 'vic', email: 'vic@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: {}, id: 571, name: 'Vic Lane', status: 'deleted' },
+        { key: 'tess', email: 'tess@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: { statusBefore: 'deleted' }, id: 569, name: 'R14 Tess Renamed', status: 'active' },
+        { key: 'ana', email: 'ana@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: { statusBefore: 'active' }, id: 557, name: 'Ana Ortiz', status: 'pending' },
+        { key: 'zed', email: 'zed@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: { statusBefore: 'pending' }, id: 558, name: 'Zed Park', status: 'pending' },
+      ],
+      collaboratorSummary: { added: 0, updated: 5, skipped: 0, failed: 0, emailed: 0 },
+      tally: { made: 0, changed: 5, removed: 0 },
+    });
+    const h = signedIn([reply(200, job)]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    expect(h.out()).toMatch(
+      /Updated +person 570 · R11 Uma Waiting, stays in the trash, so what this gave them won't earn\n +person 571 · Vic Lane, stays in the trash\n +person 569 · R14 Tess Renamed, out of the trash\n +person 557 · Ana Ortiz, was active, now pending\n +person 558 · Zed Park, was pending\n/,
+    );
   });
 
   it('prints joins before leaves when an import does both', async () => {

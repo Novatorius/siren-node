@@ -4,7 +4,7 @@ import type { CommandInput } from '../context';
 import { styleFor } from '../style';
 import type { Style } from '../style';
 import { CliUsageError } from '../targets';
-import { changesNothing, changesOf, countsLine, datedWhen, emailLines, kindOf, nameKey, planIdOf, rows, sameNameNotices, say, sharedNames, wrapped } from './plans';
+import { changesNothing, changesOf, countsLine, datedWhen, emailLines, fieldChange, kindOf, nameKey, planIdOf, rows, sameNameNotices, say, sharedNames, wrapped } from './plans';
 
 /*
  * `siren plan preview <id>`: a plan's change report laid out to read at a
@@ -80,11 +80,12 @@ function kindTable(out: Style, records: readonly Row[]): string[] {
   const body = records.map((record) => [
     changeWord(record),
     say(record.key),
-    say(record.name),
+    // A record Siren has goes by the name it holds, as plan changes names it, and a new full name shows in DETAILS.
+    say(typeof record.liveName === 'string' && record.liveName !== '' ? record.liveName : record.name),
     idOf(record),
     // A changed record says what each field goes from and to, as plan changes does, then its other lines.
     [
-      ...rows(record.fields).map((field) => `${say(field.label)}: ${say(field.was)} to ${say(field.now)}`),
+      ...rows(record.fields).map(fieldChange),
       ...(Array.isArray(record.meta) ? record.meta : []).filter((meta): meta is string => typeof meta === 'string' && meta !== '').map(say),
     ].join('; '),
   ]);

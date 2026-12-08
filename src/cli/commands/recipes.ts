@@ -800,7 +800,20 @@ export function updatedRows(job: Pick<RecipeImport, 'collaboratorResults'>): Arr
   return rows.map((row, at) => {
     const gained = typeof row.gained === 'object' && row.gained !== null ? (row.gained as Record<string, unknown>) : {};
     const before = say(gained.statusBefore ?? '');
-    const status = before === '' ? '' : before === 'deleted' ? ', out of the trash' : `, was ${before}`;
+    // Siren gives the status the import left them with as `status` (round 14). A merge leaves someone in the trash, and
+    // the places it gave them earn nothing there, as plan 128 did to person 570.
+    const after = say(row.status ?? '');
+    const places = ['programIds', 'distributorIds', 'groupIds', 'coupons'].some((key) => Array.isArray(gained[key]) && (gained[key] as unknown[]).length > 0);
+    const status =
+      after === 'deleted' && (before === '' || before === 'deleted')
+        ? `, stays in the trash${places ? ", so what this gave them won't earn" : ''}`
+        : after === 'deleted'
+          ? `, was ${before}, now in the trash`
+          : before === ''
+            ? ''
+            : before === 'deleted'
+              ? `, out of the trash${after !== '' && after !== 'active' ? `, now ${after}` : ''}`
+              : `, was ${before}${after !== '' && after !== before ? `, now ${after}` : ''}`;
     const who = say(row.name ?? '') || say(row.email ?? '') || say(row.key ?? '');
     return [at === 0 ? 'Updated' : '', `${row.id === undefined || row.id === null ? 'person' : `person ${say(row.id)}`} · ${who}${status}`];
   });
