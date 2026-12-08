@@ -22,6 +22,11 @@ const KIND_ORDER = ['program', 'program_group', 'collaborator_group', 'collabora
 
 const CHANGE_WORDS: Readonly<Record<string, string>> = { new: 'new', changed: 'changed', removed: 'removed', existing: 'uses existing' };
 
+/** Wraps `text` after `lead`, its further lines starting with `indent`: a terminal's {@link Style.wrap}, or none. */
+type TreeWrap = (lead: string, text: string, indent: string) => string;
+
+const unwrapped: TreeWrap = (lead, text) => `${lead}${text}`;
+
 /** The characters a tree is drawn with. */
 interface TreeMarks {
   branch: string;
@@ -109,7 +114,7 @@ function nodeLabel(record: Row | undefined, key: string, shared: Set<string>, gi
  * under its parent with the link's label on the edge. A record whose
  * links already printed is named again, not drawn twice, so a loop ends.
  */
-export function connectionTrees(report: PlanChanges, marks: TreeMarks = BOXES): { trees: string[][]; loose: string[] } {
+export function connectionTrees(report: PlanChanges, marks: TreeMarks = BOXES, wrap: TreeWrap = unwrapped): { trees: string[][]; loose: string[] } {
   const records = rows(report.records);
   const shared = sharedNames(records);
   const byKey = new Map(records.filter((record) => say(record.key) !== '').map((record) => [say(record.key), record]));
@@ -131,14 +136,17 @@ export function connectionTrees(report: PlanChanges, marks: TreeMarks = BOXES): 
     children.forEach((child, at) => {
       const last = at === children.length - 1;
       const again = drawn.has(child.to) && (out.get(child.to) ?? []).length > 0;
-      lines.push(`${prefix}${last ? marks.last : marks.branch}${child.label} ${marks.arrow} ${nodeLabel(byKey.get(child.to), child.to, shared, given.get(child.to))}${again ? ', drawn above' : ''}`);
-      if (!again) grow(child.to, `${prefix}${last ? '   ' : marks.through}`, lines);
+      const below = `${prefix}${last ? '   ' : marks.through}`;
+      const text = `${child.label} ${marks.arrow} ${nodeLabel(byKey.get(child.to), child.to, shared, given.get(child.to))}${again ? ', drawn above' : ''}`;
+      // A wrapped line hangs under its own text, with the line down to its children drawn through it.
+      lines.push(...wrap(`${prefix}${last ? marks.last : marks.branch}`, text, `${below}${!again && (out.get(child.to) ?? []).length > 0 ? marks.through : '   '}`).split('\n'));
+      if (!again) grow(child.to, below, lines);
     });
   };
   // Roots first: records with links out and none in. Then whatever a loop left undrawn.
   for (const key of [...order.filter((key) => out.has(key) && !into.has(key)), ...order.filter((key) => out.has(key))]) {
     if (drawn.has(key)) continue;
-    const lines = [nodeLabel(byKey.get(key), key, shared, given.get(key))];
+    const lines = wrap('', nodeLabel(byKey.get(key), key, shared, given.get(key)), marks.through).split('\n');
     grow(key, '', lines);
     trees.push(lines);
   }
@@ -228,7 +236,7 @@ export async function planPreview(input: CommandInput): Promise<number> {
     lines.push('', heading(kindTitle(kind)), ...kindTable(out, records.filter((record) => say(record.kind) === kind)));
   }
 
-  const { trees, loose } = connectionTrees(report, marks);
+  const { trees, loose } = connectionTrees(report, marks, (lead, text, indent) => out.wrap(lead, text, indent));
   if (trees.length > 0) {
     lines.push('', heading('Connections'));
     trees.forEach((tree, at) => lines.push(...(at === 0 ? [] : ['']), ...tree));

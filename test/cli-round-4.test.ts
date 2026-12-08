@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SANDBOX_BASE_URL } from '../src/http';
 import { runCli } from '../src/cli/run';
+import { hanging } from '../src/cli/style';
 import { connectionTrees, mermaidOf } from '../src/cli/commands/plan-preview';
 import { datedWhen } from '../src/cli/commands/plans';
 import { emailRows, madeRows, progressLine } from '../src/cli/commands/recipes';
@@ -408,6 +409,27 @@ describe('a plan prints its links by name, never by key', () => {
     expect(chart).toContain('January Comeback bonus<br/>not in this plan');
     expect(chart).toContain('-->|"joining sends"|');
     expect(chart).not.toMatch(/\["(?:comeback|leftNote)</);
+  });
+
+  it('wraps a preview tree at the terminal width: hangs a long line under its own text, and draws the line down to its children through it', () => {
+    const wrap = (lead: string, text: string, indent: string) => hanging(lead, text, indent, 40);
+    const { trees } = connectionTrees(LINKED as never, undefined, wrap);
+    const lines = trees.flat();
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(40);
+    // Unwrapped, the same trees read word for word once each wrapped line rejoins its first.
+    const whole = connectionTrees(LINKED as never).trees.flat();
+    const strip = (line: string) => line.replace(/^[│├└─ ]+/, '');
+    expect(lines.map(strip).join(' ').replace(/\s+/g, ' ')).toBe(whole.map(strip).join(' ').replace(/\s+/g, ' '));
+    expect(lines.length).toBeGreaterThan(whole.length);
+    // Every line after a root's first starts with a tree mark or the bar down to the root's children.
+    for (const tree of trees) for (const line of tree.slice(1)) expect(line).toMatch(/^[│├└ ]/);
+  });
+
+  it('plan preview keeps every Connections line to 80 columns at a terminal', async () => {
+    const h = signedIn([reply(200, LINKED), reply(200, plan({ id: 51, version: 1 }))]);
+    expect(await runCli(['plan', 'preview', '51'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } })).toBe(0);
+    const out = h.out().replace(/\u001b\[[\d;]*m/g, '');
+    for (const line of out.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
   });
 });
 
