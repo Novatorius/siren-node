@@ -1498,8 +1498,8 @@ for any other key, naming it.
 
 The first table compares this SDK with the Siren PHP SDK's next release, which adds seven calls and
 the record scope list to PHP 0.3.0. The Node SDK carries every public method of that release under
-the same name, with one left out. It also has thirty-one methods the PHP SDK does not have yet, listed
-in the second table below.
+the same name, with one left out. The second table below lists the methods it has that the PHP SDK
+does not have yet.
 The first table lists each PHP method, its Node name, and how the two differ where they do.
 Across every record resource, Node throws `SirenError` before sending where PHP throws
 `InvalidArgumentException`, a list answers a `SirenList` with `estimatedCount` where PHP answers
@@ -1688,6 +1688,19 @@ gain each one under the same name. The `siren` command-line tool ships with this
 | `siren.recipes.exportSizes()` | `GET /recipes/export` | Counts the records in each section an export would hold. |
 | `siren.recipes.catalog()` | `GET /recipes/catalog` | Lists Beacon's ready-made recipes, with whether each fits the organization. |
 | `siren.recipes.fetch()` | `POST /recipes/fetch` | Reads the recipe a Beacon handoff token carries. |
+| `siren.recipes.schema()` | `GET /recipes/schema` | Says what a recipe takes on this Siren: each part, and with a part named, each field of its entries. |
+| `siren.plans.list()` | `GET /plans` | Lists the organization's saved plans, without their recipes. |
+| `siren.plans.create()` | `POST /plans` | Saves a new plan, empty or holding a recipe. |
+| `siren.plans.get()` | `GET /plans/{id}` | Reads one plan with its recipe and version. |
+| `siren.plans.update()` | `PUT /plans/{id}` | Renames a plan or replaces its recipe, at the version the caller read. |
+| `siren.plans.delete()` | `DELETE /plans/{id}` | Deletes a saved plan. |
+| `siren.plans.merge()` | `POST /plans/{id}/merge` | Merges a recipe into a plan. Throws `NeedsInputError` with Siren's questions when it needs answers. |
+| `siren.plans.mergeWithAnswers()` | `POST /plans/{id}/merge` | Merges, asking a function you pass for each round of answers, up to 12 rounds. |
+| `siren.plans.changes()` | `GET /plans/{id}/changes` | Says what launching the plan would do to each record. |
+| `siren.plans.simulate()` | `POST /plans/{id}/simulate` | Runs a scenario against the plan's recipe and keeps nothing. `{ at }` judges the plan's schedules at a moment, `now` or a date-time with a time zone. |
+| `siren.plans.launch()` | `POST /plans/{id}/launch` | Applies the plan as one recipe import and deletes the plan. |
+| `siren.plans.undo()` | `POST /plans/{id}/undo` | Saves a new draft plan that undoes what launching plan `id` made and changed, with Siren's notices. It works after the launch deleted the plan. |
+| `siren.plans.undoImport()` | `POST /recipes/imports/{jobId}/undo` | Saves the same draft undo plan, starting from one recipe import, a launched plan's or a recipe's applied straight. |
 
 ## Storefront module (browser)
 
@@ -2220,6 +2233,7 @@ siren apps requests --follow         # watch what Siren sends and what comes bac
 | `siren signup` | Makes an organization and logs you in. It asks for the organization's name, your email, the terms and a password, or takes `--org-name`, `--email`, `--accept-terms` and `--password-stdin`. |
 | `siren login` | Logs you in by a code you approve in the browser: it opens the dashboard's approval page, prints the code, the link and the Siren it polls in case the browser does not open, and waits up to 15 minutes. It opens no page on another host than the Siren it logs in to, except the dashboard beside a Siren Cloud API, and no plain http page off this machine. It logs in you, not one organization, and keeps every organization you belong to. `--password` or `--password-stdin` logs in with your email and password instead, on a machine with no browser. On a Siren with no browser login yet, it says so in one line and asks for your email and password in the same run. It needs no `--live` on a live Siren, since logging in changes nothing there. The commands after it talk to the Siren it logged in to, unless `--base-url`, `--sandbox` or `SIREN_BASE_URL` names another. |
 | `siren whoami` | Prints which credential the commands use, who it acts as, the organization and role, and the Siren and whether it is live. With `SIREN_TOKEN` set it names the token and asks Siren about it. Otherwise it reads the session file, sends nothing, and exits 1 when you are signed out. `--json` prints the same for a script, with `source` set to `SIREN_TOKEN` or `session`. |
+| `siren docs get <slug>` | Prints one page of Siren's documentation as Markdown. The slug is the part of the page's address after `https://www.sirenaffiliates.com/documentation/`, such as `general/what-is-a-collaborator`, and the whole address works too. Siren has no list of its pages, so find one on that site. `--json` prints Siren's whole answer. |
 | `siren logout` | Signs out and forgets the session on this machine, even when Siren refuses. A session made when the Siren was the other edition is forgotten here and its tokens are not sent. |
 | `siren orgs` | Lists your organizations as a table, and marks the one `--org`, `SIREN_ORG` or the app file picks. `--json` prints them. |
 | `siren apps init` | Writes siren.app.json, a Siren recipe for one app, with one Post-conversion action, a description that says it is a recipe, and a `$schema` your editor completes from, asks which organization the app belongs to when you have several and writes it as `org`, adds `.env.sandbox`, `.env.live` and `.env.*.tmp` to .gitignore, and never overwrites a file. |
@@ -2241,6 +2255,7 @@ siren apps requests --follow         # watch what Siren sends and what comes bac
 | `siren apps add-key <key>` | Makes a key for an app that holds none and writes it as `SIREN_API_KEY` where apply wrote the first, or beside the file named by `--app-file`. The key holds no scopes until the next `siren apps apply`. |
 | `siren apps on <key>` and `siren apps off <key>` | Turn the app on or off, and say what that means: an app that is off gets nothing from Siren until `siren apps on <key>`. |
 | `siren apps delete <key> --yes` | Deletes the app and revokes its key. When records still use it, it names them, and the command to turn the app off while it is on, or that those records must change once it is already off. |
+| Deleting anything | Every delete takes `--yes`, which skips any question and is the yes a script gives with no terminal. A record delete, `siren delete <path>` and `siren plan delete <id>` also take `--confirm <id>`, the id again, and a wrong id deletes nothing. |
 | `siren listen --forward-to localhost:8787/siren` | On a sandbox, sends the app's asks, tells and events to a handler on this machine while it runs, so the app needs no public address. Siren signs each one with the app's own secret, and the handler's reply goes back to Siren as the delivery's result. Ctrl-C stops it with exit code 130, and Siren sends to the app's address again. An app with no url gets its signing secret in `.env.sandbox` the first time. A live Siren takes no listen session, so the command refuses a live target and names `siren login --sandbox`. |
 | `siren logs tail` | Prints what happens in the organization as it happens, one line each: app requests and each status change, deliveries to an app's address, webhook deliveries, events and API calls, with the time, type, summary, status and how long it took. A failed or refused entry shows its reason and the command that shows more. `--app`, `--feature`, `--status ok,failed,refused`, `--type request,delivery,webhook,event,api`, `--method`, `--path` and `--source dashboard,api_key,app,cli,site` narrow it. `--since 10m` starts back in time, up to 7 days, `--limit <n>` stops after n entries, `--expand` shows each entry's body, and `--json` prints one JSON object a line. Siren sets how often it asks, about once a second. Ctrl-C exits 130. |
 | `siren apps test <key>` | Sends the app's address one signed `webhook.test` delivery and prints the HTTP status it answered. A delivery that did not arrive exits 1 with the status and the error. A live organization needs `--live`. |
@@ -2250,14 +2265,19 @@ siren apps requests --follow         # watch what Siren sends and what comes bac
 | `siren simulate [<scenario.json\|->]` | Runs a scenario through the organization's own setup on `POST /simulations/scenario`, keeps nothing, and prints the transaction line by line, what each program counted, conversions, obligations, why and what was skipped, and each share of a pot when a period closes. It takes Beacon's scenario document, `{recipe?, actions}`, or writes one from `--referred-by`, `--direct`, `--coupon`, `--line` and `--close`. A line's `price` is a whole number in the currency's smallest unit, so `--line "sku=TEE qty=2 price=2500"` is two at $25.00. `--print-scenario` prints that document and runs nothing. It never picks who referred a transaction. `--json` prints Siren's whole result. A Siren without the scenario route runs a referred transaction on its older `POST /simulations/sale` and refuses anything else. It changes nothing, so a live organization needs no `--live`. |
 | `siren sandbox create --from <org>` | Copies a live organization's setup into a new sandbox organization: apps and their features, programs, groups and settings. Collaborators, keys and secrets stay on the live Siren, and the sandbox makes its own keys and secrets without printing them. `--live-url` names the live Siren when you keep more than one live session. Each copied app has no address, so no sandbox ask reaches the live app's server. Run `siren listen` or set a url to take them. Before it makes anything, it asks the sandbox to check the setup, and a field Siren would refuse stops the copy with that field and Siren's reason, so you fix it on the live organization and run it again. Your session keeps its organization, so the next commands name the new one with `--org`. |
 | `siren sandbox list` | Lists your organizations on the sandbox and the live organization each copy came from. |
-| `siren sandbox reset` | Clears the sandbox organization's conversions, obligations, transactions, payouts, requests and deliveries, and keeps its setup. You type the organization's slug to confirm, or pass `--confirm <slug>` with no terminal. |
+| `siren sandbox reset` | Clears the sandbox organization's conversions, obligations, transactions, payouts, requests and deliveries, and keeps its setup. You type the organization's slug to confirm. With no terminal, `--yes` is the yes, and `--confirm <slug>` still works. |
 | `siren sandbox inbox [<number>]` | Lists the emails the sandbox caught for the organization, newest first, or shows one with its text. |
-| `siren seed` | Fills the sandbox organization with sample test transactions spread back over past months: `--sales` up to 200, `--collaborators` up to 25 and `--months` up to 6. It makes sample collaborators when the organization has too few. Siren never pays test transactions or counts them in reports. |
-| `siren recipe check <json\|file\|->` | Checks what a recipe would make and writes nothing. It takes inline JSON, a file path, or standard input. |
-| `siren recipe apply <json\|file\|->` | Checks and applies a recipe. `--dry-run` runs the same check and sends no write. `--again`, `--copy`, `--var` and `--no-wait` keep their existing behavior. |
-| `siren recipe imports list` and `siren recipe imports get <importId>` | List recent imports or show one import. |
-| `siren recipe export [selectors]` | Prints the organization's setup as a recipe. Select one program, program group, collaborator, collaborator group, or distributor with its matching flag. |
-| `siren recipe catalog [id]` | Lists Beacon's ready-made recipes or prints one to save, edit and apply. |
+| `siren seed` | Fills the sandbox organization with sample test transactions spread back over past months: `--transactions` up to 200, `--collaborators` up to 25 and `--months` up to 6. It makes sample collaborators when the organization has too few. Siren never pays test transactions or counts them in reports. |
+| `siren recipe preview <json\|file\|->` | Takes inline JSON, a file path, or `-` for standard input. Says what a recipe would make in the organization, and writes nothing. When the organization already has programs, groups or distributors with the recipe's names, it warns that applying makes copies, since Siren makes those again on every apply, and offers the list before apply. Siren checks it as apply does, so each problem prints at its path, and a plan or store integration the recipe needs is named in plain words. `-` reads the recipe from standard input. |
+| `siren recipe check <json\|file\|->` | The same as `siren recipe preview`. |
+| `siren recipe apply <json\|file\|->` | Previews the recipe, asks for the id of each record it uses but doesn't make (`--var key=<id>` names them), asks before applying (`--yes` skips that), then follows the import with a progress line to its end. It sends an import key made from the recipe's content, so Siren applies the same recipe once and a retry never imports it twice. `--again` applies it again as an update. `--no-wait` prints the import id and stops. `--dry-run` runs the same check as preview and sends no write. |
+| `siren recipe status <importId>` | Shows one import: how far each section got, what it made and removed, who joined records the organization had, the people added, updated, skipped and failed, and each failure. For an import a plan launched it names the plan, and once complete it gives the `siren recipe undo` command and what it does. |
+| `siren recipe imports` | Lists the organization's recent imports, newest first. |
+| `siren recipe undo <importId>` | Undoes, rolls back or reverses one import: saves a new draft plan that undoes what the import made and changed, then prints it as `siren plan undo` does. It works for an import a plan launched and for a recipe applied straight, and needs no `--live`, since nothing changes until that plan launches. |
+| `siren recipe export [--include <sections>] [selectors]` | Prints the organization's setup as a recipe on standard output, and names what it left out, such as drafts, on standard error. Select one program, program group, collaborator, collaborator group, or distributor with its matching flag. |
+| `siren recipe catalog` and `siren recipe show <id>` | List Beacon's ready-made recipes with whether each fits the organization's store and plan, and print one to save, edit and apply. |
+| `siren recipe schema [<part>]` | Says what a recipe takes on this Siren: each part, such as `programs`, with what it is for. Name a part for each field its entries take, with Siren's whole description, the values a field takes, and which fields an entry needs. Where Siren describes a field's values, such as a distributor's resolver, pool source and metric types, a table under the fields lists each value with what it does, so `siren recipe schema distributors` shows which pool source to pick. A Siren too old to answer is pointed at `siren recipe export`, a worked example. |
+| `siren recipe fetch <token\|link>` | Prints the recipe a Beacon handoff carries. |
 
 An API key needs `recipes:read` to check, export or browse the catalog, and `recipes:apply` to
 apply. A recipe file
@@ -2287,6 +2307,56 @@ it as `url`. The app's address is the API's own host, with `api.` read as `app.`
 `api.sirenaffiliates.com` links to `app.sirenaffiliates.com`. Set `SIREN_DASHBOARD_URL` when Siren's
 app lives elsewhere. `SIREN_APP_URL` is your own app's address in siren.app.json, so links never read
 it.
+### Plans
+
+A plan is a setup change saved as a recipe. Nothing in the organization changes until it launches,
+so you can merge recipes into it, read what it would change and simulate a sale against it first.
+The commands mirror `wp siren plan` in the WordPress plugin, and `siren plans` is another name for
+`siren plan`, as `siren recipes` is for `siren recipe`.
+
+A plan also changes, removes or undoes what is already there. An entry that names an existing
+record by `targetId` takes `changes`, or `remove: true`, in place of a definition. Programs,
+program groups, distributors, collaborator groups, condition sets, enrollers and notifications
+allow it, and `siren recipe schema` lists them for your Siren. To undo an import as one reviewable
+change, save a plan like this one and launch it:
+
+```json
+{
+  "version": 1,
+  "name": "Undo the spring launch",
+  "description": "Removes the spring program and switches its email off.",
+  "programs": { "spring": { "targetId": 142, "remove": true } },
+  "notifications": { "springWelcome": { "targetId": 3, "changes": { "enabled": false } } }
+}
+```
+
+| Command | What it does |
+|---|---|
+| `siren plan list` | Lists the saved plans, each with its id, name and version. |
+| `siren plan create [<file\|->] [--name <name>]` | Saves a new plan, empty or holding a recipe from a file, standard input or `--catalog <slug>`. The recipe's own `name` and `description` name the plan when `--name` and `--description` are left out, so `--name` is needed only when the recipe has none. |
+| `siren plan get <id>` | Shows one plan, its version and how many records each part of its recipe holds. `--json` prints the recipe too. |
+| `siren plan update <id> [<file\|->]` | Renames a plan, changes its description, or replaces its recipe. |
+| `siren plan merge <id> [<file\|->]` | Merges a recipe from a file, standard input or `--catalog <slug>` into the plan. When Siren needs answers first, a terminal asks each question in turn. With no terminal it prints the questions and the `--answer key=value` flags that answer them, and exits 2 with nothing merged. |
+| `siren plan changes <id>` | Says what launching the plan would do to each record, in words: what it makes, changes, removes and uses, what happens on a date, how the records connect, and anything that stops a launch. Under each email it prints the email as it would arrive, with its subject, preview line and text, from the sample Siren draws, and names the merge tags that show sample values. `siren plan preview` lists the same emails under Emails. |
+| `siren plan preview <id>` | Lays out the same report to read at a glance: a table for each kind of record, the links drawn as trees, the records nothing links to, the dates in order, then what Siren flags. `--format mermaid` prints the links as a Mermaid flowchart to paste into docs, and `--ascii` draws the trees with plain characters, as a terminal that isn't UTF-8 gets. |
+| `siren plan simulate <id>` | Runs a sale, or a scenario file, against the plan's recipe, keeps nothing, and says what it would pay and why. `--referred-by` takes a person by their key in the plan's recipe, or one the organization has, and the rest of the flags are `siren simulate`'s. Without `--at`, every program the plan makes counts as switched on. `--at now` or `--at 2027-03-01T00:00:00Z` judges the plan's schedules at that moment, so a program that isn't on yet pays nothing. Siren's steps give each date in the organization's time zone, and `--json` carries the moment it judged at, in UTC. |
+| `siren plan launch <id>` | Shows the changes, asks, and launches the plan at the version shown, then follows the import to its end and lists what it made. Siren deletes the plan. `--yes` needs `--version`, so a script launches only the plan it checked. `--dry-run` launches nothing. |
+| `siren plan undo <id>` | Saves a new draft plan that undoes what launching plan `id` made and changed, prints Siren's notices and what launching it would change, then the `siren plan launch <new> --version 1` line. It works after the launch deleted the plan, and needs no `--live`, since nothing changes until that launch. `siren recipe imports` lists the launches. `--json` prints the new plan as Siren sent it. |
+| `siren plan delete <id>` | Deletes a saved plan, after asking. `--yes` skips the question. |
+
+update, merge and launch name the version you read with `--version`, and Siren refuses one that
+someone moved on. update and merge read the plan's version now when you leave it out. A plan only
+holds changes until it launches, so create, update and merge need no `--live`, even on a live
+organization. launch and delete do. In code, `siren.plans`
+makes the same calls, and `mergeWithAnswers()` runs the question loop with a function you pass:
+
+```ts
+const plan = await siren.plans.create({ name: 'Spring partners' });
+const merged = await siren.plans.mergeWithAnswers(plan.id, recipe, { version: plan.version }, (questions) =>
+  Object.fromEntries(questions.map((question) => [question.key, question.options?.[0]?.value])),
+);
+const changes = await siren.plans.changes(merged.id);
+```
 
 ### Condition sets and enrollers
 
@@ -2334,7 +2404,10 @@ A list, such as `siren programs list`, comes newest first where Siren's route ta
 dates read as `Today 13:58`, `Nov 24 19:58` or `Mar 2, 2025`. Through a pipe, standard output holds
 the table alone, and the count, Next and tips go to standard error. `--ids` prints one id a line,
 such as `siren programs list --ids --all`. `--fields id,name,status` shows only those fields, in the
-table and in `--json`, and asks Siren for them where the route takes `fields`.
+table and in `--json`, and asks Siren for them where the route takes `fields`. Every list's `--json`,
+`siren plan list`, `siren orgs` and the `siren apps` lists among them, puts its rows under `items`, with paging and the rest of Siren's answer beside them, even where
+Siren names the rows otherwise, as `siren notifications list` does with `rules`, or sends a bare
+array. `siren get <path> --json` prints Siren's answer as it came.
 
 When Siren refuses a request's fields, every command prints one row a field under what was
 refused, such as `email  must be a valid email address of 254 characters or fewer`. A field with
@@ -2396,7 +2469,8 @@ session made when it was the other, so a sandbox session never reaches a Siren t
 The session lives in credentials.json in `SIREN_CONFIG_DIR`, else your config folder's `siren` folder,
 readable by you alone. It never holds your password, an app's key or its secret. The first time you
 run the tool in a terminal it plays Siren's logo animation, under three seconds, with its text printed at once beside it. It plays once per machine, `siren` alone included, so every later run answers at once. Any key skips it, and it never
-plays under `--quiet`, `--json`, `NO_COLOR`, `CI` or a pipe. The tool answers 0
+plays under `--quiet`, `--json`, `NO_COLOR`, `CI` or a pipe. `--quiet`, or `-q`, also drops the Next
+steps and hints, and prints the result alone. The tool answers 0
 when it did what you asked, 1 when Siren or the tool refused, and 2 for a command line it cannot
 read.
 
@@ -2491,7 +2565,9 @@ example, carry no `statusCode`:
 | `NotFoundError` | The requested resource does not exist (404) |
 | `BadRequestError` | Malformed request or failed validation (400). `fieldErrors` lists each broken rule |
 | `ValidationError` | Request payload failed validation on a route that answers 422 |
+| `NeedsInputError` | A plan merge needs answers first (422, `code` `needs_input`). `questions` holds what Siren asks, each with its `key`. Extends `ValidationError` |
 | `ConflictError` | Conflicting state, e.g. a duplicate (409) |
+| `PlanChangedError` | Someone saved the plan after the version the call named (409, `code` `plan_changed`). Read the plan again. Extends `ConflictError` |
 | `CodeConflictError` | Someone already holds the tracking or coupon code (409, `code` `code_held`). `conflictingCode` and `type` name it. Raised by a resource that assigns codes. Extends `ConflictError` |
 | `HoldConflictError` | Siren refused a store credit hold (409). `reason` is `no_credit`, `token_in_use` or `null` (`HoldConflictReason`). Raised by a resource that places holds. Extends `ConflictError` |
 | `RateLimitError` | Rate limit exceeded (429); honors `Retry-After` |

@@ -132,7 +132,7 @@ describe('review round 3, C3-12: the lean cuts', () => {
     expect(h.err().split('1 conversion\n').at(-1)).not.toContain('--all');
   });
 
-  it("recipes catalog with Beacon down says the two sentences that carry it", async () => {
+  it("recipe catalog with Beacon down says the two sentences that carry it", async () => {
     const h = harness([reply(502, { error: { message: 'Could not load recipes from Beacon.', context: { type: 'BEACON_UNAVAILABLE' } } })]);
     h.signedIn();
     expect(await h.run(['recipe', 'catalog'])).toBe(1);

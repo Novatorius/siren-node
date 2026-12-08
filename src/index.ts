@@ -42,9 +42,11 @@ export {
   PolicyError,
   NotFoundError,
   ConflictError,
+  PlanChangedError,
   CodeConflictError,
   HoldConflictError,
   ValidationError,
+  NeedsInputError,
   RateLimitError,
   ApiError,
   UnexpectedResponseError,
@@ -53,7 +55,7 @@ export {
   AppHandlerError,
   AppSlowTellError,
 } from './errors';
-export type { SirenErrorDetails, FailedValidation } from './errors';
+export type { SirenErrorDetails, FailedValidation, PlanQuestion } from './errors';
 export type {
   SirenOptions,
   SirenBaseOptions,
@@ -162,6 +164,26 @@ export {
 } from './resources/apps';
 
 export { Siren as default } from './client';
+export { PlansResource } from './resources/plans';
+export type {
+  Plan,
+  PlanSummary,
+  CreatePlanParams,
+  UpdatePlanParams,
+  MergePlanParams,
+  PlanChanges,
+  PlanEmailForecast,
+  PlanEmailForecastRow,
+  PlanEmailForecastGroup,
+  PlanEmailPerson,
+  PlanChangeRecord,
+  PlanChangeNote,
+  PlanScenario,
+  PlanSimulateOptions,
+  PlanLaunch,
+  PlanUndo,
+  PlanAnswerer,
+} from './resources/plans';
 export { RecipesResource, recipeProblems } from './resources/recipes';
 export type {
   Recipe,
@@ -177,6 +199,10 @@ export type {
   RecipePreviewOptions,
   RecipePreviewSample,
   RecipePreviewSection,
+  RecipeSchemaField,
+  RecipeSchemaGuide,
+  RecipeSchemaPart,
+  RecipeSchemaPlanLimit,
   RecipeProblem,
   RecipeSource,
   RecipeVariable,

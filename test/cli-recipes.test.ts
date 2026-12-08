@@ -97,6 +97,32 @@ describe('siren recipe check', () => {
     expect(h.err()).not.toContain('not allowed');
   });
 
+  // UAT round 2 on PR 1300, verbatim: Siren refused the members a group reference held, and the tool named targetId,
+  // from the bundled schema, which had no references.
+  it("names the keys Siren refused, not the ones the bundled schema doesn't know", async () => {
+    const recipe = { version: 1, name: 'ref check', description: 'x', collaborators: { lena: { email: 'lena@stockists.example', fullName: 'Lena Ortiz' } }, collaboratorGroups: { wholesale: { targetId: 1, members: [{ collaboratorKey: 'lena' }] } } };
+    const errors = [
+      { path: 'collaboratorGroups.wholesale', message: 'Additional object properties are not allowed: ["members"]' },
+      { path: 'collaborators.lena', message: 'The required properties (["status"]) are missing' },
+    ];
+    const h = harness([reply(422, { error: { message: 'Recipe validation failed.', context: { type: 'RECIPE_VALIDATION_FAILED', errors } } })]);
+    h.signedIn();
+    h.write(FILE, JSON.stringify(recipe));
+    expect(await h.run(['recipes', 'preview', FILE])).toBe(1);
+    expect(h.err()).toContain('collaboratorGroups.wholesale: wholesale takes no members.');
+    expect(h.err()).not.toContain('targetId');
+    expect(h.err()).toContain('collaborators.lena: lena needs status.');
+  });
+
+  it('keeps a lone unknown-key problem the bundled schema thinks is fine, in Siren\'s words', async () => {
+    const errors = [{ path: 'programs.gold', message: 'Additional object properties are not allowed: ["name"]' }];
+    const h = harness([reply(422, { error: { message: 'Recipe validation failed.', context: { type: 'RECIPE_VALIDATION_FAILED', errors } } })]);
+    h.signedIn();
+    h.write(FILE, JSON.stringify(RECIPE));
+    expect(await h.run(['recipes', 'preview', FILE])).toBe(1);
+    expect(h.err()).toContain('programs.gold: gold takes no name.');
+  });
+
   it('reads the recipe from standard input with -', async () => {
     const h = harness([previewed, noPrograms], { stdin: JSON.stringify(RECIPE) });
     h.signedIn();
@@ -229,7 +255,7 @@ describe('siren recipe apply', () => {
     expect(await h.run(['recipe', 'apply', FILE, '--yes'])).toBe(1);
     expect(h.err()).toContain(`${FILE} is applied in Acme (3), sandbox already.`);
     // Review round 2, C2-10 (Source 16956): it named --again "as an update", which then refused to copy. No record here shares a name, so --again alone applies it.
-    expect(h.err()).toContain('siren recipe imports get job11 shows that import.');
+    expect(h.err()).toContain('siren recipe status job11 shows that import.');
     expect(h.err()).toContain(`Run siren recipe apply ${FILE} --again --yes to apply it again, which makes its records anew.`);
     expect(h.err()).not.toContain('update');
   });
@@ -263,14 +289,14 @@ describe('siren recipe apply', () => {
     expect(await h.run(['recipe', 'apply', FILE, '--yes', '--no-wait']), h.err()).toBe(0);
     expect(h.paths()).toEqual(['POST /recipes/preview', 'GET /programs', 'POST /recipes/apply']);
     expect(h.out()).toContain('Started importing launch.recipe.json as job7f3a.');
-    expect(h.out()).toContain('siren recipe imports get job7f3a');
+    expect(h.out()).toContain('siren recipe status job7f3a');
   });
 
   it('stops watching on Ctrl-C with 130, and says the import goes on', async () => {
     const h = withFile([previewed, noPrograms, reply(202, { success: true, ...importDetail({ status: 'processing' }) })], { onSleep: (_count, abort) => abort() });
     expect(await h.run(['recipe', 'apply', FILE, '--yes'])).toBe(130);
     expect(h.err()).toContain('The import goes on.');
-    expect(h.err()).toContain('siren recipe imports get job7f3a');
+    expect(h.err()).toContain('siren recipe status job7f3a');
   });
 
   it('lists each person who failed, and exits 1', async () => {
@@ -282,19 +308,32 @@ describe('siren recipe apply', () => {
   });
 });
 
-describe('siren recipe imports get, imports, export, catalog, show and fetch', () => {
+describe('siren recipe status, imports, export, catalog, show and fetch', () => {
   it('status shows the progress line of an import still running', async () => {
     const h = harness([reply(200, { success: true, ...importDetail({ status: 'processing', processedItems: 1, perStanzaProcessed: { programs: 1, collaborators: 0 } }) })]);
     h.signedIn();
-    expect(await h.run(['recipe', 'imports', 'get', 'job7f3a']), h.err()).toBe(0);
+    expect(await h.run(['recipe', 'status', 'job7f3a']), h.err()).toBe(0);
     expect(h.out()).toContain('Import job7f3a is processing.');
     expect(h.out()).toContain('Programs 1/1 · People 0/1');
+  });
+
+  it('runs recipes status as recipe status, since recipes is the family\'s other spelling', async () => {
+    // The plans line spelled the family `siren recipes` before it joined the singular nouns, so docs and agents that learned
+    // that spelling still reach the same command. Help lists only `recipe`.
+    const h = harness([reply(200, { success: true, ...importDetail({ status: 'processing', processedItems: 1, perStanzaProcessed: { programs: 1, collaborators: 0 } }) })]);
+    h.signedIn();
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    expect(h.out()).toContain('Import job7f3a is processing.');
+    expect(h.paths()).toEqual(['GET /recipes/imports/job7f3a']);
+    const help = harness([]);
+    expect(await help.run(['--help'])).toBe(0);
+    expect(help.out()).not.toMatch(/^ {2}recipes /m);
   });
 
   it('imports lists the newest first, with --limit sent to Siren', async () => {
     const h = harness([reply(200, { success: true, items: [importDetail()] })]);
     h.signedIn();
-    expect(await h.run(['recipe', 'imports', 'list', '--limit', '5']), h.err()).toBe(0);
+    expect(await h.run(['recipe', 'imports', '--limit', '5']), h.err()).toBe(0);
     expect(new URL(recipeRequests(h)[0]!.url).searchParams.get('limit')).toBe('5');
     expect(h.out()).toContain('job7f3a');
     expect(h.out()).toContain(FILE);
@@ -303,7 +342,32 @@ describe('siren recipe imports get, imports, export, catalog, show and fetch', (
     // Through a pipe, standard output holds the table alone, and the hint goes to standard error (review of PR 94).
     expect(h.out().split('\n')[0]).toMatch(/^ID\tSTARTED/);
     expect(h.out()).not.toContain('shows one');
-    expect(h.err()).toContain('siren recipe imports get job7f3a shows one.');
+    expect(h.err()).toContain('siren recipe status job7f3a shows one.');
+  });
+
+  it('export names on standard error what it changed to fit a recipe, such as a sorter Siren lacks', async () => {
+    // Live check of b48c77fdb6 (2026-12-08): Siren sent notices and the CLI dropped them.
+    const message = "This group sorts by 'random', which isn't a sorter Siren has, so Siren ran its programs in the order it read them. The recipe names oldestBindingWins, which runs the oldest binding first.";
+    const h = harness([reply(200, { success: true, recipe: RECIPE, skipped: {}, notices: { programGroups: [{ id: 1, name: 'Seasonal', message }], programs: 'not a list' } })]);
+    h.signedIn();
+    expect(await h.run(['recipes', 'export']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toEqual(RECIPE);
+    expect(h.err()).toContain(`Changed in the recipe, program group "Seasonal" (1): ${message}\n`);
+    expect(h.err()).not.toContain('not a list');
+  });
+
+  it('export says why it left each record out, in the sentence Siren gives, and keeps the code from an older Siren', async () => {
+    // Round 4 (Source 18169): the left-out list read `1 enroller (settings_name_records)`. Siren now sends `why` beside the code (b6c04e4bb4).
+    const skipped = {
+      enrollers: [{ id: 12, name: 'Win back', reason: 'condition_set_left_out', why: 'The condition set it starts from is left out of this export, or no longer exists.' }],
+      programs: [{ id: 9, name: 'Draft', reason: 'draft' }],
+    };
+    const h = harness([reply(200, { success: true, recipe: RECIPE, skipped })]);
+    h.signedIn();
+    expect(await h.run(['recipes', 'export']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toEqual(RECIPE);
+    expect(h.err()).toContain('Left out of the recipe: 1 enroller and 1 program (draft).\n  enroller "Win back" (12): The condition set it starts from is left out of this export, or no longer exists.\n');
+    expect(h.err()).not.toContain('condition_set_left_out');
   });
 
   it('export prints the recipe alone on standard output, and what it left out on standard error', async () => {
@@ -319,17 +383,30 @@ describe('siren recipe imports get, imports, export, catalog, show and fetch', (
     expect(h.err().indexOf('Reading the setup of Acme (3), sandbox (programs, collaborators)...')).toBe(0);
   });
 
+  it('sends a section the bundled schema lacks, and refuses it only when Siren leaves it out too', async () => {
+    const h = harness([reply(200, { success: true, recipe: { ...RECIPE, conditionSets: {} }, skipped: {} })]);
+    h.signedIn();
+    expect(await h.run(['recipes', 'export', '--include', 'programs,conditionSets']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toHaveProperty('conditionSets');
+    const missing = harness([reply(200, { success: true, recipe: RECIPE, skipped: {} })]);
+    missing.signedIn();
+    expect(await missing.run(['recipes', 'export', '--include', 'programs,enrolments'])).toBe(1);
+    expect(missing.out()).toBe('');
+    expect(missing.err()).toContain("enrolments isn't a section of a recipe on this Siren");
+    expect(missing.err()).toContain('siren recipe export --sizes');
+  });
+
   it('imports names the zone in a terminal, and --json gives each time with its offset (review round 2, C2-11)', async () => {
     const zoneless = { ...importDetail(), dateCreated: '2026-11-28 17:08:17' };
     const h = harness([reply(200, { success: true, items: [zoneless] })], { env: { TZ: 'America/New_York' } });
     h.signedIn();
-    expect(await runCli(['recipe', 'imports', 'list'], tty(h)), h.err()).toBe(0);
+    expect(await runCli(['recipe', 'imports'], tty(h)), h.err()).toBe(0);
     expect(strip(h.out())).toContain('STARTED (EST)');
     expect(strip(h.out())).toMatch(/Nov 28 12:08|Today 12:08/);
     const json = harness([reply(200, { success: true, items: [zoneless] })]);
     json.signedIn();
-    expect(await json.run(['recipe', 'imports', 'list', '--json']), json.err()).toBe(0);
-    expect(JSON.parse(json.out())[0].dateCreated).toBe('2026-11-28T17:08:17+00:00');
+    expect(await json.run(['recipes', 'imports', '--json']), json.err()).toBe(0);
+    expect(JSON.parse(json.out()).items[0].dateCreated).toBe('2026-11-28T17:08:17+00:00');
   });
 
   it('export draws a spinner on standard error in a terminal while Siren reads (review round 2, C2-13)', async () => {
@@ -359,7 +436,7 @@ describe('siren recipe imports get, imports, export, catalog, show and fetch', (
     expect(h.out()).toContain('introduce-and-close');
     expect(h.out()).not.toContain('FITS');
     expect(h.out()).not.toContain('undefined');
-    expect(h.err()).toContain('siren recipe catalog introduce-and-close > recipe.json');
+    expect(h.err()).toContain('siren recipe show introduce-and-close > recipe.json');
     let before = h.out().length;
     expect(await h.run(['recipe', 'catalog', '542']), h.err()).toBe(0);
     expect(JSON.parse(h.out().slice(before))).toEqual(RECIPE);
@@ -509,6 +586,27 @@ describe('siren recipe check of a recipe whose records this organization already
     expect(h.err()).not.toContain('<field>');
     expect(h.err()).toContain('siren recipe apply setup.json --again --copy');
     expect(h.err()).not.toMatch(/siren recipe apply setup\.json +apply/);
+  });
+
+  // Source 18167: an export's forms were refused at their own addresses, so it couldn't go back into its own organization.
+  it('counts a form whose address this organization has as a copy, as it counts a program', async () => {
+    const recipe = { ...recorded.exported, applicationForms: { applicationForm_1: { name: 'Partner application', slug: 'partner-application', programs: [] }, applicationForm_2: { name: 'Fresh', slug: 'fresh' } } };
+    const forms = reply(200, { items: [{ id: 3, name: 'Partner application', slug: 'partner-application' }, { id: 4, name: 'Other', slug: 'other' }], total: 2 });
+    const h = harness([reply(200, { success: true, preview: recorded.preview }), listed([{ id: 1, name: 'Something else' }]), forms]);
+    h.signedIn();
+    h.write('setup.json', JSON.stringify(recipe));
+    expect(await h.run(['recipes', 'preview', 'setup.json']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['POST /recipes/preview', 'GET /programs', 'GET /application-forms']);
+    expect(h.out()).toContain('1 application form here already has this address. Applying makes a copy, so apply needs --copy.');
+    expect(h.out()).not.toContain('programs here');
+    expect(h.err()).toContain('siren application-forms get 3');
+    expect(h.err()).toContain('siren recipe apply setup.json --again --copy');
+
+    const apply = harness([reply(200, { success: true, preview: recorded.preview }), listed([{ id: 1, name: 'Something else' }]), forms], { interactive: true, typed: ['n'] });
+    apply.signedIn();
+    apply.write('setup.json', JSON.stringify(recipe));
+    expect(await apply.run(['recipes', 'apply', 'setup.json'])).toBe(1);
+    expect(apply.err().replace(/\s+/g, ' ')).toContain('Applying setup.json would copy 1 application form (3) this organization has.');
   });
 
   it('says nothing of copies when no name matches, and offers apply first', async () => {

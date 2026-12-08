@@ -432,7 +432,7 @@ describe('sandbox: every command runs only on a sandbox', () => {
 
 // Review round 1, C18.
 describe('sandbox: siren seed with no program', () => {
-  it('names a starter recipe to apply, piped from recipes show', async () => {
+  it('names a starter recipe to apply, piped from recipe show', async () => {
     const h = harness([reply(409, { error: { message: 'This organization has no active program, so no transaction could earn anything. Copy a setup in with siren sandbox create, or make a program first.', context: { type: 'sandbox_seed_no_programs' } } })]);
     h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
     expect(await h.run(['seed'])).toBe(1);
@@ -541,12 +541,24 @@ describe('sandbox: siren sandbox reset', () => {
     piped.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
     expect(await piped.run(['sandbox', 'reset'])).toBe(1);
     expect(piped.paths()).toEqual([]);
-    expect(piped.err()).toContain('siren sandbox reset --confirm acme');
+    expect(piped.err()).toContain('siren sandbox reset --yes');
 
     const flagged = harness([cleared]);
     flagged.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
     expect(await flagged.run(['sandbox', 'reset', '--org', 'acme', '--confirm', 'acme', '--json'])).toBe(0);
     expect(JSON.parse(flagged.out())).toMatchObject({ total: 20 });
+  });
+
+  // Test agents, 2026-12-07: --yes is the yes on every delete, so reset takes it too and sends the organization's slug.
+  it('takes --yes as the yes, and sends the slug of the organization it clears', async () => {
+    const h = harness([cleared]);
+    h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
+    expect(await h.run(['sandbox', 'reset', '--org', 'acme', '--yes']), h.err()).toBe(0);
+    expect(bodyOf(h.http.requests[0])).toEqual({ confirm: 'acme' });
+    const wrong = harness([cleared]);
+    wrong.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
+    expect(await wrong.run(['sandbox', 'reset', '--org', 'acme', '--confirm', 'acme-live'])).toBe(1);
+    expect(wrong.paths()).toEqual([]);
   });
 
   it("passes on Siren's refusal of the slug", async () => {

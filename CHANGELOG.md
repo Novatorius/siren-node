@@ -136,6 +136,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   terminal. A record view ends with the same address, and a record's `--json` holds it as `url`.
   The addresses come from one map checked against the Cloud app's routes, carry `?org=<slug>`, and
   follow `SIREN_APP_URL` when set.
+- `siren.plans` calls every plan route: `list`, `create`, `get`, `update`, `delete`, `merge`,
+  `changes`, `simulate` and `launch`. A merge that needs answers throws `NeedsInputError` with
+  Siren's questions, and `mergeWithAnswers()` asks a function you pass until the merge saves. A save
+  that names an older version throws `PlanChangedError`.
+- `siren plan` lists, makes, shows, changes, merges, simulates, launches and deletes plans, as
+  `wp siren plan` does in the WordPress plugin. `plan merge` asks Siren's questions one at a time at
+  a terminal, and with no terminal prints them with the `--answer` flags that answer them and exits 2.
+  `plan changes` says what launching would do to each record, in words.
 - Generated lists take `--ids`, one id a line, and `--fields a,b,c`, which shapes the table and
   `--json`. They ask for newest first where the route takes an order, and print dates as dates.
   Generated help opens with a sentence, such as "List programs, newest first.", before the route.
@@ -482,6 +490,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Every list command's `--json` puts its rows under `items`, as `{"items": [...]}`. `siren plan
+  list`, `siren orgs`, `siren apps list`, `requests`, `events` and `kinds`, `siren recipe catalog`
+  and `imports`, `siren condition-sets conditions` and the record lists whose rows Siren names
+  otherwise, such as `siren notifications list`, printed a bare array or Siren's own key before.
+  `siren get <path> --json` still prints Siren's answer as it came.
 - A Siren date without a zone, such as `2026-11-24 15:51:48`, is read as UTC, as Siren stores it,
   rather than as the machine's own time.
 - The prepare script sends tsup's output to standard error, so `npm pack --json` prints JSON alone

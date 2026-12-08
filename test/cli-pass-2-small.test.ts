@@ -45,7 +45,8 @@ describe('finding 8: --live only on a command that changes a live organization',
     for (const command of COMMANDS) {
       const spec = COMMAND_SPECS[command];
       // Logging in changes nothing in an organization, so it takes no --live (review round 1, C1).
-      const changes = spec.readsOnly !== true && spec.offline !== true && command !== 'logout' && command !== 'login';
+      // A write that only stages a plan takes no --live either (UAT round 3).
+      const changes = spec.readsOnly !== true && spec.offline !== true && spec.stagesOnly !== true && command !== 'logout' && command !== 'login';
       expect(LIVE_WRITES.includes(command as never), command).toBe(changes);
     }
   });

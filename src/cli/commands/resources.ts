@@ -65,12 +65,13 @@ const FLAG = {
   d: ['-d <key=value>', 'A field, repeatable: a query parameter on a read, a body field on a write, a[b]=1 nested'],
   data: ['--data <json or @file>', 'A JSON body, or @file.json to read one, under any -d fields'],
   json: ['--json', "Print Siren's answer as JSON, and nothing else"],
+  listJson: ['--json', 'Print the list as JSON, as {"items": [...]} with the rest of Siren\'s answer beside it'],
   limit: ['--limit <n>', 'How many records a page holds, sent as number'],
   offset: ['--offset <n>', 'How many records to skip, sent as offset'],
   all: ['--all', 'Read every page of the list'],
   'dry-run': ['--dry-run', 'Print the request and send nothing'],
   yes: ['--yes', 'Delete without asking. Needed on a live organization with no terminal'],
-  confirm: ['--confirm <id>', 'The id again, in place of --yes, so a script names the record twice'],
+  confirm: ['--confirm <id>', 'The same yes as --yes, with the id again. A wrong id deletes nothing'],
   ids: ['--ids', 'Print one id a line and nothing else'],
   fields: ['--fields <a,b,c>', 'Show only these fields, in the table and in --json'],
   money: ['--money <formatted|raw>', 'How to print money. Default: formatted'],
@@ -100,7 +101,7 @@ export function resourceNamed(name: string | undefined): ResourceCommand | undef
 }
 
 /** The options of a route's command, and their help lines. */
-function optionsFor(method: HttpMethod, list: boolean): { options: Options; flags: Record<string, readonly [string, string]> } {
+function optionsFor(method: HttpMethod, list: boolean, listOp = list): { options: Options; flags: Record<string, readonly [string, string]> } {
   const keys: Array<keyof typeof FLAG> = ['d'];
   if (method !== 'GET' && method !== 'DELETE') keys.push('data');
   if (list) keys.push('limit', 'offset', 'all', 'ids', 'fields');
@@ -109,7 +110,7 @@ function optionsFor(method: HttpMethod, list: boolean): { options: Options; flag
   if (method === 'DELETE') keys.push('yes', 'confirm');
   return {
     options: Object.fromEntries(keys.map((key) => [key, OPTIONS[key]!])),
-    flags: Object.fromEntries(keys.map((key) => [key, FLAG[key]])),
+    flags: Object.fromEntries(keys.map((key) => [key, key === 'json' && listOp ? FLAG.listJson : FLAG[key]])),
   };
 }
 
@@ -329,11 +330,11 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
   if ((RAW_VERBS as readonly string[]).includes(first ?? '')) {
     const verb = first as RawVerb;
     const method = verb.toUpperCase() as HttpMethod;
-    const { options, flags } = optionsFor(method, method === 'GET');
+    const { options, flags } = optionsFor(method, method === 'GET', false);
     return {
       name: verb,
       spec: {
-        usage: `${verb} <path> ${method === 'GET' ? '[-d key=value] [--limit <n>] [--all]' : method === 'DELETE' ? '[--confirm <id>]' : '[-d key=value] [--data <json or @file>]'} [--json] [--dry-run]`,
+        usage: `${verb} <path> ${method === 'GET' ? '[-d key=value] [--limit <n>] [--all]' : method === 'DELETE' ? '[--yes]' : '[-d key=value] [--data <json or @file>]'} [--json] [--dry-run]`,
         // Review round 5, C5-5: a transaction that asks the organization's apps goes through POST /event/sale, which no record command sends.
         summary: `Send ${method} to any of Siren's routes, such as /programs.${method === 'POST' ? ' POST /event/sale records a transaction that asks your apps. Its trackingId is the opportunity id of an earlier visit, such as a test transaction\'s, and its total is in whole units.' : ''}`,
         short: `Send ${method} to any route`,
@@ -378,18 +379,19 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
 
   if (second === 'bulk' && resource.bulk !== undefined) return bulkSpec(resource, resource.bulk);
   if (second === 'add' && MEMBER_ADD[resource.name] !== undefined) return addSpec(resource, MEMBER_ADD[resource.name]!);
+  if (second === 'members' && MEMBER_ADD[resource.name] !== undefined) return membersSpec(resource, MEMBER_ADD[resource.name]!);
 
   const op = second as ResourceOp;
   const route = resource.ops[op];
   if (route === undefined) {
     // A typo names the operation it was near, as a command typo does (review round 2, C2-22).
-    const have = [...ops, ...(resource.bulk === undefined ? [] : ['bulk']), ...(MEMBER_ADD[resource.name] === undefined ? [] : ['add'])];
+    const have = [...ops, ...(resource.bulk === undefined ? [] : ['bulk']), ...(MEMBER_ADD[resource.name] === undefined ? [] : ['add', 'members'])];
     const meant = nearest(second, have);
     throw new CliUsageError(`siren ${resource.name} has no ${second}. It has ${have.length < 2 ? have.join('') : `${have.slice(0, -1).join(', ')} and ${have.at(-1)}`}.${meant === undefined ? '' : ` Did you mean siren ${resource.name} ${meant}?`}`);
   }
 
   const takesId = route.param !== undefined;
-  const shaped = optionsFor(route.method, op === 'list' && (route.paginated === true || PAGED_BY_PAGE[resource.name] !== undefined));
+  const shaped = optionsFor(route.method, op === 'list' && (route.paginated === true || PAGED_BY_PAGE[resource.name] !== undefined), op === 'list');
   // A list's query parameters are flags of their own (lean output, section 5).
   const filters = op === 'list' ? filtersOf(route, resource) : [];
   const options: Options = { ...shaped.options, ...Object.fromEntries(filters.map(({ flag }) => [flag, { type: 'string' as const }])) };
@@ -405,7 +407,8 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
       group: 'Records',
       options,
       flags,
-      examples: [example],
+      // Every delete takes --yes, so its help shows it (test agents, 2026-12-07).
+      examples: route.method === 'DELETE' ? [example, `${example} --yes`] : [example],
       ...(writes && bodyFields(resource, route).length > 0 ? { fields: fieldRows(resource, route) } : {}),
       positionals: takesId ? [1, 1] : [0, 0],
       readsOnly: route.method === 'GET',
@@ -484,6 +487,9 @@ function bodyFields(resource: ResourceCommand, route: ResourceRoute): readonly s
  * whose fields openapi leaves open is left alone.
  */
 function warnUnknownFields(input: CommandInput, resource: ResourceCommand, route: ResourceRoute, words: string, body: unknown): void {
+  // Only Siren's own spec says what a route drops. A list the tool keeps for an open body is a guide for help, and
+  // warned of fields Siren saves, such as triggerArgs on notifications create (test agents, round 4).
+  if (route.fields === undefined) return;
   const known = bodyFields(resource, route);
   if (known.length === 0 || typeof body !== 'object' || body === null || Array.isArray(body)) return;
   const top = new Set(known.map((field) => field.split('.')[0]!));
@@ -615,18 +621,16 @@ async function listResources(input: CommandInput): Promise<number> {
     // Through a pipe, standard output holds one resource a line with its operations, and the rest goes to standard error (review round 1, C12).
     input.io.stdout(`${RESOURCE_COMMANDS.map((resource) => `${resource.name.padEnd(width)}  ${RESOURCE_OPS.filter((op) => resource.ops[op]).join(' ')}`).join('\n')}\n`);
     // A single Next step carries no number (review round 2, C2-18).
-    input.io.stderr(`${RESOURCE_COMMANDS.length} resources, generated from Siren's API\n\nNext\n  siren programs list\n\nsiren get <path> reaches any other route.\n`);
+    input.io.stderr(`${RESOURCE_COMMANDS.length} resources, generated from Siren's API\n${input.values.quiet === true ? '' : '\nNext\n  siren programs list\n\nsiren get <path> reaches any other route.\n'}`);
     return 0;
   }
   const lines = [
     style.success(`${style.bold(String(RESOURCE_COMMANDS.length))} resources, generated from Siren's API`),
     '',
     ...RESOURCE_COMMANDS.map((resource) => style.fold(`  ${style.bold(resource.name.padEnd(width))}  ${RESOURCE_OPS.filter((op) => resource.ops[op]).join(' ')}`)),
-    '',
-    style.bold('Next'),
-    `  ${style.command(`siren ${RESOURCE_COMMANDS.find((resource) => resource.name === 'programs')?.name ?? RESOURCE_COMMANDS[0]?.name ?? 'programs'} list`)}`,
-    '',
-    style.next(style.dim('siren get <path> reaches any other route.')),
+    ...(input.values.quiet === true
+      ? []
+      : ['', style.bold('Next'), `  ${style.command(`siren ${RESOURCE_COMMANDS.find((resource) => resource.name === 'programs')?.name ?? RESOURCE_COMMANDS[0]?.name ?? 'programs'} list`)}`, '', style.next(style.dim('siren get <path> reaches any other route.'))]),
   ];
   input.io.stdout(`${lines.join('\n')}\n`);
   return 0;
@@ -639,7 +643,12 @@ async function resourceHelp(input: CommandInput, resource: ResourceCommand): Pro
   const rows = [
     ...ops.map((op) => [`siren ${resource.name} ${op}${resource.ops[op]!.param ? ' <id>' : ''}`, `${resource.ops[op]!.method} ${resource.ops[op]!.path}`] as const),
     ...(resource.bulk === undefined ? [] : [[`siren ${resource.name} bulk <action>`, `POST ${resource.bulk.path}`] as const]),
-    ...(MEMBER_ADD[resource.name] === undefined ? [] : [[`siren ${resource.name} add <id>`, `POST ${MEMBER_ADD[resource.name]!.path}`] as const]),
+    ...(MEMBER_ADD[resource.name] === undefined
+      ? []
+      : ([
+          [`siren ${resource.name} members <id>`, `GET ${MEMBER_ADD[resource.name]!.path}`],
+          [`siren ${resource.name} add <id>`, `POST ${MEMBER_ADD[resource.name]!.path}`],
+        ] as const)),
   ];
   const width = Math.max(...rows.map(([left]) => left.length)) + 3;
   input.io.stdout(
@@ -647,7 +656,7 @@ async function resourceHelp(input: CommandInput, resource: ResourceCommand): Pro
       `Read and change ${resource.name} on Siren.`,
       '',
       style.bold('USAGE'),
-      `  siren ${resource.name} <${ops.join('|')}> [flags]`,
+      `  siren ${resource.name} <${[...ops, ...(resource.bulk === undefined ? [] : ['bulk']), ...(MEMBER_ADD[resource.name] === undefined ? [] : ['members', 'add'])].join('|')}> [flags]`,
       '',
       style.bold('COMMANDS'),
       ...rows.map(([left, right]) => style.fold(`  ${style.bold(left)}${' '.repeat(width - left.length)}${right}`)),
@@ -1178,7 +1187,7 @@ async function send(input: CommandInput, plan: Plan): Promise<number> {
     // Review round 13, R13-1: a record a delete moved to the trash is removed for good by the same delete again, which
     // Siren refuses while a program's asks wait, so the lines above come first then.
     if (outgoing.method === 'DELETE' && !plan.json && !held && isObject(body) && inTrash(body)) {
-      run.aside(asideOut, asideOut.next(`${asideOut.command(unbroken(run.command(typedLine(input, plan.words))))} again deletes it for good.`));
+      run.hint(asideOut, `${asideOut.command(unbroken(run.command(typedLine(input, plan.words))))} again deletes it for good.`);
     }
     return 0;
   } catch (error) {
@@ -1496,6 +1505,23 @@ function unwrapped(plan: Plan, name: string, body: unknown): unknown {
 }
 
 /**
+ * A list command's answer as --json prints it: the rows under `items`, as
+ * most of Siren's lists answer them, with paging and the answer's other
+ * fields beside them. GET /notifications answers `{rules, events, ...}` and
+ * GET /webhooks a bare array, so a script that read `items` crashed on them
+ * (test agents, 2026-12-07). `siren get <path>` keeps Siren's answer whole.
+ */
+function listJson(answer: unknown, body: unknown): unknown {
+  if (isEnvelope(answer)) return answer;
+  if (Array.isArray(answer)) return { items: answer };
+  if (!isObject(answer) || !isEnvelope(body)) return answer;
+  const rows = body.items;
+  const rest = Object.fromEntries(Object.entries(answer).filter(([, value]) => value !== rows));
+  const { items: _items, ...paging } = body;
+  return { items: rows, ...rest, ...paging };
+}
+
+/**
  * Siren's answer as --json prints it. --fields cuts each record to the
  * fields named, and keeps the answer's shape. A money field named keeps its
  * text beside it.
@@ -1529,7 +1555,8 @@ function print(input: CommandInput, plan: Plan, status: number, answer: unknown,
     return;
   }
   if (plan.json) {
-    const shaped = jsonShaped(plan, answer);
+    const list = plan.resource !== undefined && plan.words.split(' ').at(-1) === 'list';
+    const shaped = jsonShaped(plan, list ? listJson(answer, body) : answer);
     out(JSON.stringify(link !== undefined && isObject(shaped) && !('url' in shaped) ? { ...shaped, url: link } : (shaped ?? null), null, 2));
     return;
   }
@@ -1552,7 +1579,8 @@ function print(input: CommandInput, plan: Plan, status: number, answer: unknown,
     // Review round 5, C5-n10: --all is named only for a list it can read in a few pages. A long one names the next page.
     const pages = paged ? (body as Envelope).totalPages! : 0;
     const nextOffset = Number(plan.outgoing.query.offset ?? 0) + rows.length;
-    const more = !paged ? [] : pages <= 10 ? ['', '--all reads every page.'] : ((body as Envelope).page ?? 1) >= pages ? [] : ['', `--offset ${nextOffset} reads the next page.`];
+    // --quiet keeps the count, which says the page is part of a longer list, and drops the hint (UAT round 3).
+    const more = !paged || input.values.quiet === true ? [] : pages <= 10 ? ['', '--all reads every page.'] : ((body as Envelope).page ?? 1) >= pages ? [] : ['', `--offset ${nextOffset} reads the next page.`];
     if (!style.rich) {
       // Through a pipe, standard output carries the table alone, and the count and Next go to standard error (lean output, section 5).
       const shown = records.length === rows.length ? table(style, records, { ...dated, indent: false }) : rows.map((row) => cell(row));
@@ -1623,7 +1651,7 @@ function print(input: CommandInput, plan: Plan, status: number, answer: unknown,
     }
     // A record read prints as a record view (lean-output.md, section 1).
     const view = recordView(style, record, viewOptions);
-    const next = view.next;
+    const next = input.values.quiet === true ? [] : view.next;
     out([...view.lines, ...(link === undefined ? [] : ['', link])].join('\n'));
     if (next.length > 0) {
       const steps = ['', style.bold('Next'), ...next.map((words, at) => `  ${next.length === 1 ? '' : `${at + 1}  `}${style.command(input.command(words))}`)].join('\n');
@@ -1693,7 +1721,7 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
   if (group !== undefined) {
     const which = asks.length === 1 ? `its ask ${shortId(String(asks[0]!.id))}'s transaction` : `its ${asks.length} asks' transactions`;
     run.aside(style, style.wrap('', `Program ${id} is in the trash, and it sits in program group ${group}, so Siren may pay ${which} at another program in that group. An answer or a send that can't pay names the program to turn on.`, ''));
-    run.aside(style, style.next(`${style.command(unbroken(run.command(asks.length === 1 ? `apps requests ${shortId(String(asks[0]!.id))}` : 'apps requests --attention')))} ${asks.length === 1 ? 'shows it' : 'lists the ones that need you'}.`));
+    run.hint(style, `${style.command(unbroken(run.command(asks.length === 1 ? `apps requests ${shortId(String(asks[0]!.id))}` : 'apps requests --attention')))} ${asks.length === 1 ? 'shows it' : 'lists the ones that need you'}.`);
     return true;
   }
   if (asks.length === 1) {
@@ -1706,7 +1734,7 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
     const holds = held ? `keeps the answer its ask ${short} about transaction ${String(transaction)} holds and doesn't apply it` : `holds its ask ${short} about transaction ${String(transaction)} and takes no answer for it`;
     run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. ${nextSays(next, held)}`, ''));
     for (const one of nextSteps(next, Number(id), short, (words) => run.command(words), undefined, held)) run.aside(style, step(one));
-    run.aside(style, style.next(`${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`));
+    run.hint(style, `${style.command(unbroken(run.command(`apps requests ${short}`)))} shows it.`);
     return true;
   }
   // Each ask's last step hangs on its status, so the program's steps print once, and the list shows each ask's own.
@@ -1731,7 +1759,7 @@ async function deletedProgramAsks(input: CommandInput, run: CommandContext, path
         : `holds its ${asks.length} asks about its transactions. It doesn't apply the ${heldCount === 1 ? 'answer one already holds' : `answers ${heldCount} already hold`}, and takes no answer for the ${asks.length - heldCount === 1 ? 'other' : `other ${asks.length - heldCount}`}`;
   run.aside(style, style.wrap('', `Program ${id} is in the trash, so Siren ${holds}. Restore the program and turn it on, ${then}.`, ''));
   for (const one of programSteps(next, Number(id), (words) => run.command(words))) run.aside(style, step(one));
-  run.aside(style, style.next(`${style.command(unbroken(run.command('apps requests --attention')))} lists the ones that need you.`));
+  run.hint(style, `${style.command(unbroken(run.command('apps requests --attention')))} lists the ones that need you.`);
   return true;
 }
 
@@ -1757,8 +1785,8 @@ async function realTransactionLine(input: CommandInput, run: CommandContext, sen
   if (!Number.isSafeInteger(value) || definition === undefined) return;
   const total = toShownAmount(value, definition).toFixed(currencyDecimalPlaces(definition));
   const style = styleFor(input.io, 'stdout', {});
-  run.aside(style, style.next('A real transaction on the same visit asks the app:'));
-  run.aside(style, `  ${unbroken(input.command(`post /event/sale -d source=siren-cli -d externalId=real-transaction-${id} -d total=${total} -d currency=${definition.code} -d trackingId=${String(opportunity)}`))}`.replace(/\u00a0/g, ' '));
+  run.hint(style, 'A real transaction on the same visit asks the app:');
+  run.aside(style, `  ${unbroken(input.command(`post /event/sale -d source=siren-cli -d externalId=real-transaction-${id} -d total=${total} -d currency=${definition.code} -d trackingId=${String(opportunity)}`))}`.replace(/ /g, ' '));
 }
 
 /** Registries whose path names them for something else. */
@@ -1998,6 +2026,76 @@ function addSpec(resource: ResourceCommand, route: { path: string; key: string; 
       run: (input) => sendAdd(input, resource, route),
     },
   };
+}
+
+/** The most members `members` reads, a page of {@link MEMBERS_PAGE} at a time, the most a group takes in one add. */
+const MEMBERS_PAGE = 100;
+
+/** `siren <name> members <id>`: who is in a group, by name, from GET /collaborator-groups/{id}/members (round 10). */
+function membersSpec(resource: ResourceCommand, route: { path: string; key: string; max: number }): { name: string; spec: ResourceSpec } {
+  return {
+    name: `${resource.name} members`,
+    spec: {
+      usage: `${resource.name} members <id> [options]`,
+      summary: `List who is in one of the ${resource.name}, by collaborator id, name and email, every page. Sends GET ${route.path}, then reads the people it names.`,
+      short: `List who is in one of the ${resource.name}`,
+      group: 'Records',
+      options: { json: OPTIONS.json!, ids: OPTIONS.ids! },
+      flags: { json: ['--json', "Print Siren's member rows as JSON, as {\"items\": [...]}"], ids: ['--ids', 'Print one collaborator id a line and nothing else'] },
+      examples: [`siren ${resource.name} members 12`, `siren ${resource.name} members 12 --ids | siren ${resource.name} add 13 --stdin --yes`],
+      positionals: [1, 1],
+      readsOnly: true,
+      run: (input) => listMembers(input, resource, route),
+    },
+  };
+}
+
+async function listMembers(input: CommandInput, resource: ResourceCommand, route: { path: string; key: string; max: number }): Promise<number> {
+  const run = contextOf(input);
+  const id = input.args[0]!;
+  if (!/^\d+$/.test(id)) throw new CliUsageError(`${JSON.stringify(id)} is not a record id. Give the id Siren lists, such as 7.`);
+  await run.signedIn();
+  const siren = run.siren();
+  const members: Array<Record<string, unknown>> = [];
+  try {
+    for (let page = 1; members.length < route.max; page++) {
+      const one = await siren.collaboratorGroups.members.list(Number(id), { page, perPage: MEMBERS_PAGE });
+      members.push(...one);
+      if (one.length < MEMBERS_PAGE) break;
+    }
+    // Siren lists no members for a group it doesn't have, so an empty list reads the group to tell the two apart.
+    if (members.length === 0) await siren.collaboratorGroups.retrieve(Number(id));
+  } catch (error) {
+    if (error instanceof SirenError && (error as { statusCode?: number }).statusCode === 404) {
+      throw new CliRefusal(`Siren has no ${singular(resource.name).replace(/-/g, ' ')} ${id}.`, { code: 'not_found', why: 'So it has no members to list.', fix: run.command(`${resource.name} list`), fixWords: 'to list them' });
+    }
+    throw error;
+  }
+  if (input.values.json === true) {
+    run.print(JSON.stringify({ items: withIsoTimes(members) }, null, 2));
+    return 0;
+  }
+  const people = members.map((member) => member[route.key]).filter((one): one is number => typeof one === 'number');
+  if (input.values.ids === true) {
+    if (people.length > 0) run.print(people.join('\n'));
+    return 0;
+  }
+  const what = `${singular(resource.name).replace(/-/g, ' ')} ${id}`;
+  if (people.length === 0) {
+    run.print(`Nobody is in ${what}.`);
+    return 0;
+  }
+  // The member rows name each person by id, so a read of those people gives their names, 100 ids a request.
+  const named = new Map<number, Record<string, unknown>>();
+  for (let at = 0; at < people.length; at += MEMBERS_PAGE) {
+    const ids = people.slice(at, at + MEMBERS_PAGE);
+    for (const person of await siren.collaborators.list({ id: ids, perPage: MEMBERS_PAGE })) named.set(Number(person.id), person as Record<string, unknown>);
+  }
+  const style = styleFor(input.io, 'stdout', input.values);
+  const rows = people.map((person) => ({ id: person, name: named.get(person)?.fullName ?? named.get(person)?.nickname ?? null, email: named.get(person)?.email ?? null, status: named.get(person)?.status ?? null }));
+  run.print(table(style, rows, { keys: ['id', 'name', 'email', 'status'], indent: style.rich }).join('\n'));
+  run.hint(style, `${people.length} ${people.length === 1 ? 'person is' : 'people are'} in ${what}.`);
+  return 0;
 }
 
 /** The ids typed after the command, then those read from standard input with --stdin, each a whole number. */

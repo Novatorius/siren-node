@@ -338,6 +338,20 @@ describe('the live guard', () => {
     expect(h.paths()).toEqual(['DELETE /programs/7', 'DELETE /programs/7']);
   });
 
+  // Test agents, 2026-12-07: one rule for every delete. --yes is the yes, and help shows it, on raw deletes too.
+  it('takes --yes on a raw delete, and every delete help shows --yes', async () => {
+    const h = signedInLive([reply(200, { id: 7 })], { env: { SIREN_BASE_URL: LIVE } });
+    expect(await h.run(['delete', '/programs/7', '--live', '--yes']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['DELETE /programs/7']);
+    const raw = harness([]);
+    expect(await raw.run(['delete', '--help'])).toBe(0);
+    expect(raw.out()).toContain('siren delete <path> [--yes]');
+    const record = harness([]);
+    expect(await record.run(['programs', 'delete', '--help'])).toBe(0);
+    expect(record.out()).toContain('$ siren programs delete 12 --yes');
+    expect(record.out()).toMatch(/--confirm <id> +The same yes as --yes, with the id again/);
+  });
+
   it('asks nothing before a sandbox delete', async () => {
     const h = signedIn([reply(200, { id: 7 })], { interactive: true });
     expect(await h.run(['programs', 'delete', '7'])).toBe(0);
@@ -433,5 +447,37 @@ describe("what Siren answers, printed", () => {
     const h = signedIn([reply(404, { error: { message: sly('Program not found.'), code: 'not_found' } })]);
     expect(await runCli(['programs', 'get', '99'], terminal(h))).toBe(1);
     expect(clear(h.err())).toContain('Program not found.');
+  });
+});
+
+// Test agents, 2026-12-07: `siren notifications list --json` printed {"rules": [...]}, so a script that read items crashed.
+describe('a list command prints its rows under items with --json', () => {
+  const rules = { rules: [{ id: 4, event: 'conversion.created' }], events: ['conversion.created'], limit: 20 };
+
+  it('puts rows Siren names otherwise under items, and keeps the rest of the answer beside them', async () => {
+    const h = signedIn([reply(200, rules)]);
+    expect(await h.run(['notifications', 'list', '--json']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toEqual({ items: rules.rules, events: rules.events, limit: 20 });
+  });
+
+  it('wraps a bare array, keeps an items answer as it is, and leaves siren get <path> whole', async () => {
+    const h = signedIn([reply(200, [{ id: 1, url: 'https://acme.example/hook' }]), reply(200, { items: [{ id: 2 }], total: 1 }), reply(200, rules)]);
+    expect(await h.run(['webhooks', 'list', '--json']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toEqual({ items: [{ id: 1, url: 'https://acme.example/hook' }] });
+    const before = h.out().length;
+    expect(await h.run(['programs', 'list', '--json']), h.err()).toBe(0);
+    expect(JSON.parse(h.out().slice(before))).toEqual({ items: [{ id: 2 }], total: 1 });
+    const raw = h.out().length;
+    expect(await h.run(['get', '/notifications', '--json']), h.err()).toBe(0);
+    expect(JSON.parse(h.out().slice(raw))).toEqual(rules);
+  });
+
+  it('cuts the rows to --fields, and says the shape in help', async () => {
+    const h = signedIn([reply(200, [{ id: 1, url: 'https://acme.example/hook' }])]);
+    expect(await h.run(['webhooks', 'list', '--json', '--fields', 'id']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toEqual({ items: [{ id: 1 }] });
+    const help = harness([]);
+    expect(await help.run(['notifications', 'list', '--help'])).toBe(0);
+    expect(help.out()).toContain('{"items": [...]}');
   });
 });

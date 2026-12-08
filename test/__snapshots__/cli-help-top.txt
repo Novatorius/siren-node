@@ -1,4 +1,4 @@
-Declare Siren apps, and watch and answer what Siren sends them.
+Set up and change Siren's affiliate programs, plans and people, and its apps.
 
 USAGE
   siren <command> [flags]
@@ -8,6 +8,38 @@ GETTING STARTED
   login               Log in to Siren in your browser
   apps init           Write siren.app.json in this folder
   apps apply          Declare the app on Siren and save its key
+
+PLANS
+  plan list           List the saved plans
+  plan create         Save a new plan
+  plan get            Show one plan
+  plan update         Change a plan's name or recipe
+  plan merge          Merge a recipe into a plan
+  plan changes        Show what launching a plan would change
+  plan preview        Lay out a plan as tables and a graph
+  plan simulate       Show what a sale would pay under a plan
+  plan launch         Show the changes, ask, then launch a plan
+  plan undo           Undo, roll back or reverse a plan's launch
+  plan delete         Delete a saved plan
+
+  A launch can be undone: siren plan undo <id> saves a plan that rolls back what
+  launching plan <id> made and changed. siren recipe imports lists what ran,
+  newest first, and siren recipe undo <import id> undoes one. A plan also
+  changes or removes what is there by naming a record by targetId with changes
+  or remove: true, and siren plan --help shows an example.
+
+RECIPES
+  recipe preview      Show what a recipe would make
+  recipe check        The same as recipe preview
+  recipe apply        Preview, ask, then apply a recipe
+  recipe status       Show one recipe import
+  recipe imports      List recent recipe imports
+  recipe undo         Undo, roll back or reverse an import
+  recipe export       Print this organization's setup as a recipe
+  recipe catalog      List or print ready-made recipes
+  recipe schema       Say what a recipe takes
+  recipe show         Print one ready-made recipe
+  recipe fetch        Print the recipe a Beacon handoff carries
 
 APPS
   apps diff           Show what apply would change
@@ -52,14 +84,6 @@ SANDBOX
 
   sandbox create, sandbox reset and seed need them too.
 
-RECIPE
-  recipe check         Show what a recipe would make
-  recipe apply         Preview, ask, then apply a recipe
-  recipe imports get   Show one recipe import
-  recipe imports list  List recent recipe imports
-  recipe export        Print this organization's setup as a recipe
-  recipe catalog       List or print ready-made recipes
-
 CONDITION SETS
   condition-sets list        List the condition sets
   condition-sets get         Show one condition set
@@ -87,13 +111,14 @@ ACCOUNT
   logout              Log out, and forget the session here
   whoami              Show who you are logged in as
   orgs                List your organizations
+  docs get            Print a page of Siren's documentation
 
 FLAGS
   --sandbox           Use Siren's sandbox, whatever you logged in to last
   --live              Change a live organization. Every change there needs it
   --base-url <url>    Use another Siren, such as siren.example.com
   --org <slug>        The organization to act in, when you have several
-  -q, --quiet         Skip the logo animation
+  -q, --quiet         Print the result alone, without the logo or Next steps
   --verbose           Show the detail behind an error
   -h, --help          Show help for a command
   -v, --version       Show the version

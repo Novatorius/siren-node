@@ -101,7 +101,7 @@ describe('siren apps init: the success output', () => {
   it('is styled in a terminal, and fits 80 columns', async () => {
     const h = harness([]);
     const { runCli } = await import('../src/cli/run');
-    expect(await runCli(['apps', 'init', '--key', 'acme-payouts', '--quiet'], { ...h.io, stdoutTty: true, env: { TERM: 'xterm-256color' } })).toBe(0);
+    expect(await runCli(['apps', 'init', '--key', 'acme-payouts'], { ...h.io, stdoutTty: true, env: { TERM: 'xterm-256color' } })).toBe(0);
     const text = h.out();
     expect(text).toContain('✓');
     expect(text).toContain(`${ESC}1msiren apps apply${ESC}0m`);
@@ -124,7 +124,7 @@ describe('siren apps apply: the plan and the result (catalog mockup 1)', () => {
     const io = options.tty === true ? { ...h.io, stdoutTty: true, stderrTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } } : h.io;
     const before = h.out().length;
     const errBefore = h.err().length;
-    expect(await runCli(['apps', 'apply', '--quiet'], io), h.err()).toBe(0);
+    expect(await runCli(['apps', 'apply'], io), h.err()).toBe(0);
     return { h, text: h.out().slice(before), notes: h.err().slice(errBefore) };
   }
 
@@ -236,8 +236,8 @@ describe('siren apps list and show: tables (catalog mockup 2)', () => {
     h.signedIn();
     const { runCli } = await import('../src/cli/run');
     const io = { ...h.io, stdoutTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } };
-    expect(await runCli(['apps', 'list', '--quiet'], io), h.err()).toBe(0);
-    expect(await runCli(['apps', 'show', APP_KEY, '--quiet'], io), h.err()).toBe(0);
+    expect(await runCli(['apps', 'list'], io), h.err()).toBe(0);
+    expect(await runCli(['apps', 'show', APP_KEY], io), h.err()).toBe(0);
     const text = h.out();
     expect(text).toMatch(/\u001b\[[\d;]+m● on\u001b\[0m/);
     expect(text).toContain(`${ESC}2m○ off${ESC}0m`);

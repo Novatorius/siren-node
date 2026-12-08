@@ -56,6 +56,6 @@ export async function appsTest(input: CommandInput): Promise<number> {
     ],
     // Review round 2: a Next line holds no placeholder and runs on every Siren, so it names the app's requests.
     next: [{ text: style.command(input.command(`apps requests --app ${key}`)), aside: 'the requests Siren sends it' }],
-  });
+  }, values.quiet === true);
   return 0;
 }

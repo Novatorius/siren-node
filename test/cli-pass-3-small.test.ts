@@ -96,9 +96,9 @@ describe("one-liner: a command's help leaves the global flags to siren --help (r
     expect(await h.run(['apps', 'list', '--help'])).toBe(0);
     expect(h.out()).not.toContain('GLOBAL FLAGS');
     expect(h.out()).not.toContain('LEARN MORE');
-    expect(h.out()).not.toContain('Skip the logo animation');
+    expect(h.out()).not.toContain('Print the result alone, without the logo or Next steps');
     const top = harness([]);
     expect(await top.run(['--help'])).toBe(0);
-    expect(top.out()).toContain('Skip the logo animation');
+    expect(top.out()).toContain('Print the result alone, without the logo or Next steps');
   });
 });

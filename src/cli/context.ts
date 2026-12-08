@@ -144,6 +144,8 @@ export class CommandContext {
   readonly store: CredentialStore;
   readonly auth: SessionAuthClient;
   private session: StoredSession | null = null;
+  /** True with --quiet: the hook stays still, and {@link report} and {@link hint} print the result without its next steps. */
+  quiet = false;
   private editionRead: Promise<Edition> | null = null;
   private editionSource: EditionSource | undefined;
   /** The token from SIREN_TOKEN and what Siren said about it, once {@link signedIn} chose it. */
@@ -168,6 +170,12 @@ export class CommandContext {
     readonly sessionOnly?: string,
     /** The command as typed, its name and arguments without flags, such as `apps resend apr_…`, which a refusal offers again with --live. */
     readonly retry: string = '',
+    /**
+     * True for a write that changes only a saved plan, such as `plan merge`,
+     * which a live organization takes without `--live`, since nothing outside
+     * the plan changes until launch. A write still, for whose organization it is.
+     */
+    readonly stagesOnly: boolean = false,
   ) {
     this.store = new CredentialStore(io.configDir);
     this.auth = new SessionAuthClient({ baseUrl: target.baseUrl, httpClient: io.httpClient });
@@ -229,7 +237,17 @@ export class CommandContext {
    * whole.
    */
   report(out: Style, report: Report): void {
-    printReport(this.io, out, report);
+    // --quiet drops the Next steps and tips, never the result (UAT round 3).
+    printReport(this.io, out, this.quiet ? { ...report, next: [], tips: [] } : report);
+  }
+
+  /**
+   * A next step after the result, such as "siren plan changes 3 shows what
+   * launching it would change", as {@link aside} prints it, in the style's
+   * next-step form. --quiet drops it.
+   */
+  hint(out: Style, line: string): void {
+    if (!this.quiet) this.aside(out, out.next(line));
   }
 
   /** Writes one line to standard error. */
@@ -299,7 +317,7 @@ export class CommandContext {
     if (session === null) throw await notSignedIn(this.store, this.target, this.command('login'), options.sandboxOnly === true);
     // Review round 2, C2-33: a write with a session made for a live Siren and no --live refuses before anything
     // is sent, even the edition check. Were the Siren a sandbox now, the session would not match it either.
-    if (!this.readsOnly && session.edition === 'production' && !this.target.live) assertEditionAllowed(this.target, 'production', this.retry);
+    if (!this.livesFree() && session.edition === 'production' && !this.target.live) assertEditionAllowed(this.target, 'production', this.retry);
     // The organization is settled from the memberships login kept before anything is sent, so a refusal sends nothing.
     const wanted = pick ? await this.wanted() : undefined;
     // A session from before login kept memberships knows only its own organization.
@@ -309,7 +327,7 @@ export class CommandContext {
     if (this.orgChoice !== undefined) this.checkOrgSources(wanted, this.orgChoice.org);
     const edition = await this.targetEdition();
     assertSessionMatches(this.target, session, edition);
-    if (!(this.readsOnly && edition === 'production')) assertEditionAllowed(this.target, edition, this.retry);
+    if (!(this.livesFree() && edition === 'production')) assertEditionAllowed(this.target, edition, this.retry);
     this.adopt(session);
     // A name the kept list lacks, which the person may have joined since login: ask Siren.
     if (pick && this.orgChoice === undefined) {
@@ -318,6 +336,11 @@ export class CommandContext {
     }
     if (this.orgChoice !== undefined && this.orgChoice.org.orgId !== session.orgId) await this.borrow(this.orgChoice.org);
     return this.current();
+  }
+
+  /** True for a command a live organization serves without `--live`: a read, or a write that changes only a plan. */
+  private livesFree(): boolean {
+    return this.readsOnly || this.stagesOnly;
   }
 
   /**
@@ -439,7 +462,7 @@ export class CommandContext {
     // Navigator problem 11684: the token goes only to the Siren it was paired with, checked before any request.
     assertTokenTarget(this.target, this.io.env);
     const edition = await this.targetEdition();
-    if (!(this.readsOnly && edition === 'production')) assertEditionAllowed(this.target, edition, this.retry);
+    if (!(this.livesFree() && edition === 'production')) assertEditionAllowed(this.target, edition, this.retry);
     let about: PersonalToken;
     try {
       about = await this.auth.personalToken(token);

@@ -333,3 +333,27 @@ describe("cli pass 1 re-check: the reviewer's small points", () => {
     expect(help.out()).toContain('logo animation');
   });
 });
+
+describe('round 10: a launch without --live says what to add and why, and --json gives it as an error object', () => {
+  it('plan launch on a live Siren names --live, the reason and the command, in words and as JSON', async () => {
+    const h = harness([AuthAnswers.oneOrg()], { edition: 'production', stdin: PASSWORD });
+    await signInLive(h);
+    expect(await h.run(['plan', 'launch', '91', '--version', '1', '--yes'])).toBe(1);
+    expect(h.err()).toContain('uat.example.com is a live Siren. A change to a live organization needs --live, so none happens by accident. Run siren plan launch 91 --version 1 --yes --live.');
+
+    const json = harness([AuthAnswers.oneOrg()], { edition: 'production', stdin: PASSWORD });
+    await signInLive(json);
+    expect(await json.run(['plan', 'launch', '91', '--version', '1', '--yes', '--json'])).toBe(1);
+    // The login before it wrote to standard error too, so the error is the last thing there.
+    expect(JSON.parse(json.err().slice(json.err().lastIndexOf('{\n  "error"')))).toEqual({
+      error: {
+        message: 'uat.example.com is a live Siren.',
+        status: null,
+        code: 'live_required',
+        why: 'A change to a live organization needs --live, so none happens by accident.',
+        fix: 'Run siren plan launch 91 --version 1 --yes --json --live.',
+        context: { command: 'siren plan launch 91 --version 1 --yes --json --live' },
+      },
+    });
+  });
+});

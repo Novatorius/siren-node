@@ -94,17 +94,76 @@ export interface RecipeImportSummary {
   completedDate?: string | null;
   errorMessage: string | null;
   source: RecipeSource | null;
+  /** The plan whose launch ran this import, by id and name, or null for a recipe applied straight. */
+  plan?: { id: number; name: string } | null;
+  /** The plan's id, where a Siren names it alone. */
+  planId?: number | null;
+  /** The call that saves a draft plan to undo the import, once it is complete, or null while it runs. */
+  undo?: RecipeImportUndo | null;
+}
+
+/** One email an import set going: what it is, who it goes to, what sent it, and how many go now and later. */
+export interface RecipeImportEmail {
+  email: string;
+  audience?: string;
+  by?: string | null;
+  count?: number;
+  now?: number;
+  later?: number;
+  waits?: string | null;
+  /** How many of these sends the mail engine refused for good. */
+  failed?: number;
+  /** How many Siren is still trying to send after the mail engine refused them. */
+  retrying?: number;
+  /** The mail engine's refusal, as Siren words it, such as "The mail engine rejected the message (HTTP 403)". */
+  failedReason?: string | null;
+}
+
+/** What Siren says about undoing an import. Fields beyond these pass through as Siren sends them. */
+export interface RecipeImportUndo {
+  /** POST. */
+  method?: string;
+  /** The import's own undo route, /recipes/imports/{jobId}/undo. */
+  path?: string;
+  /** The launching plan's undo route, /plans/{id}/undo, or null for a recipe applied straight. */
+  planPath?: string | null;
+  /** What the call does, in a sentence or two. */
+  does?: string;
+  planId?: number;
+  /** False when Siren can't undo this import, with the reason beside it. */
+  available?: boolean;
+  reason?: string;
+  [field: string]: unknown;
 }
 
 /** One import in full, from `POST /recipes/apply` or `GET /recipes/imports/{jobId}`. */
 export interface RecipeImport extends RecipeImportSummary {
   created: Record<string, unknown>;
+  /**
+   * The emails the import set going, one row for each email, audience and what sent it. `by` is such as "this plan's
+   * launch" or `the enroller "Comeback"`, `count` is `now` plus `later`, and `waits` says what the later ones wait for,
+   * such as "3 days", or null.
+   */
+  emails?: RecipeImportEmail[];
+  /** Sentences about email the import set going that the rows can't hold, such as an email that is switched off. */
+  emailNotes?: string[];
+  /** The enroller runs the launch started, whose emails the import read adds under `by` as they send. */
+  emailRuns?: Array<{ jobId: string; by: string }>;
+  /** How many records the import made, changed and removed, one per record, counted as a plan's change report counts them. */
+  tally?: { made: number; changed: number; removed: number } | null;
+  /** What the import removed, such as by an undo plan, where Siren lists it. */
+  removed?: unknown;
   collaboratorResults: Array<Record<string, unknown>>;
   collaboratorSummary: RecipeOutcomes & { emailed: number };
   productResults: Array<Record<string, unknown>>;
   productSummary: RecipeOutcomes;
   programResults: Array<Record<string, unknown>>;
   linkedRecords: Array<{ key: string; name: string; type: string; id: number; recordName: string }>;
+  /**
+   * What the import did to each link between records, by stanza, key and field. A `bindings` row names the people
+   * the import put in a record the organization already had, by their recipe keys under `added`.
+   */
+  linkResults?: Array<Record<string, unknown>>;
   failureKind: string | null;
 }
 
@@ -112,6 +171,8 @@ export interface RecipeImport extends RecipeImportSummary {
 export interface RecipeExport {
   recipe: Recipe;
   skipped: Record<string, unknown>;
+  /** What the export changed to make the recipe valid, by section, such as a group whose sorter Siren doesn't have. */
+  notices: Record<string, Array<{ id?: number; name?: string; message: string }>>;
 }
 
 /** The filters `GET /recipes/catalog` passes to Beacon (ListRecipeCatalog::FILTER_KEYS). */
@@ -146,6 +207,56 @@ export interface RecipeCatalogEntry {
 export interface RecipeCatalog {
   recipes: RecipeCatalogEntry[];
   store: { integrations: unknown[]; capabilities: unknown[] };
+}
+
+/** One field of a recipe entry, as `GET /recipes/schema` describes it. `fields` holds what an object or list of objects in it takes. */
+export interface RecipeSchemaField {
+  name: string;
+  required: boolean;
+  /** Such as string, integer, object, or string|null. */
+  type: string;
+  description: string;
+  /** The values the field takes, when the schema lists them. */
+  enum?: unknown[];
+  fields?: RecipeSchemaField[];
+  [key: string]: unknown;
+}
+
+/** One part of a recipe, such as programs, as `GET /recipes/schema` describes it. */
+export interface RecipeSchemaPart {
+  name: string;
+  required: boolean;
+  type: string;
+  description: string;
+  /** For a part of entries, such as programs: the fields an entry takes, and the ones it needs. */
+  entryFields?: string[];
+  entryRequired?: string[];
+  /** With a part named: each field in full. */
+  fields?: RecipeSchemaField[];
+  /** For a part whose entries may name a record Siren has by `targetId`: the fields such an entry takes, and what it does. */
+  referenceFields?: string[];
+  referenceDescription?: string;
+  [key: string]: unknown;
+}
+
+/** A part, field or value this organization's plan leaves out of a recipe, and the plan that includes it. */
+export interface RecipeSchemaPlanLimit {
+  /** Where in a recipe, such as `distributors` or `programs.*.engagementTypes[].type couponUsed`. */
+  where: string;
+  capability: string;
+  noun: string;
+  plan: string | null;
+}
+
+/** What `GET /recipes/schema` answers: the parts a recipe takes on this Siren, and what this site allows. */
+export interface RecipeSchemaGuide {
+  parts: RecipeSchemaPart[];
+  /** The values this Siren takes where a recipe names a registry key, by path, such as `programs.*.incentiveType`. */
+  allowed?: Record<string, string[]>;
+  /** What each allowed value does, by the same path, such as `{ scoreTotal: 'Pays out of the scores...' }` under `distributors.*.distributionPoolResolver`. */
+  valueDescriptions?: Record<string, Record<string, string>>;
+  planLimits?: RecipeSchemaPlanLimit[];
+  [key: string]: unknown;
 }
 
 /** One problem in a recipe Siren refused: the field's path, what is wrong, and a code. */
@@ -242,9 +353,9 @@ export class RecipesResource {
     const include = params.include ?? [];
     const query: Record<string, string> = include.length === 0 ? {} : { include: include.join(',') };
     for (const [section, id] of Object.entries(params.ids ?? {})) query[`ids[${section}]`] = id;
-    const body = await readObject<{ recipe?: unknown; skipped?: unknown }>(this.http, '/recipes/export', query);
+    const body = await readObject<{ recipe?: unknown; skipped?: unknown; notices?: unknown }>(this.http, '/recipes/export', query);
     if (!isJsonObject(body.recipe)) throw new UnexpectedResponseError('Siren answered GET /recipes/export with no recipe.');
-    return { recipe: body.recipe, skipped: isJsonObject(body.skipped) ? body.skipped : {} };
+    return { recipe: body.recipe, skipped: isJsonObject(body.skipped) ? body.skipped : {}, notices: exportNotices(body.notices) };
   }
 
   /** How many records each section of an export would hold, with `GET /recipes/export?sizes=1`. */
@@ -282,6 +393,19 @@ export class RecipesResource {
     return { recipes, store: { integrations: Array.isArray(store.integrations) ? store.integrations : [], capabilities: Array.isArray(store.capabilities) ? store.capabilities : [] } };
   }
 
+  /**
+   * What a recipe takes on this Siren, with `GET /recipes/schema`: each
+   * part with its type and what it is for, and with `part`, such as
+   * `programs`, each field of that part in full. Siren answers 400 for a
+   * part it has no such name for, and a Siren older than the route answers
+   * 404, which throws `NotFoundError`.
+   */
+  async schema(part?: string): Promise<RecipeSchemaGuide> {
+    if (part !== undefined && !/^[A-Za-z][A-Za-z0-9_]*$/.test(part)) throw new SirenError(`recipes.schema() takes a part by its name, such as programs, and got ${JSON.stringify(part)}.`);
+    const body = await readObject<Record<string, unknown>>(this.http, '/recipes/schema', part === undefined ? {} : { part });
+    return body as RecipeSchemaGuide;
+  }
+
   /** The recipe a Beacon handoff token carries, with `POST /recipes/fetch`. */
   async fetch(token: string): Promise<Recipe> {
     if (token.trim() === '') throw new SirenError('recipes.fetch() takes a Beacon handoff token.');
@@ -304,4 +428,21 @@ function importOf(body: Record<string, unknown>, route: string): RecipeImport {
   if (typeof body.jobId !== 'string') throw new UnexpectedResponseError(`Siren answered ${route} with no jobId.`);
   const { success: _success, ...detail } = body;
   return detail as unknown as RecipeImport;
+}
+
+/**
+ * The notices of `GET /recipes/export`, by section. Each says what the export
+ * wrote in place of what the org holds, such as oldestBindingWins for a
+ * group that sorts with a sorter Siren doesn't have (live check of
+ * b48c77fdb6, 2026-12-08). A Siren from before notices answers none.
+ */
+function exportNotices(raw: unknown): RecipeExport['notices'] {
+  const notices: RecipeExport['notices'] = {};
+  if (!isJsonObject(raw)) return notices;
+  for (const [section, rows] of Object.entries(raw)) {
+    if (!Array.isArray(rows)) continue;
+    const kept = rows.filter((row): row is { id?: number; name?: string; message: string } => isJsonObject(row) && typeof row.message === 'string' && row.message !== '');
+    if (kept.length > 0) notices[section] = kept;
+  }
+  return notices;
 }

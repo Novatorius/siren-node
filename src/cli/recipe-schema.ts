@@ -10,6 +10,8 @@ import schema from '../../siren.recipe.schema.json';
 
 interface SchemaNode {
   $ref?: string;
+  if?: unknown;
+  else?: SchemaNode;
   type?: string | string[];
   enum?: unknown[];
   oneOf?: SchemaNode[];
@@ -25,7 +27,13 @@ const ROOT = schema as unknown as SchemaNode & { $defs?: Record<string, SchemaNo
 /** The node a `$ref` names, such as `#/$defs/program`, followed until it names none. */
 function followed(node: SchemaNode | undefined): SchemaNode | undefined {
   let at = node;
-  for (let hops = 0; at?.$ref !== undefined && hops < 10; hops++) {
+  for (let hops = 0; hops < 10; hops++) {
+    // An entry that may instead name a record Siren has, {"if": {"required": ["targetId"]}, "then", "else"}, reads as its full shape.
+    if (at?.if !== undefined && at.else !== undefined) {
+      at = at.else;
+      continue;
+    }
+    if (at?.$ref === undefined) break;
     const match = /^#\/\$defs\/([^/]+)$/.exec(at.$ref);
     at = match === null ? undefined : ROOT.$defs?.[match[1]!];
   }
@@ -41,6 +49,14 @@ function nodeAt(path: readonly string[]): SchemaNode | undefined {
     node = followed(next);
   }
   return node;
+}
+
+/**
+ * True when the bundled schema describes the field at `path`, such as `collaborators.*.clearFields`, where `*` stands
+ * for an entry's key and a number for a list item. test/recipe-schema-drift.test.ts holds the copy to what Siren says.
+ */
+export function describes(path: string): boolean {
+  return nodeAt(path.split('.').filter((segment) => segment !== '')) !== undefined;
 }
 
 /** The values the field at `path` takes, when the schema lists them, such as ["active", "inactive"]. */
@@ -134,7 +150,7 @@ function isEmptyAt(recipe: unknown, segments: readonly string[]): boolean {
   return typeof at === 'object' && at !== null && Object.keys(at).length === 0;
 }
 
-export function schemaProblem(recipe: unknown, path: string, message: string): string | null | undefined {
+export function schemaProblem(recipe: unknown, path: string, message: string, otherPaths: readonly string[] = []): string | null | undefined {
   const segments = path.split('.').filter((segment) => segment !== '');
   const where = segments.length === 0 ? 'The recipe' : segments.at(-1)!;
   const missing = /^The required properties \((\[.*\])\) are missing/.exec(message);
@@ -157,17 +173,43 @@ export function schemaProblem(recipe: unknown, path: string, message: string): s
     return `${where} takes ${wanted}, such as ${sample(nodeAt(segments))}, and this is ${TYPE_WORDS[typed[1]!] ?? typed[1]!}.`;
   }
   if (/^Additional object properties are not allowed/.test(message)) {
+    // Siren's list of keys wins over the bundled copy, which lags it. UAT round 2: Siren refused the members a
+    // collaborator group reference held, and the copy, which had no references, named targetId instead.
+    const said = serverKeys(message);
     const node = nodeAt(segments);
     const value = segments.length === 0 ? recipe : valueAt(recipe, path);
-    if (node?.properties === undefined || typeof value !== 'object' || value === null) return undefined;
-    const unknown = Object.keys(value).filter((key) => key !== '$schema' && !(key in node.properties!));
-    if (unknown.length === 0) return null;
-    return unknown
+    const known = node?.properties;
+    const local = known === undefined || typeof value !== 'object' || value === null ? undefined : Object.keys(value).filter((key) => key !== '$schema' && !(key in known));
+    // The validator lists every key after one bad key, good ones among them, so the copy narrows Siren's list when they agree.
+    const both = said === undefined || local === undefined ? undefined : said.filter((key) => local.includes(key));
+    const named = both !== undefined && both.length > 0 ? both : (said ?? local);
+    // A list the validator repeats above a deeper problem adds nothing, so it goes. A problem alone always prints.
+    const deeper = otherPaths.some((other) => (path === '' ? other !== '' : other.startsWith(`${path}.`)));
+    if ((both !== undefined && both.length === 0 && deeper) || (said === undefined && local !== undefined && local.length === 0 && deeper)) return null;
+    if (named === undefined || named.length === 0) return undefined;
+    return named
       .map((key) => {
         const spelled = RECIPE_SPELLINGS[key];
-        return spelled !== undefined && spelled in node.properties! ? `${key} is ${spelled} in a recipe.` : `${where} takes no ${key}.`;
+        return spelled !== undefined && known !== undefined && spelled in known ? `${key} is ${spelled} in a recipe.` : `${where} takes no ${key}.`;
       })
       .join(' ');
   }
   return undefined;
+}
+
+/** The keys Siren's "Additional object properties are not allowed: [...]" names, or undefined when it names none. */
+function serverKeys(message: string): string[] | undefined {
+  const list = /not allowed:\s*(\[.*\])\s*$/.exec(message);
+  if (list === null) return undefined;
+  try {
+    const keys = (JSON.parse(list[1]!) as unknown[]).map(String);
+    return keys.length > 0 ? keys : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when Siren's message is about the value itself, one of a list or a constant, which the copy's values can name. */
+export function valueMessage(message: string): boolean {
+  return /\benum\b|\bconst\b|one item|one of|must match one|must be equal/i.test(message);
 }
