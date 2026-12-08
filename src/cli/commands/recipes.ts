@@ -38,20 +38,32 @@ function say(value: unknown): string {
 /** How often apply asks after its import, in milliseconds. */
 export const IMPORT_POLL_MS = 2000;
 
-/** The sections of a recipe in the order Siren applies them, with the word a progress line uses. */
+/** The sections of a recipe in the order Siren applies them, with the word a progress line uses. Every section RecipeStanzaCounter counts is here. */
 const SECTION_WORDS: Readonly<Record<string, string>> = {
+  customEvents: 'Custom events',
   currencies: 'Currencies',
+  autofulfillers: 'Autofulfillers',
   programs: 'Programs',
   programGroups: 'Program groups',
   distributors: 'Distributors',
   collaborators: 'People',
   collaboratorGroups: 'Groups',
-  products: 'Products',
+  collaboratorGroupMembers: 'Group members',
   mappings: 'Mappings',
-  autofulfillers: 'Autofulfillers',
   notifications: 'Notifications',
-  customEvents: 'Custom events',
+  products: 'Products',
+  conditionSets: 'Condition sets',
+  enrollers: 'Enrollers',
+  applicationForms: 'Forms',
+  tracking: 'Tracking',
+  commerce: 'Commerce',
 };
+
+/** A section Siren names that this tool has no word for yet, in words: applicationForms as "Application forms". */
+function sectionWords(section: string): string {
+  const words = section.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 /** A recipe read from a file or standard input, with the name a message calls it. */
 export interface ReadRecipe {
@@ -449,7 +461,7 @@ export async function recipesApply(input: CommandInput): Promise<number> {
 export function progressLine(job: Pick<RecipeImport, 'perStanzaTotals' | 'perStanzaProcessed' | 'processedItems' | 'totalItems'>): string {
   const sections = Object.entries(job.perStanzaTotals).filter(([, total]) => total > 0);
   if (sections.length === 0) return `${job.processedItems}/${job.totalItems}`;
-  return sections.map(([section, total]) => `${SECTION_WORDS[section] ?? say(section)} ${job.perStanzaProcessed[section] ?? 0}/${total}`).join(' · ');
+  return sections.map(([section, total]) => `${SECTION_WORDS[section] ?? sectionWords(say(section))} ${job.perStanzaProcessed[section] ?? 0}/${total}`).join(' · ');
 }
 
 /** Asks after the import every {@link IMPORT_POLL_MS} until it ends, with a progress line, then prints its report. Ctrl-C stops the watching, not the import. */
@@ -505,21 +517,27 @@ function printImport(run: CommandContext, input: CommandInput, job: RecipeImport
   if (failures.length > 10) run.print(out.dim(`${failures.length - 10} more failed. ${run.command(`recipes status ${job.jobId} --json`)} lists them all.`));
 }
 
-/** The words a made record's row uses, by the recipe section Siren names it under. */
+/** The words a made record's row uses, by the recipe section Siren names it under, in the order the rows print. */
 const MADE_WORDS: Readonly<Record<string, string>> = {
   programs: 'Program',
   programGroups: 'Program group',
   distributors: 'Distributor',
   collaboratorGroups: 'Group',
   collaborators: 'Person',
+  notifications: 'Notification',
+  applicationForms: 'Form',
+  conditionSets: 'Condition set',
+  enrollers: 'Enroller',
+  currencies: 'Currency',
+  autofulfillers: 'Autofulfiller',
+  customEvents: 'Custom event',
+  products: 'Product',
+  mappings: 'Mapping',
 };
 
 /** The words a removed record's row uses, by its recipe section or kind. */
 const REMOVED_WORDS: Readonly<Record<string, string>> = {
   ...MADE_WORDS,
-  conditionSets: 'Condition set',
-  enrollers: 'Enroller',
-  notifications: 'Notification',
   program: 'Program',
   programGroup: 'Program group',
   distributor: 'Distributor',
@@ -527,6 +545,7 @@ const REMOVED_WORDS: Readonly<Record<string, string>> = {
   conditionSet: 'Condition set',
   enroller: 'Enroller',
   notification: 'Notification',
+  applicationForm: 'Form',
 };
 
 /**
@@ -565,15 +584,20 @@ export function removedRows(job: Pick<RecipeImport, 'removed'>): Array<[string, 
 export function madeRows(job: Pick<RecipeImport, 'created'>): Array<[string, string]> {
   const created = (job.created ?? {}) as Record<string, unknown>;
   const lines: string[] = [];
-  for (const [section, word] of Object.entries(MADE_WORDS)) {
-    // Siren lists each as {key, id, name}. A map of key to id is read too.
+  // Every section Siren lists, in the order above, then any this tool has no word for yet.
+  const sections = [...Object.keys(MADE_WORDS).filter((section) => section in created), ...Object.keys(created).filter((section) => !(section in MADE_WORDS))];
+  for (const section of sections) {
+    const word = (MADE_WORDS[section] ?? sectionWords(section).replace(/s$/, '')).toLowerCase();
+    // Siren lists each as {key, id, name}, a currency by its code, and an autofulfiller by currency and method. A map of
+    // key to id or to such a record is read too.
     const value = created[section];
-    const entries = Array.isArray(value) ? (value as unknown[]) : typeof value === 'object' && value !== null ? Object.entries(value).map(([key, id]) => ({ key, id })) : [];
-    const records = entries.filter((entry): entry is { id?: unknown; name?: unknown; key?: unknown } => typeof entry === 'object' && entry !== null);
+    const entries = Array.isArray(value) ? (value as unknown[]) : typeof value === 'object' && value !== null ? Object.entries(value).map(([key, id]) => (typeof id === 'object' && id !== null ? { key, ...id } : { key, id })) : [];
+    const records = entries.filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null);
     const shown = section === 'collaborators' ? records.slice(0, 5) : records;
     for (const record of shown) {
-      const name = say(record.name ?? record.key ?? '');
-      lines.push(`${word.toLowerCase()} ${say(record.id ?? '?')}${name === '' ? '' : ` · ${name}`}`);
+      const id = say(record.id ?? record.code ?? '');
+      const name = say(record.name ?? (record.method !== undefined ? [record.currency, record.method].filter((part) => part !== undefined).map(say).join(', ') : (record.key ?? '')));
+      lines.push(`${word}${id === '' ? '' : ` ${id}`}${name === '' ? '' : id === '' ? ` ${name}` : ` · ${name}`}`);
     }
     if (shown.length < records.length) lines.push(`and ${records.length - shown.length} more ${records.length - shown.length === 1 ? 'person' : 'people'}`);
   }

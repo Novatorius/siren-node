@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SANDBOX_BASE_URL } from '../src/http';
 import { connectionTrees, mermaidOf } from '../src/cli/commands/plan-preview';
+import { madeRows, progressLine } from '../src/cli/commands/recipes';
 import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
 import { plan } from './plans-fixtures';
@@ -403,5 +404,47 @@ describe('a launch summary reads removed as Siren sends it, by section and key',
     const h = signedIn([reply(200, importDetail({ created: {}, removed }))]);
     expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
     expect(h.out()).toMatch(/Removed +group 64 · Undo check group\n +program 142 · Spring 2027/);
+  });
+});
+
+// GET /recipes/imports/e6893498ad6dcc1757f5a9d189ed964f on PR 1300: launching plan 51 made a program, a person, an email and a form.
+describe('a launch summary names every section and lists everything the import made', () => {
+  const PLAN_51 = {
+    perStanzaTotals: { programs: 1, collaborators: 1, notifications: 1, applicationForms: 1 },
+    perStanzaProcessed: { programs: 1, collaborators: 1, notifications: 1, applicationForms: 1 },
+    processedItems: 4,
+    totalItems: 4,
+    created: {
+      programs: [{ key: 'flash', id: 149, name: 'Holiday Flash Bonus' }],
+      programGroups: [],
+      distributors: [],
+      collaboratorGroups: [],
+      collaborators: [{ key: 'dana', id: 534, name: 'Dana Reyes' }],
+      currencies: [],
+      autofulfillers: [],
+      notifications: [{ key: 'flashWelcome', id: 122, name: 'Holiday Flash: welcome' }],
+      applicationForms: [{ key: 'flashForm', id: 5, name: 'Join the Holiday Flash' }],
+    },
+    removed: [],
+  };
+
+  it('prints forms and emails in words, and a Made row for each', async () => {
+    const h = signedIn([reply(200, importDetail(PLAN_51))]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    const out = h.out();
+    expect(out).toContain('Programs 1/1 · People 1/1 · Notifications 1/1 · Forms 1/1');
+    expect(out).toMatch(/Made +program 149 · Holiday Flash Bonus\n +person 534 · Dana Reyes\n +notification 122 · Holiday Flash: welcome\n +form 5 · Join the Holiday Flash\n/);
+  });
+
+  it('names every section RecipeStanzaCounter counts, and one it has no word for in words too', () => {
+    const sections = ['customEvents', 'currencies', 'autofulfillers', 'programs', 'programGroups', 'distributors', 'collaborators', 'collaboratorGroups', 'collaboratorGroupMembers', 'mappings', 'notifications', 'products', 'conditionSets', 'enrollers', 'applicationForms', 'tracking', 'commerce', 'payoutRules'];
+    const totals = Object.fromEntries(sections.map((section) => [section, 1]));
+    const line = progressLine({ perStanzaTotals: totals, perStanzaProcessed: totals, processedItems: 18, totalItems: 18 });
+    expect(line).toBe('Custom events 1/1 · Currencies 1/1 · Autofulfillers 1/1 · Programs 1/1 · Program groups 1/1 · Distributors 1/1 · People 1/1 · Groups 1/1 · Group members 1/1 · Mappings 1/1 · Notifications 1/1 · Products 1/1 · Condition sets 1/1 · Enrollers 1/1 · Forms 1/1 · Tracking 1/1 · Commerce 1/1 · Payout rules 1/1');
+  });
+
+  it('lists a currency by code, an autofulfiller by currency and method, and a section it has no word for', () => {
+    const rows = madeRows({ created: { currencies: [{ key: 'pts', code: 'PTS', name: 'Points' }], autofulfillers: [{ key: 'auto', currency: 'PTS', method: 'manual' }], conditionSets: [{ key: 'vip', id: 9, name: 'VIP' }], payoutRules: [{ key: 'weekly', id: 3, name: 'Weekly' }] } });
+    expect(rows.map((row) => row[1])).toEqual(['condition set 9 · VIP', 'currency PTS · Points', 'autofulfiller PTS, manual', 'payout rule 3 · Weekly']);
   });
 });
