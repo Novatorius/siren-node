@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SANDBOX_BASE_URL } from '../src/http';
 import { connectionTrees, mermaidOf } from '../src/cli/commands/plan-preview';
+import { datedWhen } from '../src/cli/commands/plans';
 import { madeRows, progressLine } from '../src/cli/commands/recipes';
 import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
@@ -545,5 +546,39 @@ describe('an import a plan launched names the plan and the command that undoes i
     expect(text.indexOf('PLANS')).toBeLessThan(text.indexOf('APPS'));
     expect(text).toContain('plan undo           Undo, roll back or reverse a launch or import');
     expect(text.replace(/\s+/g, ' ')).toContain('A launch can be undone: siren plan undo <id> saves a plan that rolls back what launching plan <id> made and changed.');
+  });
+});
+
+// Plan 53 on PR 1300 printed "Happens on a date" as 2027-07-25T09:00:00-04:00. Lane 3 adds `when`, worded in the org's zone.
+describe('a dated entry prints its time in words', () => {
+  it("prints Siren's when where it sends one, and otherwise words at with its offset or UTC", () => {
+    expect(datedWhen({ at: '2027-07-25T09:00:00-04:00', when: 'July 25, 2027, 9:00 a.m. EDT' })).toBe('July 25, 2027, 9:00 a.m. EDT');
+    expect(datedWhen({ at: '2027-07-25T09:00:00-04:00' })).toBe('July 25, 2027, 9:00 a.m. UTC-4');
+    expect(datedWhen({ at: '2027-08-02T00:00:00-04:00' })).toBe('August 2, 2027, 12:00 a.m. UTC-4');
+    expect(datedWhen({ at: '2027-06-01T16:30:00+00:00' })).toBe('June 1, 2027, 4:30 p.m. UTC');
+    expect(datedWhen({ at: '2027-06-01T12:05:00Z' })).toBe('June 1, 2027, 12:05 p.m. UTC');
+    expect(datedWhen({ at: '2027-06-01T09:00:00+05:30' })).toBe('June 1, 2027, 9:00 a.m. UTC+5:30');
+    expect(datedWhen({ at: 'next Tuesday' })).toBe('next Tuesday');
+  });
+
+  it('in plan changes, in time order, as plan 53 sends its dates', async () => {
+    const report = {
+      planId: 53,
+      name: 'Live check r8: Summer 2027 copy',
+      counts: { new: 1, changed: 0, removed: 0, existing: 0, dated: 2, changes: 1 },
+      records: [{ kind: 'enroller', key: 'lastWeek', name: 'R8 Summer Ambassadors: last-week email, July 25', change: 'new', meta: [] }],
+      links: [],
+      dated: [
+        { key: 'lastWeek', at: '2027-07-26T09:00:00-04:00', when: 'July 26, 2027, 9:00 a.m. EDT', text: 'Runs again.' },
+        { key: 'lastWeek', at: '2027-07-25T09:00:00-04:00', text: 'Runs once over everyone who matches then.' },
+      ],
+      stale: [],
+      problems: [],
+      warnings: [],
+    };
+    const h = signedIn([reply(200, report)]);
+    expect(await h.run(['plan', 'changes', '53']), h.err()).toBe(0);
+    expect(h.out()).toContain('Happens on a date:\n  July 25, 2027, 9:00 a.m. UTC-4, "R8 Summer Ambassadors: last-week email, July 25": Runs once over everyone who matches then.\n  July 26, 2027, 9:00 a.m. EDT, ');
+    expect(h.out()).not.toContain('2027-07-25T');
   });
 });

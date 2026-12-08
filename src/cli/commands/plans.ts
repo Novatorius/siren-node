@@ -552,6 +552,32 @@ export function emailLines(email: unknown, indent: string): string[] {
   return lines;
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/**
+ * When a dated entry happens, in words: Siren's `when`, worded in the organization's zone, where it sends one. Otherwise
+ * the time `at` names, such as 2027-07-25T09:00:00-04:00, as "July 25, 2027, 9:00 a.m. UTC-4". The offset Siren writes
+ * is the organization's at that date, so the clock time is the one the organization set. A time in UTC says UTC, and
+ * anything else prints as sent.
+ */
+export function datedWhen(entry: Record<string, unknown>): string {
+  if (typeof entry.when === 'string' && entry.when.trim() !== '') return entry.when.trim();
+  const at = say(entry.at);
+  const match = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?$/.exec(at);
+  if (match === null) return at;
+  const [, year, month, day, hours, minutes, offset] = match;
+  const hour = Number(hours);
+  const clock = `${hour % 12 === 0 ? 12 : hour % 12}:${minutes} ${hour < 12 ? 'a.m.' : 'p.m.'}`;
+  return `${MONTHS[Number(month) - 1]} ${Number(day)}, ${year}, ${clock} ${zoneOf(offset)}`;
+}
+
+/** An offset as a zone name: UTC for none, Z or zero, else such as UTC-4 or UTC+5:30. */
+function zoneOf(offset: string | undefined): string {
+  const parts = offset === undefined || offset === 'Z' ? null : /^([+-])(\d\d):?(\d\d)$/.exec(offset);
+  if (parts === null || (parts[2] === '00' && parts[3] === '00')) return 'UTC';
+  return `UTC${parts[1]}${Number(parts[2])}${parts[3] === '00' ? '' : `:${parts[3]}`}`;
+}
+
 /** A record's name in quotes, unless Siren already quotes part of it, as in: The "Welcome" email. */
 function nameInQuotes(name: string): string {
   return name.includes('"') ? name : `"${name}"`;
@@ -592,8 +618,13 @@ export function changeLines(report: PlanChanges): string[] {
     if (record === undefined || sharedKeys.has(say(key))) return say(key);
     return shared.has(nameKey(record)) ? `${nameInQuotes(say(record.name))} (${say(key)})` : nameInQuotes(say(record.name));
   };
-  const dated = rows(report.dated);
-  if (dated.length > 0) lines.push('Happens on a date:', ...dated.map((entry) => `  ${say(entry.at)}, ${named(entry.key)}: ${say(entry.text)}`));
+  // In time order, as plan preview lists them. A time that isn't one keeps its place at the end.
+  const timeOf = (entry: Record<string, unknown>) => (Number.isNaN(Date.parse(say(entry.at))) ? Number.POSITIVE_INFINITY : Date.parse(say(entry.at)));
+  const dated = rows(report.dated)
+    .map((entry, at) => ({ entry, at }))
+    .sort((one, two) => timeOf(one.entry) - timeOf(two.entry) || one.at - two.at)
+    .map(({ entry }) => entry);
+  if (dated.length > 0) lines.push('Happens on a date:', ...dated.map((entry) => `  ${datedWhen(entry)}, ${named(entry.key)}: ${say(entry.text)}`));
   const links = rows(report.links);
   // Siren words each link whole, names and all. An older Siren sends only the keys, so those fall back to the records' names.
   const end = (key: unknown, name: unknown) => (say(name) !== '' ? nameInQuotes(say(name)) : named(key));

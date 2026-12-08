@@ -4,7 +4,7 @@ import type { CommandInput } from '../context';
 import { styleFor, visibleLength } from '../style';
 import type { Style } from '../style';
 import { CliUsageError } from '../targets';
-import { changesNothing, changesOf, countsLine, emailLines, kindOf, nameKey, planIdOf, rows, sameNameNotices, say, sharedNames } from './plans';
+import { changesNothing, changesOf, countsLine, datedWhen, emailLines, kindOf, nameKey, planIdOf, rows, sameNameNotices, say, sharedNames } from './plans';
 
 /*
  * `siren plan preview <id>`: a plan's change report laid out to read at a
@@ -168,13 +168,6 @@ export function connectionTrees(report: PlanChanges, marks: TreeMarks = BOXES): 
   return { trees, loose };
 }
 
-/** A date Siren sends, such as 2027-01-04T00:00:00-05:00, as 2027-01-04 00:00 -05:00. Anything else prints as sent. */
-function whenText(at: string): string {
-  const match = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?$/.exec(at);
-  if (match === null) return at;
-  return `${match[1]} ${match[2]}${match[3] === undefined ? '' : match[3] === 'Z' ? ' UTC' : ` ${match[3]}`}`;
-}
-
 /** Milliseconds for sorting a date Siren sends, or infinity when it isn't one, so those keep their order at the end. */
 function when(at: string): number {
   const time = Date.parse(at);
@@ -275,7 +268,7 @@ export async function planPreview(input: CommandInput): Promise<number> {
       if (record === undefined) return key;
       return shared.has(nameKey(record)) ? `${say(record.name)}, key ${key}` : say(record.name) || key;
     };
-    lines.push('', heading('Schedule'), ...out.table(['WHEN', 'RECORD', 'WHAT'], dated.map((entry) => [whenText(say(entry.at)), named(say(entry.key)), say(entry.text)]), out.rich ? out.width : Number.POSITIVE_INFINITY));
+    lines.push('', heading('Schedule'), ...out.table(['WHEN', 'RECORD', 'WHAT'], dated.map((entry) => [datedWhen(entry), named(say(entry.key)), say(entry.text)]), out.rich ? out.width : Number.POSITIVE_INFINITY));
   }
 
   // Each email as the person would read it, from the sample Siren draws into the change report (UAT round 5).

@@ -43,8 +43,8 @@ describe('siren plan preview', () => {
       ].join('\n'),
     );
     expect(out).toContain('Not connected to anything in this plan\n  Standard Affiliate (program, uses existing)\n  Premium Partner (program, uses existing)\n');
-    expect(out).toContain('WHEN\tRECORD\tWHAT\n2027-01-04 00:00 -05:00\tJanuary Comeback Bonus\tSwitches on.\n');
-    expect(out.indexOf('2027-02-02 00:00 -05:00')).toBeGreaterThan(out.lastIndexOf('2027-01-04 00:00 -05:00'));
+    expect(out).toContain('WHEN\tRECORD\tWHAT\nJanuary 4, 2027, 12:00 a.m. UTC-5\tJanuary Comeback Bonus\tSwitches on.\n');
+    expect(out.indexOf('February 2, 2027, 12:00 a.m. UTC-5')).toBeGreaterThan(out.lastIndexOf('January 4, 2027, 12:00 a.m. UTC-5'));
     const notices = out.slice(out.indexOf('Notices (2)')).trim().split('\n');
     expect(notices).toHaveLength(3);
   });
