@@ -1020,3 +1020,27 @@ describe('siren collaborator-groups members', () => {
     expect(typo.err()).toContain('Did you mean siren collaborator-groups members?');
   });
 });
+
+// Round 10: plan 94 held a program and two people, and plan create still offered the catalog merge first.
+describe('what a saved plan offers next', () => {
+  it('offers a ready-made recipe only to an empty plan, and leads a plan with records with its changes and a sale', async () => {
+    const empty = signedIn([reply(201, plan({ id: 95, version: 1, document: { version: 1, name: 'Empty' } }))]);
+    expect(await empty.run(['plan', 'create', '--name', 'Empty']), empty.err()).toBe(0);
+    expect(empty.out() + empty.err()).toMatch(/siren plan merge 95 --catalog basic-affiliate-program[\s\S]*siren plan changes 95/);
+
+    const document = { version: 1, name: 'Crew', programs: { bonus: { name: 'Crew bonus' } }, collaborators: { pia: { email: 'pia@example.test' } } };
+    const full = signedIn([reply(201, plan({ id: 96, version: 1, document }))]);
+    full.write('crew.json', JSON.stringify(document));
+    expect(await full.run(['plan', 'create', 'crew.json']), full.err()).toBe(0);
+    expect(full.out() + full.err()).not.toContain('--catalog');
+    expect(full.out() + full.err()).toMatch(/siren plan changes 96[\s\S]*siren plan simulate 96 --referred-by pia --line "sku=TEE qty=1 price=8000"/);
+
+    // A plan whose records pay no one, such as an undo plan, leads with its changes alone.
+    const undo = { version: 1, name: 'Undo', collaborators: { pia: { targetId: 5, remove: true } } };
+    const update = signedIn([reply(200, plan({ id: 97, version: 2, document: undo }))]);
+    update.write('undo.json', JSON.stringify(undo));
+    expect(await update.run(['plan', 'update', '97', 'undo.json']), update.err()).toBe(0);
+    expect(update.out() + update.err()).toContain('siren plan changes 97');
+    expect(update.out() + update.err()).not.toMatch(/--catalog|plan simulate/);
+  });
+});

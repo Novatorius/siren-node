@@ -246,12 +246,28 @@ export async function planCreate(input: CommandInput): Promise<number> {
   run.report(out, {
     headline: `Saved plan ${plan.id}, ${out.bold(say(plan.name))}, at version ${plan.version}. Nothing else changes until you launch it.${launchWord(plan)}`,
     rows: problemRows(plan),
-    next: [
-      { text: out.command(run.command(`plan merge ${plan.id} --catalog basic-affiliate-program`)), aside: 'adds a ready-made recipe' },
-      { text: out.command(run.command(`plan changes ${plan.id}`)), aside: 'shows what launching it would change' },
-    ],
+    next: savedNext(run, out, plan),
   });
   return 0;
+}
+
+/** True when a plan's recipe holds a record in any section, so a ready-made recipe is no longer the first thing it needs. */
+function holdsRecords(document: Record<string, unknown>): boolean {
+  return Object.entries(document).some(([section, value]) => !['version', 'name', 'description'].includes(section) && typeof value === 'object' && value !== null && Object.keys(value).length > 0);
+}
+
+/**
+ * What to run after a plan saves. An empty plan starts from a ready-made recipe. A plan with records leads with its
+ * changes, then a sale against it, referred by the first person it makes (round 10: plan 94 held a program and was
+ * still offered the catalog first).
+ */
+function savedNext(run: CommandContext, out: { command(text: string): string }, plan: Plan): Array<{ text: string; aside: string }> {
+  const changes = { text: out.command(run.command(`plan changes ${plan.id}`)), aside: 'shows what launching it would change' };
+  if (!holdsRecords(plan.document)) return [{ text: out.command(run.command(`plan merge ${plan.id} --catalog basic-affiliate-program`)), aside: 'adds a ready-made recipe' }, changes];
+  const people = plan.document.collaborators;
+  const person = typeof people === 'object' && people !== null && !Array.isArray(people) ? Object.keys(people)[0] : undefined;
+  const sale = person === undefined || !paysAnyone(plan.document) ? [] : [{ text: out.command(run.command(`plan simulate ${plan.id} --referred-by ${quoted(person)} --line "sku=TEE qty=1 price=8000"`)), aside: 'runs an $80.00 sale against it' }];
+  return [changes, ...sale];
 }
 
 /**
@@ -310,7 +326,7 @@ export async function planUpdate(input: CommandInput): Promise<number> {
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);
-  run.report(out, { headline: `Saved plan ${plan.id}, ${out.bold(say(plan.name))}. It is now at version ${plan.version}.${launchWord(plan)}`, rows: problemRows(plan), next: [{ text: out.command(run.command(`plan changes ${plan.id}`)), aside: 'shows what launching it would change' }] });
+  run.report(out, { headline: `Saved plan ${plan.id}, ${out.bold(say(plan.name))}. It is now at version ${plan.version}.${launchWord(plan)}`, rows: problemRows(plan), next: savedNext(run, out, plan) });
   return 0;
 }
 
@@ -435,17 +451,11 @@ export async function planMerge(input: CommandInput): Promise<number> {
       return 0;
     }
     const out = styleFor(io, 'stdout', values);
-    // A person the plan makes can refer the sale a simulation runs, by their key in the recipe.
-    const people = plan.document.collaborators;
-    const person = typeof people === 'object' && people !== null && !Array.isArray(people) ? Object.keys(people)[0] : undefined;
     run.report(out, {
       headline: `Merged ${out.bold(read.shown)} into plan ${id}. It is now at version ${plan.version}.${launchWord(plan)}`,
       // A clash answered "rename" gives the recipe's record a new key and keeps its name, so the plan can hold two of a name.
       rows: [...sameNamesIn(plan.document).map((line) => ['Same name', line] as [string, string]), ...problemRows(plan)],
-      next: [
-        { text: out.command(run.command(`plan changes ${id}`)), aside: 'shows what launching it would change' },
-        ...(person === undefined ? [] : [{ text: out.command(run.command(`plan simulate ${id} --referred-by ${quoted(person)} --line "sku=TEE qty=1 price=8000"`)), aside: 'runs an $80.00 sale against it' }]),
-      ],
+      next: savedNext(run, out, plan),
     });
     return 0;
   }
