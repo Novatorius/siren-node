@@ -860,5 +860,12 @@ describe('a saved plan says what launch would refuse, and long report lines read
     expect(plain.replace(/\s+/g, ' ')).toContain(nobody);
     expect(lines.some((line) => line.startsWith('    Nobody this plan moves'))).toBe(true);
     expect(lines.some((line) => /^ {6}\S/.test(line))).toBe(true);
+
+    // plan launch prints the same report before it asks, wrapped the same way (round 9).
+    const launch = signedIn([reply(200, report), reply(200, plan({ id: 53, version: 3 }))]);
+    expect(await runCli(['plan', 'launch', '53', '--dry-run'], { ...launch.io, stdoutTty: true, stderrTty: true, env: { ...launch.io.env, TERM: 'xterm-256color' } } as never), launch.err()).toBe(0);
+    const shown = launch.out().replace(/\u001b\[[0-9;]*m/g, '');
+    for (const line of shown.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
+    expect(shown.replace(/\s+/g, ' ')).toContain(nobody);
   });
 });

@@ -968,7 +968,7 @@ export async function planLaunch(input: CommandInput): Promise<number> {
   if (version === undefined) version = (await run.siren().plans.get(id)).version;
   if (values.json !== true) {
     const lines = changeLines(report);
-    run.print([out.bold(lines[0]!), ...lines.slice(1)].join('\n'));
+    run.print([out.bold(lines[0]!), ...wrapped(out, lines.slice(1))].join('\n'));
   }
   if (values['dry-run'] === true) {
     if (values.json === true) run.print(JSON.stringify({ launched: false, version, changes: report }, null, 2));
