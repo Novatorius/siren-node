@@ -94,6 +94,19 @@ export interface RecipeImportSummary {
   completedDate?: string | null;
   errorMessage: string | null;
   source: RecipeSource | null;
+  /** The plan whose launch ran this import, where Siren names it. */
+  planId?: number | null;
+  /** How to undo the import, where Siren says: the plan, and whether it can be undone. */
+  undo?: RecipeImportUndo | null;
+}
+
+/** What Siren says about undoing an import a plan launched. Fields beyond these pass through as Siren sends them. */
+export interface RecipeImportUndo {
+  planId?: number;
+  /** False when Siren can't undo this launch, with the reason beside it. */
+  available?: boolean;
+  reason?: string;
+  [field: string]: unknown;
 }
 
 /** One import in full, from `POST /recipes/apply` or `GET /recipes/imports/{jobId}`. */

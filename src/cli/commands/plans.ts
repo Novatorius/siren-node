@@ -552,6 +552,11 @@ export function emailLines(email: unknown, indent: string): string[] {
   return lines;
 }
 
+/** A record's name in quotes, unless Siren already quotes part of it, as in: The "Welcome" email. */
+function nameInQuotes(name: string): string {
+  return name.includes('"') ? name : `"${name}"`;
+}
+
 export function changeLines(report: PlanChanges): string[] {
   const lines = [`Plan${typeof report.planId === 'number' ? ` ${report.planId}` : ''}: ${say(report.name) || 'Untitled'}`];
   const counted = countsLine(report);
@@ -562,7 +567,7 @@ export function changeLines(report: PlanChanges): string[] {
   const shared = sharedNames(records);
   for (const record of records) {
     const name = say(record.name);
-    let line = `${VERBS[say(record.change)] ?? 'Uses'} ${kindOf(record)} "${name}"`;
+    let line = `${VERBS[say(record.change)] ?? 'Uses'} ${kindOf(record)} ${nameInQuotes(name)}`;
     if (shared.has(nameKey(record)) && say(record.key) !== '') line += `, key ${say(record.key)}`;
     if (typeof record.liveName === 'string' && record.liveName !== '' && record.liveName !== name) line += `, now named "${say(record.liveName)}"`;
     if (typeof record.url === 'string' && record.url !== '') line += ` (${say(record.url)})`;
@@ -585,13 +590,13 @@ export function changeLines(report: PlanChanges): string[] {
   const named = (key: unknown) => {
     const record = names.get(say(key));
     if (record === undefined || sharedKeys.has(say(key))) return say(key);
-    return shared.has(nameKey(record)) ? `"${say(record.name)}" (${say(key)})` : `"${say(record.name)}"`;
+    return shared.has(nameKey(record)) ? `${nameInQuotes(say(record.name))} (${say(key)})` : nameInQuotes(say(record.name));
   };
   const dated = rows(report.dated);
   if (dated.length > 0) lines.push('Happens on a date:', ...dated.map((entry) => `  ${say(entry.at)}, ${named(entry.key)}: ${say(entry.text)}`));
   const links = rows(report.links);
   // Siren words each link whole, names and all. An older Siren sends only the keys, so those fall back to the records' names.
-  const end = (key: unknown, name: unknown) => (say(name) !== '' ? `"${say(name)}"` : named(key));
+  const end = (key: unknown, name: unknown) => (say(name) !== '' ? nameInQuotes(say(name)) : named(key));
   const linkText = (link: Record<string, unknown>) => (say(link.text) !== '' ? say(link.text) : `${end(link.from, link.fromName)} ${say(link.label)} ${end(link.to, link.toName)}`);
   if (links.length > 0) lines.push('How the records connect:', ...links.map((link) => `  ${linkText(link)}`));
   for (const [section, heading] of [

@@ -166,7 +166,7 @@ describe('a plan says it removes and undoes, not only sets up', () => {
   it('in siren --help, under the plan commands', async () => {
     const h = harness([]);
     expect(await h.run(['--help'])).toBe(0);
-    expect(h.out().replace(/\s+/g, ' ')).toContain('A plan sets things up, and changes, removes or undoes what is there by naming a record by targetId with changes or remove: true. siren plan undo writes one that undoes a launch, and siren plan --help shows an example.');
+    expect(h.out().replace(/\s+/g, ' ')).toContain('A plan also changes or removes what is there by naming a record by targetId with changes or remove: true, and siren plan --help shows an example.');
   });
 
   it('in siren plan --help, with an example that removes a record by targetId', async () => {
@@ -446,5 +446,104 @@ describe('a launch summary names every section and lists everything the import m
   it('lists a currency by code, an autofulfiller by currency and method, and a section it has no word for', () => {
     const rows = madeRows({ created: { currencies: [{ key: 'pts', code: 'PTS', name: 'Points' }], autofulfillers: [{ key: 'auto', currency: 'PTS', method: 'manual' }], conditionSets: [{ key: 'vip', id: 9, name: 'VIP' }], payoutRules: [{ key: 'weekly', id: 3, name: 'Weekly' }] } });
     expect(rows.map((row) => row[1])).toEqual(['condition set 9 · VIP', 'currency PTS · Points', 'autofulfiller PTS, manual', 'payout rule 3 · Weekly']);
+  });
+});
+
+// Launching undo plan 52 on PR 1300 (import 9abaf325d8031ca15d6778a33209110a) removed group 75 and notifications 123 and 124.
+describe('an import that only removes records', () => {
+  const UNDO_52 = {
+    perStanzaTotals: [],
+    perStanzaProcessed: [],
+    processedItems: 0,
+    totalItems: 0,
+    created: {},
+    removed: {
+      notifications: [
+        { key: 'joinNote', id: 123, name: 'Welcome, {collaborator.nickname}' },
+        { key: 'leaveNote', id: 124, name: 'Goodbye, {collaborator.nickname}' },
+      ],
+      collaboratorGroups: [{ key: 'linkRoster', id: 75, name: 'Link check roster' }],
+    },
+  };
+
+  it('prints a Removed row for each record and no 0/0 progress', async () => {
+    const h = signedIn([reply(200, importDetail(UNDO_52 as never))]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    const out = h.out();
+    expect(out).toMatch(/Removed +notification 123 · Welcome, \{collaborator.nickname\}\n +notification 124 · Goodbye, \{collaborator.nickname\}\n +group 75 · Link check roster/);
+    expect(out).not.toContain('0/0');
+  });
+
+  it('keeps one pair of quotes round a name Siren already quotes part of', async () => {
+    const report = {
+      planId: 52,
+      name: 'Undo "Link text check"',
+      counts: { new: 0, changed: 0, removed: 1, existing: 0, dated: 0, changes: 1 },
+      records: [{ kind: 'notification', key: 'joinNote', name: 'The "Welcome, {collaborator.nickname}" email', url: '/notifications/123', change: 'removed', removes: 'Siren deletes this notification rule, and it can\'t be restored.' }],
+      links: [],
+      dated: [],
+      stale: [],
+      problems: [],
+      warnings: [],
+    };
+    const h = signedIn([reply(200, report)]);
+    expect(await h.run(['plan', 'changes', '52']), h.err()).toBe(0);
+    expect(h.out()).toContain('Removes notification The "Welcome, {collaborator.nickname}" email (/notifications/123)');
+  });
+});
+
+// Test agents, round 7: a reader who started at recipes imports and recipes status found no way to roll an import back.
+describe('an import a plan launched names the plan and the command that undoes it', () => {
+  const LAUNCHED = { planId: 50, source: null };
+
+  it('recipes status shows the plan and the undo command, and --json carries them under undo', async () => {
+    const h = signedIn([reply(200, importDetail(LAUNCHED))]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    expect(h.out()).toMatch(/Plan +50, which launched this import\n +Undo +siren plan undo 50 saves a plan that rolls it back/);
+    expect(h.err()).not.toContain('plan undo <plan id>');
+    const json = signedIn([reply(200, importDetail(LAUNCHED))]);
+    expect(await json.run(['recipes', 'status', 'job7f3a', '--json']), json.err()).toBe(0);
+    expect(JSON.parse(json.out()).undo).toEqual({ planId: 50, command: 'siren plan undo 50' });
+  });
+
+  it("keeps Siren's undo fields, and says why when Siren can't undo the launch", async () => {
+    const refused = { undo: { planId: 50, available: false, reason: 'A later launch changed what plan 50 made.' }, source: null };
+    const h = signedIn([reply(200, importDetail(refused))]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    expect(h.out()).toMatch(/Undo +A later launch changed what plan 50 made\./);
+    const json = signedIn([reply(200, importDetail(refused))]);
+    expect(await json.run(['recipes', 'status', 'job7f3a', '--json']), json.err()).toBe(0);
+    expect(JSON.parse(json.out()).undo).toEqual(refused.undo);
+  });
+
+  it('recipes imports names the plan in FROM, points at plan undo, and carries undo in --json', async () => {
+    const items = [importDetail(LAUNCHED), importDetail({ jobId: 'job2' })];
+    const h = signedIn([reply(200, { items })]);
+    expect(await h.run(['recipes', 'imports']), h.err()).toBe(0);
+    expect(h.out().split('\n')[1]).toMatch(/\tplan 50$/);
+    expect(h.err()).toContain('siren plan undo 50 undoes, rolls back or reverses the launch of plan 50.');
+    const json = signedIn([reply(200, { items })]);
+    expect(await json.run(['recipes', 'imports', '--json']), json.err()).toBe(0);
+    const listed = JSON.parse(json.out()).items;
+    expect(listed[0].undo).toEqual({ planId: 50, command: 'siren plan undo 50' });
+    expect(listed[1].undo).toBeUndefined();
+    const plain = signedIn([reply(200, { items: [importDetail()] })]);
+    expect(await plain.run(['recipes', 'imports']), plain.err()).toBe(0);
+    expect(plain.err()).toContain('siren plan undo <plan id> undoes, rolls back or reverses an import a plan launched.');
+  });
+
+  it('help finds plan undo by undo, roll back and reverse, and the root help lists the plans second', async () => {
+    const h = harness([]);
+    expect(await h.run(['plan', 'undo', '--help'])).toBe(0);
+    const undoHelp = h.out().replace(/\s+/g, ' ');
+    for (const words of ['Undo', 'roll back', 'reverse', 'launch', 'import']) expect(undoHelp).toContain(words);
+    const root = harness([]);
+    expect(await root.run(['--help'])).toBe(0);
+    const text = root.out();
+    expect(text.indexOf('PLANS')).toBeGreaterThan(text.indexOf('GETTING STARTED'));
+    expect(text.indexOf('PLANS')).toBeLessThan(text.indexOf('RECIPES'));
+    expect(text.indexOf('PLANS')).toBeLessThan(text.indexOf('APPS'));
+    expect(text).toContain('plan undo           Undo, roll back or reverse a launch or import');
+    expect(text.replace(/\s+/g, ' ')).toContain('A launch can be undone: siren plan undo <id> saves a plan that rolls back what launching plan <id> made and changed.');
   });
 });

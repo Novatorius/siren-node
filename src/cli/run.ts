@@ -134,7 +134,8 @@ type Options = NonNullable<ParseArgsConfig['options']>;
  * commands that test an app against Siren. Records holds the commands
  * generated from Siren's API, which {@link recordRows} lists.
  */
-const GROUPS = ['Getting started', 'Apps', 'Requests', 'Developer tools', 'Sandbox', 'Recipes', 'Plans', 'Condition sets', 'Enrollers', 'Records', 'Account'] as const;
+// Plans come second, so a reader looking to set up, change or roll back a setup finds them first (test agents, round 7).
+const GROUPS = ['Getting started', 'Plans', 'Recipes', 'Apps', 'Requests', 'Developer tools', 'Sandbox', 'Condition sets', 'Enrollers', 'Records', 'Account'] as const;
 
 /** One command's line: its options, how many arguments follow its words, and its body. */
 interface CommandSpec {
@@ -1032,9 +1033,9 @@ const SPECS: Record<Command, CommandSpec> = {
   'plan undo': {
     usage: 'plan undo <id> [flags]',
     summary:
-      "Save a new draft plan that undoes what launching plan <id> made and changed, then show what launching it would change. It works after launch deleted the plan: recipes imports lists the launches. Nothing in the organization changes until you launch the new plan.",
+      "Undo, roll back or reverse a launch: save a new draft plan that takes away what launching plan <id> made and puts back what it changed, then show what launching that would change. It works after launch deleted the plan, and it is how to roll back an import a plan launched: recipes imports and recipes status name the plan. Nothing in the organization changes until you launch the new plan.",
     group: 'Plans',
-    short: 'Save a plan that undoes a launch',
+    short: 'Undo, roll back or reverse a launch or import',
     options: { json: { type: 'boolean' } },
     flags: { json: ['--json', 'Print the new plan, with its recipe and notices, as JSON'] },
     examples: ['siren plan undo 3'],
@@ -1357,7 +1358,7 @@ function recipesHelpText(style: Style): string {
 }
 
 /** The note under siren --help's plan commands. */
-const PLAN_NOTE = 'A plan sets things up, and changes, removes or undoes what is there by naming a record by targetId with changes or remove: true. siren plan undo writes one that undoes a launch, and siren plan --help shows an example.';
+const PLAN_NOTE = 'A launch can be undone: siren plan undo <id> saves a plan that rolls back what launching plan <id> made and changed. A plan also changes or removes what is there by naming a record by targetId with changes or remove: true, and siren plan --help shows an example.';
 
 /** What `siren sandbox`, `siren logs`, `siren condition-sets` and `siren enrollers` print alone: what they are, and their commands. */
 const GROUP_SUMMARIES = {

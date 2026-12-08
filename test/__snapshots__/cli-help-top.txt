@@ -9,6 +9,35 @@ GETTING STARTED
   apps init           Write siren.app.json in this folder
   apps apply          Declare the app on Siren and save its key
 
+PLANS
+  plan list           List the saved plans
+  plan create         Save a new plan
+  plan get            Show one plan
+  plan update         Change a plan's name or recipe
+  plan merge          Merge a recipe into a plan
+  plan changes        Show what launching a plan would change
+  plan preview        Lay out a plan as tables and a graph
+  plan simulate       Show what a sale would pay under a plan
+  plan launch         Show the changes, ask, then launch a plan
+  plan undo           Undo, roll back or reverse a launch or import
+  plan delete         Delete a saved plan
+
+  A launch can be undone: siren plan undo <id> saves a plan that rolls back what
+  launching plan <id> made and changed. A plan also changes or removes what is
+  there by naming a record by targetId with changes or remove: true, and siren
+  plan --help shows an example.
+
+RECIPES
+  recipes preview     Show what a recipe would make
+  recipes apply       Preview, ask, then apply a recipe
+  recipes status      Show one recipe import
+  recipes imports     List recent recipe imports
+  recipes export      Print this organization's setup as a recipe
+  recipes catalog     List ready-made recipes
+  recipes schema      Say what a recipe takes
+  recipes show        Print one ready-made recipe
+  recipes fetch       Print the recipe a Beacon handoff carries
+
 APPS
   apps diff           Show what apply would change
   apps pull           Write siren.app.json from an app on Siren
@@ -50,34 +79,6 @@ SANDBOX
   seed                Fill a sandbox with sample sales
 
   sandbox create, sandbox reset and seed need them too.
-
-RECIPES
-  recipes preview     Show what a recipe would make
-  recipes apply       Preview, ask, then apply a recipe
-  recipes status      Show one recipe import
-  recipes imports     List recent recipe imports
-  recipes export      Print this organization's setup as a recipe
-  recipes catalog     List ready-made recipes
-  recipes schema      Say what a recipe takes
-  recipes show        Print one ready-made recipe
-  recipes fetch       Print the recipe a Beacon handoff carries
-
-PLANS
-  plan list           List the saved plans
-  plan create         Save a new plan
-  plan get            Show one plan
-  plan update         Change a plan's name or recipe
-  plan merge          Merge a recipe into a plan
-  plan changes        Show what launching a plan would change
-  plan preview        Lay out a plan as tables and a graph
-  plan simulate       Show what a sale would pay under a plan
-  plan launch         Show the changes, ask, then launch a plan
-  plan undo           Save a plan that undoes a launch
-  plan delete         Delete a saved plan
-
-  A plan sets things up, and changes, removes or undoes what is there by naming
-  a record by targetId with changes or remove: true. siren plan undo writes one
-  that undoes a launch, and siren plan --help shows an example.
 
 CONDITION SETS
   condition-sets list        List the condition sets

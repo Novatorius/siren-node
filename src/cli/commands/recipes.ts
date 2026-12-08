@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { ConflictError, SirenError } from '../../errors';
 import { RecipesResource, recipeProblems } from '../../resources/recipes';
-import type { Recipe, RecipeCatalogEntry, RecipeCatalogFilters, RecipeImport, RecipePreview, RecipeProblem } from '../../resources/recipes';
+import type { Recipe, RecipeCatalogEntry, RecipeCatalogFilters, RecipeImport, RecipeImportSummary, RecipePreview, RecipeProblem } from '../../resources/recipes';
 import { contextOf } from '../context';
 import type { CommandContext, CommandInput } from '../context';
 import { enumProblem, recipeSections, schemaProblem, valueMessage } from '../recipe-schema';
@@ -498,10 +498,12 @@ export async function follow(run: CommandContext, input: CommandInput, started: 
 }
 
 /** An import as a report: what it made, the people, and each failure. */
-function printImport(run: CommandContext, input: CommandInput, job: RecipeImport, shown: string): void {
+function printImport(run: CommandContext, input: CommandInput, job: RecipeImport, shown: string, undoRows: Array<[string, string]> = []): void {
   const out = styleFor(input.io, 'stdout', input.values);
   const people = job.collaboratorSummary;
-  const rows: Array<[string, string]> = [['Import', job.jobId], ['Progress', progressLine(job)], ...madeRows(job), ...removedRows(job)];
+  // An import that only removes records counts nothing, so 0/0 says nothing and the Removed rows say it all.
+  const counted = job.totalItems > 0 || Object.values(job.perStanzaTotals ?? {}).some((total) => total > 0);
+  const rows: Array<[string, string]> = [['Import', job.jobId], ...undoRows, ...(counted ? [['Progress', progressLine(job)] as [string, string]] : []), ...madeRows(job), ...removedRows(job)];
   if (people.added + people.updated + people.skipped + people.failed > 0) {
     rows.push(['People', `${people.added} added, ${people.updated} updated, ${people.skipped} skipped, ${people.failed} failed${people.emailed > 0 ? `, ${people.emailed} emailed` : ''}`]);
   }
@@ -604,6 +606,45 @@ export function madeRows(job: Pick<RecipeImport, 'created'>): Array<[string, str
   return lines.map((line, at) => [at === 0 ? 'Made' : '', line]);
 }
 
+/** The plan whose launch ran an import: Siren's planId, its undo object's, or the import's source when that names a plan. */
+export function launchedBy(job: Pick<RecipeImportSummary, 'planId' | 'undo' | 'source'>): number | undefined {
+  const source = (job.source ?? {}) as Record<string, unknown>;
+  for (const value of [job.planId, job.undo?.planId, source.planId, source.kind === 'plan' ? source.id : undefined]) {
+    const id = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+    if (typeof id === 'number' && Number.isInteger(id) && id > 0) return id;
+  }
+  return undefined;
+}
+
+/** Siren's word that an import can't be undone, when it gives one. */
+function undoRefused(job: Pick<RecipeImportSummary, 'undo'>): string | undefined {
+  const undo = job.undo;
+  if (typeof undo !== 'object' || undo === null || undo.available !== false) return undefined;
+  return typeof undo.reason === 'string' && undo.reason !== '' ? undo.reason : "Siren says this launch can't be undone.";
+}
+
+/**
+ * An import as JSON with `undo` filled in for one a plan launched: the plan, and the command that undoes, rolls back or
+ * reverses it (test agents, round 7). Siren's own undo fields come first and are kept.
+ */
+export function withUndo<T extends RecipeImportSummary>(run: CommandContext, job: T): T {
+  const planId = launchedBy(job);
+  if (planId === undefined) return job;
+  const undo = { ...(job.undo ?? {}), planId };
+  return { ...job, undo: undoRefused(job) === undefined ? { command: run.command(`plan undo ${planId}`), ...undo } : undo };
+}
+
+/** The rows that say which plan launched an import and how to undo it. */
+function undoRowsOf(run: CommandContext, out: { command(text: string): string }, job: RecipeImport): Array<[string, string]> {
+  const planId = launchedBy(job);
+  if (planId === undefined) return [];
+  const refused = undoRefused(job);
+  return [
+    ['Plan', `${planId}, which launched this import`],
+    ['Undo', refused ?? `${out.command(run.command(`plan undo ${planId}`))} saves a plan that rolls it back`],
+  ];
+}
+
 /** `siren recipes status <jobId>`: one import, its progress per section and how the people went. */
 export async function recipesStatus(input: CommandInput): Promise<number> {
   const run = contextOf(input);
@@ -612,17 +653,18 @@ export async function recipesStatus(input: CommandInput): Promise<number> {
   if (!/^[a-zA-Z0-9]+$/.test(jobId)) throw new CliUsageError(`${JSON.stringify(jobId)} isn't an import id. Import ids are letters and digits, as siren recipes imports lists them.`);
   const job = await run.siren().recipes.import(jobId);
   if (input.values.json === true) {
-    run.print(JSON.stringify(job, null, 2));
+    run.print(JSON.stringify(withUndo(run, job), null, 2));
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);
+  const undoRows = undoRowsOf(run, out, job);
   if (job.status !== 'complete' && job.status !== 'failed') {
-    run.print(out.report({ headline: `Import ${job.jobId} is ${say(job.status)}.`, mark: false, rows: [['Progress', progressLine(job)]] }).replace(/\n$/, ''));
+    run.print(out.report({ headline: `Import ${job.jobId} is ${say(job.status)}.`, mark: false, rows: [['Progress', progressLine(job)], ...undoRows.slice(0, 1)] }).replace(/\n$/, ''));
     return 0;
   }
-  printImport(run, input, job, job.source?.fileName ? say(job.source.fileName) : `import ${job.jobId}`);
+  printImport(run, input, job, job.source?.fileName ? say(job.source.fileName) : `import ${job.jobId}`, undoRows);
   // Source 18116: an import is undone as one reviewable change, by a plan that names what it made by targetId.
-  if (job.status === 'complete') {
+  if (job.status === 'complete' && undoRows.length === 0) {
     run.hint(out, `To undo it, run ${out.command(run.command('plan undo <plan id>'))} when a plan launched it. Otherwise save a plan whose entries name what it made by targetId, with remove: true or changes back to what was there, and launch it. ${out.command(run.command('plan --help'))} shows an example.`);
   }
   return 0;
@@ -644,7 +686,7 @@ export async function recipesImports(input: CommandInput): Promise<number> {
   if (input.values.json === true) {
     // Times in ISO 8601 with their offset, so a script can sort them (review round 2, C2-11).
     // Every list's --json puts its rows under items, as the record lists do (test agents, round 4).
-    run.print(JSON.stringify({ items: withIsoTimes(items) }, null, 2));
+    run.print(JSON.stringify({ items: withIsoTimes(items.map((item) => withUndo(run, item))) }, null, 2));
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);
@@ -658,10 +700,14 @@ export async function recipesImports(input: CommandInput): Promise<number> {
   // the zone, and a pipe gets ISO 8601 with its offset, which sorts and compares.
   const zone = input.io.env.TZ;
   const started = (value: unknown) => (out.rich ? (typeof value === 'string' ? stamp(value, zone, input.io.now()) : say(value)) : (isoTime(value) ?? say(value)));
-  const rows = items.map((item) => [item.jobId, started(item.dateCreated), say(item.status), `${item.processedItems}/${item.totalItems}`, say(item.source?.fileName ?? item.source?.kind ?? '')]);
+  const rows = items.map((item) => [item.jobId, started(item.dateCreated), say(item.status), `${item.processedItems}/${item.totalItems}`, launchedBy(item) !== undefined ? `plan ${launchedBy(item)}` : say(item.source?.fileName ?? item.source?.kind ?? '')]);
   for (const line of out.table(['ID', out.rich ? `STARTED (${zoneName(zone)})` : 'STARTED', 'STATUS', 'DONE', 'FROM'], rows, width)) run.print(line);
   // Through a pipe, standard output holds the table alone (review of PR 94).
   run.hint(out, `${out.command(run.command(`recipes status ${items[0]!.jobId}`))} shows one.`);
+  // A reader who wants to roll an import back looks here first (test agents, round 7).
+  const launched = items.find((item) => item.status === 'complete' && launchedBy(item) !== undefined && undoRefused(item) === undefined);
+  if (launched !== undefined) run.hint(out, `${out.command(run.command(`plan undo ${launchedBy(launched)}`))} undoes, rolls back or reverses the launch of plan ${launchedBy(launched)}.`);
+  else run.hint(out, `${out.command(run.command('plan undo <plan id>'))} undoes, rolls back or reverses an import a plan launched.`);
   return 0;
 }
 
