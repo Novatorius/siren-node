@@ -267,7 +267,7 @@ describe('siren plan changes', () => {
         'Makes program "Partners"',
         '    Pays 10% of each referred sale.',
         'Makes collaborator "Maya Lin"',
-        'Changes program group "All programs", now named "Every program" (https://app.example/program-groups/4)',
+        'Changes program group "Every program", called "All programs" in the plan (https://app.example/program-groups/4)',
         '    Programs: 1 to 2',
         'Happens on a date:',
         '  2027-01-01 00:00 UTC, "Partners": Switches on.',
@@ -279,6 +279,33 @@ describe('siren plan changes', () => {
       ].join('\n'),
     );
     expect(h.err()).toContain('siren plan launch 7');
+  });
+
+  it('names a person by the name Siren holds, and says what launch renames them to (round 14)', async () => {
+    // Plan 124 on PR 1300 renamed person 569 and read "Changes collaborator "R14 Tess Renamed", now named "R11 Tess Waiting"".
+    const report = {
+      ...CHANGES,
+      counts: { new: 0, changed: 1, removed: 1, existing: 0, dated: 0 },
+      records: [
+        { kind: 'collaborator', key: 'tess', name: 'R14 Tess Renamed', liveName: 'R11 Tess Waiting', url: '/collaborators/569', change: 'changed', meta: ['Already in Siren as deleted, so launch updates them and adds no one new.'] },
+        { kind: 'collaborator', key: 'uma', name: 'R11 Uma Waiting', liveName: 'R11 Uma Waiting', url: '/collaborators/570', change: 'removed', meta: ['Empties their nickname'] },
+      ],
+      links: [],
+      dated: [],
+      warnings: [],
+    };
+    const h = signedIn([reply(200, report)]);
+    expect(await h.run(['plan', 'changes', '7']), h.err()).toBe(0);
+    expect(h.out()).toContain(
+      [
+        'Changes collaborator "R11 Tess Waiting" (/collaborators/569)',
+        '    Renames them "R14 Tess Renamed"',
+        '    Already in Siren as deleted, so launch updates them and adds no one new.',
+        'Removes collaborator "R11 Uma Waiting" (/collaborators/570)',
+        '    Empties their nickname',
+      ].join('\n'),
+    );
+    expect(h.out()).not.toContain('now named');
   });
 
   it('names the key of each record that shares its name with another, and says so in a notice', async () => {

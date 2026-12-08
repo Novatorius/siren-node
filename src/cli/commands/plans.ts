@@ -649,11 +649,17 @@ export function changeLines(report: PlanChanges): string[] {
   const shared = sharedNames(records);
   for (const record of records) {
     const name = say(record.name);
-    let line = `${VERBS[say(record.change)] ?? 'Uses'} ${kindOf(record)} ${nameInQuotes(name)}`;
+    // A record Siren has goes by the name Siren holds, as the plan card names it. `name` is what the plan calls it: for a
+    // person, the full name launch gives them. Plan 124 renamed person 569 and read "Changes collaborator "R14 Tess
+    // Renamed", now named "R11 Tess Waiting"", backwards (round 14).
+    const live = typeof record.liveName === 'string' && record.liveName !== '' && record.liveName !== name ? say(record.liveName) : undefined;
+    const person = say(record.kind) === 'collaborator';
+    let line = `${VERBS[say(record.change)] ?? 'Uses'} ${kindOf(record)} ${nameInQuotes(live ?? name)}`;
     if (shared.has(nameKey(record)) && say(record.key) !== '') line += `, key ${say(record.key)}`;
-    if (typeof record.liveName === 'string' && record.liveName !== '' && record.liveName !== name) line += `, now named "${say(record.liveName)}"`;
+    if (live !== undefined && !person) line += `, called "${name}" in the plan`;
     if (typeof record.url === 'string' && record.url !== '') line += ` (${say(record.url)})`;
     lines.push(line);
+    if (live !== undefined && person) lines.push(`    Renames them "${name}"`);
     for (const field of rows(record.fields)) lines.push(`    ${say(field.label)}: ${say(field.was)} to ${say(field.now)}`);
     for (const meta of Array.isArray(record.meta) ? record.meta : []) if (typeof meta === 'string' && meta !== '') lines.push(...metaLines(say(meta)));
     if (typeof record.removes === 'string' && record.removes !== '') lines.push(`    ${say(record.removes)}`);
