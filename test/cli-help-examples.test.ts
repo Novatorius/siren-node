@@ -29,6 +29,22 @@ const REQUEST_ID = 'apr_ec16a240198d5bc956c9a55c01103dd4';
 const ENV_FILE = `SIREN_API_KEY=sk_test_${'0a'.repeat(12)}\nSIREN_SIGNING_SECRET=whsec_0a0a0a0a0a0a0a0a\n`;
 const APP_FILE = JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'Acme payouts', url: 'https://acme.example/siren', features: {} } } }, null, 2);
 
+/**
+ * The files the examples name, as a person would have them beside the command:
+ * a scenario, a fixture file, a recipe, a condition set and an enroller.
+ */
+const EXAMPLE_FILES: Record<string, unknown> = {
+  'sale.json': { actions: [{ type: 'site_visited', as: 'visit', payload: { collaborator: 'collaborator_39' } }] },
+  'checkout.json': { fixtures: [{ name: 'sale', trigger: 'sale', params: { wait: 0 } }] },
+  'launch.recipe.json': { version: '1.0.0', name: 'Partner launch', programs: { gold: { name: 'Gold partners', status: 'active' } } },
+  'joined-this-month.json': { name: 'Joined this month', conditions: [{ id: 'joined_days', args: { comparison: 'less_than', days: 30 } }] },
+  'draft.json': { name: 'Draft', conditions: [{ id: 'joined_days', args: { comparison: 'less_than', days: 30 } }] },
+  'welcome.json': { name: 'Welcome', triggerId: 'approved', triggerArgs: {}, addToPrograms: [1] },
+};
+
+/** Hosts the fake answers as live Sirens: the default live Siren, the examples' own, and the --live one. */
+const LIVE_HOSTS = new Set(['api.sirenaffiliates.com', 'siren.acme.example', new URL(LIVE).host]);
+
 /** Lines that can't run against the fake, each with the reason. Keep it short. */
 const ALLOWED: Record<string, string> = {};
 
@@ -66,6 +82,10 @@ function sirenAnswer(request: HttpRequest): HttpResponse {
   if (route.startsWith('POST /auth/logout')) return AuthAnswers.loggedOut();
   if (route.startsWith('POST /auth/')) return reply(200, { accessToken: ACCESS_1, refreshToken: REFRESH_1, user, memberships: [membershipAcme], status: 'approved' });
   if (route.startsWith('GET /auth/memberships')) return AuthAnswers.memberships();
+  // A recipe, for export and for the catalog entry the recipe examples name, basic-affiliate-program, which Siren's real catalog holds.
+  const recipe = EXAMPLE_FILES['launch.recipe.json'];
+  if (route === 'GET /recipes/export') return reply(200, { recipe, skipped: {} });
+  if (route === 'GET /recipes/catalog') return reply(200, { recipes: [{ id: 2117, title: 'Basic Affiliate Program', slug: 'basic-affiliate-program', description: 'Pays a partner for each sale.', fits: true, payload: JSON.stringify(recipe) }] });
   if (route === 'GET /apps/scopes') return AppAnswers.scopes();
   if (route === 'GET /apps/events') return AppAnswers.events();
   if (route === 'GET /apps/requests') return reply(200, { requests: [requestRow({ id: REQUEST_ID })], total: 1 });
@@ -94,14 +114,15 @@ function answerTo(question: string): string {
  * sandbox, or to a live Siren for a line with --live. A line that makes the
  * app file gets an empty folder, and `signedOut` a machine with no session.
  */
-function folder(argv: readonly string[], options: { signedOut?: boolean } = {}) {
+function folder(argv: readonly string[], options: { signedOut?: boolean; stdin?: string } = {}) {
   const live = argv.includes('--live');
   const command = argv[0] === 'apps' ? `apps ${argv[1] ?? ''}` : (argv[0] ?? '');
   const h = harness([], {
-    edition: live ? 'production' : 'sandbox',
+    // Each host says which edition it is, so a live --live-url reads as live and the sandbox as a sandbox.
+    edition: (_read, request) => (live || LIVE_HOSTS.has(new URL(request.url).host) ? 'production' : 'sandbox'),
     env: { SIREN_APP_URL: 'https://acme.example/siren', ...(live ? { SIREN_BASE_URL: LIVE } : {}) },
     interactive: true,
-    stdin: PASSWORD,
+    stdin: options.stdin ?? PASSWORD,
     // A command that keeps watching, such as --follow, stops after a few waits.
     onSleep: (count, abort) => {
       if (count > 3) abort();
@@ -113,18 +134,33 @@ function folder(argv: readonly string[], options: { signedOut?: boolean } = {}) 
   };
   h.io.prompt = async (question) => answerTo(question);
   h.io.promptSecret = async () => PASSWORD;
-  if (options.signedOut !== true) h.signedIn(live ? { [LIVE]: session({ baseUrl: LIVE, edition: 'production' }) } : { [SANDBOX]: session() });
+  // sandbox create copies from a live Siren, so a person who runs it is signed in there too.
+  const copies = argv[0] === 'sandbox' && argv[1] === 'create';
+  const liveToo = copies
+    ? Object.fromEntries(['https://api.sirenaffiliates.com/siren/v1', 'https://siren.acme.example/siren/v1'].map((url) => [url, session({ baseUrl: url, edition: 'production' })]))
+    : {};
+  if (options.signedOut !== true) h.signedIn(live ? { [LIVE]: session({ baseUrl: LIVE, edition: 'production' }) } : { [SANDBOX]: session(), ...liveToo });
   if (!MAKES_APP_FILE.has(command)) {
     h.write('siren.app.json', APP_FILE);
     h.write(live ? '.env.live' : '.env.sandbox', ENV_FILE);
   }
   h.write('answer.json', JSON.stringify({ outcome: 'paid', reference: 'TX-1' }));
+  for (const [name, body] of Object.entries(EXAMPLE_FILES)) h.write(name, JSON.stringify(body, null, 2));
   return h;
 }
 
 /** Runs `line` as printed, and says why it could not run, or undefined when it ran. */
-async function unrunnable(line: string, options: { signedOut?: boolean } = {}): Promise<string | undefined> {
+async function unrunnable(line: string, options: { signedOut?: boolean; stdin?: string } = {}): Promise<string | undefined> {
   if (/<[^>]+>/.test(line)) return `${line}: holds a placeholder`;
+  // A pipe runs its left side first, then hands what it printed to the right side's standard input.
+  const piped = line.split(' | ');
+  if (piped.length === 2) {
+    const left = await unrunnable(piped[0]!, options);
+    if (left !== undefined) return left;
+    const first = folder(shellWords(piped[0]!).slice(1), options);
+    await first.run(shellWords(piped[0]!).slice(1));
+    return await unrunnable(piped[1]!, { ...options, stdin: first.out() });
+  }
   const words = shellWords(line);
   if (words[0] !== 'siren') return `${line}: is not a siren command`;
   const argv = words.slice(1);

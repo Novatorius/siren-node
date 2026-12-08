@@ -106,7 +106,7 @@ export interface HarnessOptions {
    * function is asked at each read, with the number of the read from 1, so
    * a test can change the edition during a run.
    */
-  edition?: EditionAnswer | ((read: number) => EditionAnswer);
+  edition?: EditionAnswer | ((read: number, request: HttpRequest) => EditionAnswer);
   env?: Record<string, string>;
   interactive?: boolean;
   /** Lines typed at each `prompt`, in order. */
@@ -139,8 +139,8 @@ export function harness(replies: Array<HttpResponse | Error>, options: HarnessOp
   const editionReads: HttpRequest[] = [];
   const sent: string[] = [];
   const editionOption = options.edition ?? 'sandbox';
-  const editionAnswer = (): HttpResponse | Error => {
-    const edition = typeof editionOption === 'function' ? editionOption(editionReads.length) : editionOption;
+  const editionAnswer = (request: HttpRequest): HttpResponse | Error => {
+    const edition = typeof editionOption === 'function' ? editionOption(editionReads.length, request) : editionOption;
     return edition === 'sandbox' ? AuthAnswers.sandbox() : edition === 'production' ? AuthAnswers.production() : edition === 'none' ? AuthAnswers.noEdition() : edition;
   };
   const pathOf = (request: HttpRequest) => `${request.method} ${new URL(request.url).pathname.replace(/^\/siren\/v1/, '')}`;
@@ -150,7 +150,7 @@ export function harness(replies: Array<HttpResponse | Error>, options: HarnessOp
       sent.push(pathOf(request));
       if (request.method === 'GET' && new URL(request.url).pathname.endsWith('/auth/signup-options')) {
         editionReads.push(request);
-        const answer = editionAnswer();
+        const answer = editionAnswer(request);
         if (answer instanceof Error) throw answer;
         return answer;
       }

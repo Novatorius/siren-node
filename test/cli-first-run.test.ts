@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RECIPE_NOTE, parseAppFile } from '../src/cli/app-file';
 import { COMMANDS } from '../src/cli/run';
-import { resolveTarget } from '../src/cli/targets';
+import { LIVE_BASE_URL, resolveTarget } from '../src/cli/targets';
 import { SANDBOX_BASE_URL } from '../src/http';
 import { reply } from './http-fakes';
 import { AuthAnswers, EMAIL, PASSWORD, harness, session } from './cli-fakes';
@@ -202,7 +202,7 @@ describe('cli pass 1, finding 9: --base-url takes a bare host', () => {
 });
 
 describe('cli pass 1, finding 5: apps init writes a first app a newcomer can apply', () => {
-  it('writes one Post-conversion action, one name, a $schema, and says where SIREN_APP_URL goes', async () => {
+  it('writes one Post-conversion action, one name, a $schema, and says where SIREN_APP_URL goes and how listen reaches this machine', async () => {
     const h = harness([]);
     expect(await h.run(['apps', 'init', '--key', APP_KEY, '--name', 'Acme']), h.err()).toBe(0);
     const file = JSON.parse(h.file('siren.app.json')) as Record<string, any>;
@@ -215,8 +215,11 @@ describe('cli pass 1, finding 5: apps init writes a first app a newcomer can app
     expect(parseAppFile(h.file('siren.app.json'), { SIREN_APP_URL: 'https://acme.example/siren' }).problems).toEqual([]);
     // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error.
     expect(h.err()).toContain('.env');
-    expect(h.err()).toContain('Your editor completes them.');
-    expect(h.err()).toContain('Set SIREN_APP_URL in .env to the https address of your handler.');
+    // Review round 5, C5-n14: the $schema answers 404 until this version is published, so init promises no completion.
+    expect(h.err()).not.toContain('Your editor completes them.');
+    expect(h.err()).toContain('once SIREN_APP_URL in .env names your https handler');
+    // Review round 2, C2-2: siren listen runs on no Siren today, so init no longer offers it as a next step.
+    expect(h.err()).not.toContain('siren listen --forward-to');
   });
 
   it('keeps the two env files out of git by name, so .env.example can still be committed', async () => {
@@ -238,10 +241,10 @@ describe('cli pass 1, finding 5: apps init writes a first app a newcomer can app
   });
 
   it('names the place once in a problem line', async () => {
-    const h = harness([]);
-    h.signedIn();
+    const h = harness([], { edition: 'production' });
+    h.signedIn({ [LIVE_BASE_URL]: session({ edition: 'production' }) });
     await h.run(['apps', 'init', '--key', APP_KEY]);
-    expect(await h.run(['apps', 'apply', '--yes'])).toBe(1);
+    expect(await h.run(['apps', 'apply', '--yes', '--live'])).toBe(1);
     expect(h.err()).toMatch(/siren\.app\.json:\d+:\d+: apps\.acme-payouts\.url needs the environment variable SIREN_APP_URL/);
     expect(h.err()).not.toContain('url: apps.');
     expect(h.err()).toContain('.env');

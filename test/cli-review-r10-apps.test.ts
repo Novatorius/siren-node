@@ -127,7 +127,9 @@ describe("review round 10, C10-2: Siren holds a trashed program's ask until a re
     expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT, '--live']), h.err()).toBe(0);
     const all = flat(`${h.out()}${h.err()}`);
     expect(all).toContain('State needs attention: Program 77 is in the trash, so Siren holds this ask and takes no answer for it. Restore the program and turn it on, then answer it.');
-    expect(all).toContain('Restore program 77 in the dashboard and turn it on, since a restored program comes back off.');
+    // pkt/cli-lean has the record commands, so the steps are commands where feat/apps names the dashboard.
+    expect(all).toContain(`siren programs bulk restore 77 --yes${LIVE} restores program 77.`);
+    expect(all).toContain(`siren programs update 77 -d status=active${LIVE} then turns it on, since a restored program comes back off.`);
     expect(all).not.toMatch(/dropping|earns nothing/);
   });
 
@@ -144,7 +146,7 @@ describe("review round 10, C10-2: Siren holds a trashed program's ask until a re
     expect(all).toContain(`1 request for ${KEY} needs you in Acme (uat-org), live`);
     expect(all).not.toContain('Siren drops');
     expect(all).toContain('Program 77 is in the trash, so Siren holds this ask');
-    expect(all).toContain('Restore program 77 in the dashboard and turn it on');
+    expect(all).toContain(`siren programs bulk restore 77 --yes${LIVE} restores program 77.`);
   });
 
   it("apps answer words app_request_program_trashed: the ask stays open, with the restore and the turn-on, and never says deleted", async () => {
@@ -153,10 +155,12 @@ describe("review round 10, C10-2: Siren holds a trashed program's ask until a re
     const refused = reply(409, r10.refusalTrashed);
     const h = live(siren(r10.app43, [r10.ask15872cf0], TRASHED, (request, path) => (request.method === 'POST' && path.endsWith('/answer') ? refused : undefined)));
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
+    // pkt/cli-lean gives the restore and the turn-on as record commands, and prints the steps before the run line.
     expect(h.err()).toBe(
-      'siren: Program 77 is in the trash, so Siren took no answer and keeps the ask open. Restore the program and turn it on, then answer it. ' +
-        `Then run siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.\n` +
-        'Restore program 77 in the dashboard and turn it on, since a restored program comes back off.\n',
+      'siren: Program 77 is in the trash, so Siren took no answer and keeps the ask open. Restore the program and turn it on, then answer it.\n' +
+        `siren programs bulk restore 77 --yes${LIVE} restores program 77.\n` +
+        `siren programs update 77 -d status=active${LIVE} then turns it on, since a restored program comes back off.\n` +
+        `Then run siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE} to answer it with no reward, or put the award in --body.\n`,
     );
     expect(h.err()).not.toContain('deleted');
   });
@@ -170,7 +174,7 @@ describe("review round 10, C10-2: Siren holds a trashed program's ask until a re
     // Review round 11: Siren refuses the archive while the ask waits, and a trashed program's ask takes no answer.
     // Review round 12, R12-2: the restore, the turn-on and the answer come first, and the close, which gives up the
     // sale, is the other way.
-    expect(out).toContain(`Ask 15872cf0 about sale 7794 waits on program 77, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it: Restore program 77 in the dashboard and turn it on, since a restored program comes back off. siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE} Or close it, which can't be undone and sets the sale aside: siren apps close 15872cf0 --yes${LIVE}`);
+    expect(out).toContain(`Ask 15872cf0 about sale 7794 waits on program 77, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it: siren programs bulk restore 77 --yes${LIVE} siren programs update 77 -d status=active${LIVE} siren apps answer 15872cf0 --body '{"outcome":"none"}'${LIVE} Or close it, which can't be undone and sets the sale aside: siren apps close 15872cf0 --yes${LIVE}`);
     expect(out).toContain('Program 77 is in the trash, and keeps pays archived until you give it another incentiveType.');
     // Review round 11, R11-n4: one sentence about program 77's trash, never two in a row.
     expect(out.match(/Program 77 is in the trash/g)).toHaveLength(1);

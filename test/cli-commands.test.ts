@@ -77,7 +77,11 @@ describe('apps-cli: siren signup, login and the session', () => {
       expect(h.modeOf(h.configDir)).toBe(0o700);
     }
     for (const secret of [PASSWORD, ACCESS_1, REFRESH_1]) expect(h.printed()).not.toContain(secret);
-    expect(h.out()).toContain('Acme');
+    expect(h.out()).toContain('Acme');    // Review round 1, C18: a new sandbox has no program, so sign-up names the recipe commands that make one.
+    // Review round 2, C2-17: through a pipe the tips go to standard error.
+    const said = h.err().replace(/\s+/g, ' ');
+    expect(said).toContain('siren recipes catalog lists ready-made setups');
+    expect(said).toContain('siren recipes show basic-affiliate-program > recipe.json, then make it with siren recipes apply recipe.json');
   });
 
   it('refuses sign-up without the terms accepted, before sending it', async () => {
@@ -382,7 +386,7 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
   it('says once, before sending, that a Siren elsewhere cannot reach an app on localhost (every-command run, round 2, B33)', async () => {
     const NOTE =
       "siren: The app's url is on this machine's own address, which sandbox.sirenaffiliates.com cannot reach, since it runs elsewhere. " +
-      'Give the app an https url that reaches this machine, such as a tunnel.\n';
+      'siren listen brings its requests here, or give the app an https url that reaches this machine.\n';
     for (const url of ['http://localhost:8787', 'http://127.0.0.1:8787/siren', 'http://localhost']) {
       const h = harness([appMissing(), reply(201, { ...app, rawKey: RAW_KEY, signingSecret: SIGNING_SECRET })], { env: { SIREN_APP_URL: url } });
       h.signedIn();
@@ -429,11 +433,12 @@ describe('apps-cli: siren apps init, apply and the app key', () => {
     expect(h.printed().replace(/\n  /g, " ")).toContain(`siren apps rotate-key ${KEY}`);
   });
 
+  // A sandbox applies an app with no url for siren listen (test/cli-listen.test.ts), so the live one shows the problem.
   it('prints each problem in the app file with its line, and sends nothing', async () => {
-    const h = harness([reply(200, app)]);
-    h.signedIn();
+    const h = harness([reply(200, app)], { edition: 'production' });
+    h.signedIn({ [LIVE_BASE_URL]: session({ edition: 'production' }) });
     h.write('siren.app.json', exampleFile);
-    expect(await h.run(['apps', 'apply'])).toBe(1);
+    expect(await h.run(['apps', 'apply', '--live'])).toBe(1);
     expect(h.http.requests).toHaveLength(0);
     expect(h.err()).toContain('SIREN_APP_URL');
     expect(h.err()).toMatch(/siren\.app\.json:9\b/);
