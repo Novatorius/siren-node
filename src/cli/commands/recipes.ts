@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
+import { CallbackAccessTokenSource } from '../../auth/callback-access-token-source';
+import { createHttpTransport } from '../../client';
 import { ConflictError, SirenError } from '../../errors';
+import { parseJsonBody } from '../../http';
 import { RecipesResource, recipeProblems } from '../../resources/recipes';
 import type { Recipe, RecipeCatalogEntry, RecipeCatalogFilters, RecipeImport, RecipeImportSummary, RecipePreview, RecipeProblem } from '../../resources/recipes';
 import { contextOf } from '../context';
@@ -194,17 +197,27 @@ function sectionRows(preview: RecipePreview): Array<[string, string]> {
  * The sections Siren creates again on every apply, with the list command
  * for each and its words. People upsert by email, so they are not here.
  */
-const COPIED_SECTIONS = [
-  { section: 'programs', list: 'programs', one: 'program', many: 'programs', read: (run: CommandContext, page: number) => run.siren().programs.list({ number: 200, page }) },
-  { section: 'programGroups', list: 'program-groups', one: 'program group', many: 'program groups', read: (run: CommandContext, page: number) => run.siren().programGroups.list({ number: 200, page }) },
-  { section: 'collaboratorGroups', list: 'collaborator-groups', one: 'group', many: 'groups', read: (run: CommandContext, page: number) => run.siren().collaboratorGroups.list({ number: 200, page }) },
-  { section: 'distributors', list: 'distributors', one: 'distributor', many: 'distributors', read: (run: CommandContext, page: number) => run.siren().distributors.list({ number: 200, page }) },
-] as const;
+const COPIED_SECTIONS: ReadonlyArray<{ section: string; list: string; one: string; many: string; by: 'name' | 'slug'; read: (run: CommandContext, page: number) => Promise<unknown> }> = [
+  { section: 'programs', list: 'programs', one: 'program', many: 'programs', by: 'name', read: (run, page) => run.siren().programs.list({ number: 200, page }) },
+  { section: 'programGroups', list: 'program-groups', one: 'program group', many: 'program groups', by: 'name', read: (run, page) => run.siren().programGroups.list({ number: 200, page }) },
+  { section: 'collaboratorGroups', list: 'collaborator-groups', one: 'group', many: 'groups', by: 'name', read: (run, page) => run.siren().collaboratorGroups.list({ number: 200, page }) },
+  { section: 'distributors', list: 'distributors', one: 'distributor', many: 'distributors', by: 'name', read: (run, page) => run.siren().distributors.list({ number: 200, page }) },
+  // A form's address is unique in an organization, so Siren makes the copy at the next free one, such as partner-application-2 (Source 18167).
+  { section: 'applicationForms', list: 'application-forms', one: 'application form', many: 'application forms', by: 'slug', read: (run, page) => (page === 1 ? formsOf(run) : Promise.resolve([])) },
+];
+
+/** The organization's application forms. Their route answers every form at once. */
+async function formsOf(run: CommandContext): Promise<unknown[]> {
+  const http = createHttpTransport({ accessToken: new CallbackAccessTokenSource(() => run.accessToken(), () => run.refresh()), httpClient: run.io.httpClient, baseUrl: run.target.baseUrl });
+  const body = await parseJsonBody(await http.request({ method: 'GET', path: '/application-forms', retriable: true }));
+  const items = typeof body === 'object' && body !== null ? (body as { items?: unknown }).items : undefined;
+  return Array.isArray(items) ? items : [];
+}
 
 /** The most pages of 200 the copy check reads in one section, so a huge organization costs at most this many requests. */
 const COPY_CHECK_PAGES = 5;
 
-/** One section whose records the organization already has by name, such as 19 programs. */
+/** One section whose records the organization already has by name, or a form by address, such as 19 programs. */
 interface Copies {
   count: number;
   line: string;
@@ -219,9 +232,10 @@ interface Copies {
 
 /**
  * The records the recipe would make again, by name, in each section Siren
- * creates on every apply. Applying an export to the organization it came
- * from copies every program in it, so preview and apply warn first. Names
- * match without regard to case or space at the ends.
+ * creates on every apply, and the forms it would make again at an address
+ * one here has. Applying an export to the organization it came from copies
+ * every program and form in it, so preview and apply warn first. Names and
+ * addresses match without regard to case or space at the ends.
  */
 async function copiesOf(run: CommandContext, recipe: Recipe): Promise<Copies[]> {
   const found: Copies[] = [];
@@ -229,16 +243,17 @@ async function copiesOf(run: CommandContext, recipe: Recipe): Promise<Copies[]> 
     const entries = recipe[kind.section];
     if (typeof entries !== 'object' || entries === null) continue;
     const wanted = (Array.isArray(entries) ? entries : Object.values(entries))
-      .map((entry: unknown) => (typeof entry === 'object' && entry !== null ? (entry as { name?: unknown }).name : undefined))
+      .map((entry: unknown) => (typeof entry === 'object' && entry !== null && !('targetId' in entry) ? (entry as Record<string, unknown>)[kind.by] : undefined))
       .filter((name): name is string => typeof name === 'string' && name.trim() !== '')
       .map((name) => name.trim().toLowerCase());
     if (wanted.length === 0) continue;
     const here = new Map<string, number[]>();
     for (let page = 1; page <= COPY_CHECK_PAGES; page++) {
-      const rows = (await kind.read(run, page)) as unknown as Array<{ name?: unknown; id?: unknown }>;
+      const rows = (await kind.read(run, page)) as Array<Record<string, unknown>>;
       for (const row of rows) {
-        if (typeof row.name !== 'string') continue;
-        const name = row.name.trim().toLowerCase();
+        const value = row[kind.by];
+        if (typeof value !== 'string') continue;
+        const name = value.trim().toLowerCase();
         here.set(name, [...(here.get(name) ?? []), ...(typeof row.id === 'number' ? [row.id] : [])]);
       }
       if (rows.length < 200) break;
@@ -254,7 +269,9 @@ async function copiesOf(run: CommandContext, recipe: Recipe): Promise<Copies[]> 
       many: kind.many,
       ids,
       list: kind.list,
-      line: count === 1 ? `1 ${kind.one} here already has this name.` : `${count} ${kind.many} here already have ${matched.length === 1 ? 'this name' : 'these names'}.`,
+      line: kind.by === 'slug'
+        ? (count === 1 ? `1 ${kind.one} here already has this address.` : `${count} ${kind.many} here already have ${matched.length === 1 ? 'this address' : 'these addresses'}.`)
+        : (count === 1 ? `1 ${kind.one} here already has this name.` : `${count} ${kind.many} here already have ${matched.length === 1 ? 'this name' : 'these names'}.`),
     });
   }
   return found;

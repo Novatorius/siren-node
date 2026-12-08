@@ -554,6 +554,27 @@ describe('siren recipes preview of a recipe whose records this organization alre
     expect(h.err()).not.toMatch(/siren recipes apply setup\.json +apply/);
   });
 
+  // Source 18167: an export's forms were refused at their own addresses, so it couldn't go back into its own organization.
+  it('counts a form whose address this organization has as a copy, as it counts a program', async () => {
+    const recipe = { ...recorded.exported, applicationForms: { applicationForm_1: { name: 'Partner application', slug: 'partner-application', programs: [] }, applicationForm_2: { name: 'Fresh', slug: 'fresh' } } };
+    const forms = reply(200, { items: [{ id: 3, name: 'Partner application', slug: 'partner-application' }, { id: 4, name: 'Other', slug: 'other' }], total: 2 });
+    const h = harness([reply(200, { success: true, preview: recorded.preview }), listed([{ id: 1, name: 'Something else' }]), forms]);
+    h.signedIn();
+    h.write('setup.json', JSON.stringify(recipe));
+    expect(await h.run(['recipes', 'preview', 'setup.json']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['POST /recipes/preview', 'GET /programs', 'GET /application-forms']);
+    expect(h.out()).toContain('1 application form here already has this address. Applying makes a copy, so apply needs --copy.');
+    expect(h.out()).not.toContain('programs here');
+    expect(h.err()).toContain('siren application-forms get 3');
+    expect(h.err()).toContain('siren recipes apply setup.json --again --copy');
+
+    const apply = harness([reply(200, { success: true, preview: recorded.preview }), listed([{ id: 1, name: 'Something else' }]), forms], { interactive: true, typed: ['n'] });
+    apply.signedIn();
+    apply.write('setup.json', JSON.stringify(recipe));
+    expect(await apply.run(['recipes', 'apply', 'setup.json'])).toBe(1);
+    expect(apply.err().replace(/\s+/g, ' ')).toContain('Applying setup.json would copy 1 application form (3) this organization has.');
+  });
+
   it('says nothing of copies when no name matches, and offers apply first', async () => {
     const h = harness([reply(200, { success: true, preview: recorded.preview }), listed([{ id: 1, name: 'Something else' }])]);
     h.signedIn();
