@@ -4,7 +4,7 @@ import { guideFrom } from '../src/cli/commands/recipe-schema-command';
 import { runCli } from '../src/cli/run';
 import { harness } from './cli-fakes';
 import { reply } from './http-fakes';
-import { PLAN_12_CHANGES, PLAN_2_CHANGES } from './plan-preview-fixtures';
+import { MISSING_LINK_CHANGES, PLAN_12_CHANGES, PLAN_2_CHANGES, TRASHED_PROGRAM_CHANGES } from './plan-preview-fixtures';
 import { plan } from './plans-fixtures';
 import schemaCopy from '../siren.recipe.schema.json';
 
@@ -22,6 +22,30 @@ const signedIn = (replies: Parameters<typeof harness>[0], env: Record<string, st
 };
 
 describe('siren plan preview', () => {
+  it('tells a record in the trash from a missing one, with the id each names, and draws a skipped link apart', async () => {
+    // af1791c144 (Source 18157): program 154 counted "not in Siren" while its own line said to restore it.
+    const trashed = signedIn([reply(200, TRASHED_PROGRAM_CHANGES), reply(200, plan({ id: 144, version: 1 }))]);
+    expect(await trashed.run(['plan', 'preview', '144']), trashed.err()).toBe(0);
+    expect(trashed.out()).toContain('Records: 1 in the trash.');
+    expect(trashed.out()).toContain('in the trash\tghost\tLive crew bonus two\t154\tProgram 154 is in the trash');
+    const missing = signedIn([reply(200, MISSING_LINK_CHANGES), reply(200, plan({ id: 145, version: 1 }))]);
+    expect(await missing.run(['plan', 'preview', '145']), missing.err()).toBe(0);
+    expect(missing.out()).toContain('not in Siren\tprogram_99999\tProgram 99999\t99999\t');
+    expect(missing.out()).toContain('└─ would earn from ⇢ Program 99999 (program, not in Siren), launch skips it');
+    // Launch skips the only link, so there's nothing to launch.
+    expect(missing.out() + missing.err()).not.toContain('plan launch');
+  });
+
+  it('draws a skipped link with ASCII marks, and as a dotted edge in Mermaid', () => {
+    const { trees } = connectionTrees(MISSING_LINK_CHANGES as never, { branch: '|- ', last: '`- ', through: '|  ', arrow: '->', skipped: '..>' });
+    expect(trees[0]).toEqual(['R11 Tess Waiting (collaborator, uses existing)', '`- would earn from ..> Program 99999 (program, not in Siren), launch skips it']);
+    const mermaid = mermaidOf(MISSING_LINK_CHANGES as never);
+    expect(mermaid).toContain('-.->|"would earn from"|');
+    expect(mermaidOf(TRASHED_PROGRAM_CHANGES as never)).toContain('classDef trashed fill:#f1f3f4,stroke:#b06000,stroke-dasharray:4 3');
+    // A link from an older Siren, with no missing field, keeps the solid edge.
+    expect(mermaidOf({ ...MISSING_LINK_CHANGES, links: [{ from: 'tess', to: 'program_99999', label: 'earns from' }] } as never)).toContain(' -->|"earns from"| ');
+  });
+
   it('says there is nothing to launch for a plan that changes nothing', async () => {
     const empty = { ...PLAN_2_CHANGES, counts: {}, records: [], links: [], dated: [], warnings: [], problems: [], stale: [] };
     const h = signedIn([reply(200, empty), reply(200, plan({ id: 2, version: 7 }))]);

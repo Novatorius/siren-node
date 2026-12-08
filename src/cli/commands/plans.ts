@@ -520,7 +520,7 @@ function printQuestions(run: CommandContext, input: CommandInput, questions: rea
 }
 
 // A record the plan names by id that the organization lacks. Plan 12's notification rule on a site without notifications printed as "Uses" and "already there" (2026-12-08).
-const VERBS: Readonly<Record<string, string>> = { new: 'Makes', changed: 'Changes', removed: 'Removes', existing: 'Uses', missing: 'Names a missing' };
+const VERBS: Readonly<Record<string, string>> = { new: 'Makes', changed: 'Changes', removed: 'Removes', existing: 'Uses', missing: 'Names a missing', trashed: 'Names the' };
 
 /** A list of objects from a report field, or none. */
 export function rows(value: unknown): Array<Record<string, unknown>> {
@@ -538,6 +538,8 @@ export function countsLine(report: PlanChanges): string | undefined {
       ['removed', 'removed'],
       ['existing', 'already there'],
       ['missing', 'not in Siren'],
+      // A record in the org's trash is there to restore, so it counts apart from missing (af1791c144, Source 18157).
+      ['trashed', 'in the trash'],
       ['dated', 'on a date'],
     ] as const
   )
@@ -673,6 +675,10 @@ export function changeLines(report: PlanChanges): string[] {
     const live = typeof record.liveName === 'string' && record.liveName !== '' && record.liveName !== name ? say(record.liveName) : undefined;
     const person = say(record.kind) === 'collaborator';
     let line = `${VERBS[say(record.change)] ?? 'Uses'} ${kindOf(record)} ${nameInQuotes(live ?? name)}`;
+    if (say(record.change) === 'trashed') line += ' in the trash';
+    // A missing or trashed record has no url, so the id the plan named shows unless its name already says it.
+    const named = typeof record.id === 'number' ? String(record.id) : '';
+    if (named !== '' && ['missing', 'trashed'].includes(say(record.change)) && !(live ?? name).includes(named)) line += `, id ${named}`;
     if (shared.has(nameKey(record)) && say(record.key) !== '') line += `, key ${say(record.key)}`;
     if (live !== undefined && !person) line += `, called "${name}" in the plan`;
     if (typeof record.url === 'string' && record.url !== '') line += ` (${say(record.url)})`;
@@ -973,7 +979,8 @@ export function nothingToLaunch(run: CommandContext, out: Style, report: PlanCha
 
 export function changesNothing(report: PlanChanges): boolean {
   const changing = rows(report.records).filter((record) => ['new', 'changed', 'removed'].includes(say(record.change)));
-  return changing.length === 0 && rows(report.dated).length === 0 && rows(report.links).length === 0;
+  // A link to or from a record the org lacks is one launch skips, so it changes nothing either.
+  return changing.length === 0 && rows(report.dated).length === 0 && rows(report.links).filter((link) => link.missing !== true).length === 0;
 }
 
 /** The refusal for a launch or delete with no terminal to ask in and no --yes: nothing sent, and the line that runs it. */

@@ -318,3 +318,65 @@ export const PLAN_12_CHANGES = {
     }
   ]
 };
+
+/**
+ * Siren's change report at af1791c144 for a plan naming program 154, in the trash, with a description edit. A record
+ * in the trash reads `trashed`, counts in `counts.trashed`, and carries the id the plan named.
+ */
+export const TRASHED_PROGRAM_CHANGES = {
+  planId: 144,
+  name: 'R17 trashed program check',
+  url: '/plans/144',
+  counts: { new: 0, changed: 0, removed: 0, existing: 0, missing: 0, trashed: 1, dated: 0, changes: 0 },
+  records: [
+    {
+      kind: 'program',
+      key: 'ghost',
+      name: 'Live crew bonus two',
+      id: 154,
+      liveName: 'Live crew bonus two',
+      change: 'trashed',
+      meta: ['Program 154 is in the trash, so the recipe can\'t change it. Add "restore": true to this reference to bring it back, or take it out of the recipe.'],
+    },
+  ],
+  links: [],
+  dated: [],
+  stale: [],
+  problems: [{ key: 'ghost', path: 'programs.ghost.targetId', message: 'Program 154 is in the trash, so the recipe can\'t change it. Add "restore": true to this reference to bring it back, or take it out of the recipe.' }],
+  warnings: [],
+  launch: null,
+  simulation: null,
+};
+
+/**
+ * Siren's change report at af1791c144 for a person in the trash bound to program 99999, which the org lacks. The
+ * person reads `existing`, since launch skips the binding. The link carries `missing: true`, a "would" label, and
+ * text that says launch skips it.
+ */
+export const MISSING_LINK_CHANGES = {
+  planId: 145,
+  name: 'R17 unknown program binding',
+  url: '/plans/145',
+  counts: { new: 0, changed: 0, removed: 0, existing: 1, missing: 1, trashed: 0, dated: 0, changes: 0 },
+  records: [
+    { kind: 'collaborator', key: 'tess', name: 'R11 Tess Waiting', liveName: 'R11 Tess Waiting', url: '/collaborators/569', change: 'existing', meta: ['In the trash. Launch leaves them as they are.'] },
+    { kind: 'program', key: 'program_99999', name: 'Program 99999', id: 99999, liveName: 'Program 99999', change: 'missing', meta: ['Program 99999 does not exist here, so launch skips what the plan does with it.'] },
+  ],
+  links: [
+    {
+      label: 'would earn from',
+      missing: true,
+      from: 'tess',
+      to: 'program_99999',
+      fromName: 'R11 Tess Waiting',
+      toName: 'Program 99999',
+      text: '"R11 Tess Waiting" would earn from "Program 99999", but it isn\'t in Siren, so launch skips it',
+    },
+  ],
+  dated: [],
+  stale: [],
+  problems: [],
+  warnings: [{ key: 'program_99999', path: 'collaborators.tess.bindings.0', message: 'Program 99999 does not exist here, so launch skips what the plan does with it.' }],
+  launch: null,
+  simulation: null,
+};

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MISSING_LINK_CHANGES, TRASHED_PROGRAM_CHANGES } from './plan-preview-fixtures';
 import { SANDBOX_BASE_URL } from '../src/http';
 import { changeLines, typedAnswer } from '../src/cli/commands/plans';
 import { harness, session } from './cli-fakes';
@@ -257,6 +258,20 @@ describe('siren plan merge', () => {
 });
 
 describe('siren plan changes', () => {
+  it('names a record in the trash apart from a missing one, with its id, and prints a skipped link as Siren words it', async () => {
+    const trashed = signedIn([reply(200, TRASHED_PROGRAM_CHANGES)]);
+    expect(await trashed.run(['plan', 'changes', '144']), trashed.err()).toBe(0);
+    expect(trashed.out()).toContain('Records: 1 in the trash.\nNames the program "Live crew bonus two" in the trash, id 154\n');
+    expect(trashed.out()).not.toContain('missing');
+    const missing = signedIn([reply(200, MISSING_LINK_CHANGES)]);
+    expect(await missing.run(['plan', 'changes', '145']), missing.err()).toBe(0);
+    expect(missing.out()).toContain('Records: 1 already there, 1 not in Siren.');
+    // The id is in the name already, so it isn't said twice.
+    expect(missing.out()).toContain('Names a missing program "Program 99999"\n');
+    expect(missing.out()).toContain('How the records connect:\n  "R11 Tess Waiting" would earn from "Program 99999", but it isn\'t in Siren, so launch skips it\n');
+    expect(missing.out() + missing.err()).toContain('Nothing to launch, since launching it changes nothing.');
+  });
+
   it('says there is nothing to launch for a plan that changes nothing, and points at delete', async () => {
     // Live check of 55f791ad52 (Source 18161): an empty plan closed with "siren plan launch ... makes these changes".
     const kept = { ...CHANGES, counts: { existing: 1 }, records: [{ kind: 'program', key: 'standard', name: 'Standard Affiliate', liveName: 'Standard Affiliate', change: 'existing', meta: [] }], links: [], dated: [], warnings: [] };

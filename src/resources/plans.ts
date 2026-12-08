@@ -67,8 +67,13 @@ export interface PlanChangeRecord {
   kind: string;
   key: string;
   name: string;
-  /** `new`, `changed`, `removed` or `existing`. */
+  /**
+   * `new`, `changed`, `removed` or `existing`, `missing` for a record the plan names by id that the org lacks, and
+   * `trashed` for one the org holds in its trash. An older Siren sends `missing` for both, or neither.
+   */
   change: string;
+  /** The id the plan named, on a missing or trashed record, which has no url. */
+  id?: number;
   liveName?: string;
   url?: string;
   fields?: Array<{ label: string; was: unknown; now: unknown; [detail: string]: unknown }>;
@@ -94,7 +99,11 @@ export interface PlanChanges {
   /** How many records are new, changed, removed, already there, and on a date. */
   counts: Record<string, number>;
   records: PlanChangeRecord[];
-  links: Array<{ from: string; to: string; label: string; [detail: string]: unknown }>;
+  /**
+   * How records join. `inTrash` marks a person who stays in the trash. `missing` marks a link to or from a record the
+   * org lacks, which launch skips or which stops the launch, and its `text` says which.
+   */
+  links: Array<{ from: string; to: string; label: string; inTrash?: boolean; missing?: boolean; [detail: string]: unknown }>;
   dated: Array<{ key: string; at: string; text: string; [detail: string]: unknown }>;
   /** Records changed in Siren since the plan was saved. */
   stale: PlanChangeNote[];

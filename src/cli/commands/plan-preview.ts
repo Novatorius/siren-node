@@ -20,7 +20,7 @@ type Row = Record<string, unknown>;
 /** The kinds in the order their tables print. A kind Siren adds later prints after these, in the order the report names it. */
 const KIND_ORDER = ['program', 'program_group', 'collaborator_group', 'collaborator', 'distributor', 'condition_set', 'enroller', 'notification'];
 
-const CHANGE_WORDS: Readonly<Record<string, string>> = { new: 'new', changed: 'changed', removed: 'removed', existing: 'uses existing', missing: 'not in Siren' };
+const CHANGE_WORDS: Readonly<Record<string, string>> = { new: 'new', changed: 'changed', removed: 'removed', existing: 'uses existing', missing: 'not in Siren', trashed: 'in the trash' };
 
 /** Wraps `text` after `lead`, its further lines starting with `indent`: a terminal's {@link Style.wrap}, or none. */
 type TreeWrap = (lead: string, text: string, indent: string) => string;
@@ -33,10 +33,22 @@ interface TreeMarks {
   last: string;
   through: string;
   arrow: string;
+  /** The arrow of a link to or from a record the org lacks, which launch skips or which stops the launch. */
+  skipped: string;
 }
 
-const BOXES: TreeMarks = { branch: '├─ ', last: '└─ ', through: '│  ', arrow: '→' };
-const ASCII: TreeMarks = { branch: '|- ', last: '`- ', through: '|  ', arrow: '->' };
+const BOXES: TreeMarks = { branch: '├─ ', last: '└─ ', through: '│  ', arrow: '→', skipped: '⇢' };
+const ASCII: TreeMarks = { branch: '|- ', last: '`- ', through: '|  ', arrow: '->', skipped: '..>' };
+
+/**
+ * What launch does about a link to or from a record the org lacks, from the end of Siren's text, such as "launch
+ * skips it" or "the plan can't launch". Empty for any other link.
+ */
+function missingEffect(link: Row): string {
+  if (link.missing !== true) return '';
+  const match = /, so ([^,]+)$/.exec(say(link.text));
+  return match === null ? 'not in Siren' : match[1]!;
+}
 
 /** True when the terminal's locale reads UTF-8, so box characters draw. Windows terminals do. */
 export function speaksUtf8(env: Readonly<Record<string, string | undefined>>, platform: string = process.platform): boolean {
@@ -121,11 +133,11 @@ export function connectionTrees(report: PlanChanges, marks: TreeMarks = BOXES, w
   const shared = sharedNames(records);
   const byKey = new Map(records.filter((record) => say(record.key) !== '').map((record) => [say(record.key), record]));
   const given = linkNames(rows(report.links));
-  const links = rows(report.links).map((link) => ({ from: say(link.from), to: say(link.to), label: say(link.label) }));
-  const out = new Map<string, Array<{ to: string; label: string }>>();
+  const links = rows(report.links).map((link) => ({ from: say(link.from), to: say(link.to), label: say(link.label), effect: missingEffect(link) }));
+  const out = new Map<string, Array<{ to: string; label: string; effect: string }>>();
   const into = new Set<string>();
   for (const link of links) {
-    out.set(link.from, [...(out.get(link.from) ?? []), { to: link.to, label: link.label }]);
+    out.set(link.from, [...(out.get(link.from) ?? []), { to: link.to, label: link.label, effect: link.effect }]);
     into.add(link.to);
   }
   const linked = new Set(links.flatMap((link) => [link.from, link.to]));
@@ -139,7 +151,10 @@ export function connectionTrees(report: PlanChanges, marks: TreeMarks = BOXES, w
       const last = at === children.length - 1;
       const again = drawn.has(child.to) && (out.get(child.to) ?? []).length > 0;
       const below = `${prefix}${last ? '   ' : marks.through}`;
-      const text = `${child.label} ${marks.arrow} ${nodeLabel(byKey.get(child.to), child.to, shared, given.get(child.to))}${again ? ', drawn above' : ''}`;
+      // A link launch skips, or one that stops it, draws with its own arrow and says which (af1791c144).
+      const arrow = child.effect === '' ? marks.arrow : marks.skipped;
+      const effect = child.effect === '' ? '' : `, ${child.effect}`;
+      const text = `${child.label} ${arrow} ${nodeLabel(byKey.get(child.to), child.to, shared, given.get(child.to))}${again ? ', drawn above' : ''}${effect}`;
       // A wrapped line hangs under its own text, with the line down to its children drawn through it.
       lines.push(...wrap(`${prefix}${last ? marks.last : marks.branch}`, text, `${below}${!again && (out.get(child.to) ?? []).length > 0 ? marks.through : '   '}`).split('\n'));
       if (!again) grow(child.to, below, lines);
@@ -167,7 +182,7 @@ export function mermaidOf(report: PlanChanges): string {
   const records = rows(report.records);
   const shared = sharedNames(records);
   const given = linkNames(rows(report.links));
-  const links = rows(report.links).map((link) => ({ from: say(link.from), to: say(link.to), label: say(link.label) }));
+  const links = rows(report.links).map((link) => ({ from: say(link.from), to: say(link.to), label: say(link.label), missing: link.missing === true }));
   const ids = new Map<string, string>();
   const idFor = (key: string) => {
     if (!ids.has(key)) ids.set(key, `n${ids.size + 1}`);
@@ -188,9 +203,10 @@ export function mermaidOf(report: PlanChanges): string {
   }
   for (const link of links) {
     for (const key of [link.from, link.to]) if (!ids.has(key)) lines.push(`  ${idFor(key)}["${text(given.get(key) ?? key)}<br/>not in this plan"]`);
-    lines.push(`  ${idFor(link.from)} -->|"${text(link.label)}"| ${idFor(link.to)}`);
+    // A dotted edge for a link launch skips, or one that stops it.
+    lines.push(`  ${idFor(link.from)} ${link.missing ? '-.->' : '-->'}|"${text(link.label)}"| ${idFor(link.to)}`);
   }
-  const fills: Record<string, string> = { new: 'fill:#e6f4ea,stroke:#1e8e3e', changed: 'fill:#fef7e0,stroke:#b06000', removed: 'fill:#fce8e6,stroke:#c5221f', existing: 'fill:#f1f3f4,stroke:#5f6368', missing: 'fill:#ffffff,stroke:#c5221f,stroke-dasharray:4 3' };
+  const fills: Record<string, string> = { new: 'fill:#e6f4ea,stroke:#1e8e3e', changed: 'fill:#fef7e0,stroke:#b06000', removed: 'fill:#fce8e6,stroke:#c5221f', existing: 'fill:#f1f3f4,stroke:#5f6368', missing: 'fill:#ffffff,stroke:#c5221f,stroke-dasharray:4 3', trashed: 'fill:#f1f3f4,stroke:#b06000,stroke-dasharray:4 3' };
   for (const [change, members] of classes) {
     const name = change.replace(/[^\w]/g, '_');
     if (fills[change] !== undefined) lines.push(`  classDef ${name} ${fills[change]}`);
