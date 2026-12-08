@@ -610,6 +610,17 @@ function nameInQuotes(name: string): string {
   return name.includes('"') ? name : `"${name}"`;
 }
 
+/**
+ * A record's line from the change report, under its record. An email two joins send names who gets it twice, then up
+ * to three ways to send it once ("To send it once, …", "Or …"), and each way goes on its own line under the warning so
+ * it reads as a choice (round 9).
+ */
+function metaLines(meta: string): string[] {
+  if (!/ this email twice: /.test(meta)) return [`    ${meta}`];
+  const [warning = meta, ...fixes] = meta.split(/(?<=\.) (?=To send it once, |Or )/);
+  return [`    ${warning}`, ...fixes.map((fix) => `      ${fix}`)];
+}
+
 export function changeLines(report: PlanChanges): string[] {
   const lines = [`Plan${typeof report.planId === 'number' ? ` ${report.planId}` : ''}: ${say(report.name) || 'Untitled'}`];
   const counted = countsLine(report);
@@ -626,7 +637,7 @@ export function changeLines(report: PlanChanges): string[] {
     if (typeof record.url === 'string' && record.url !== '') line += ` (${say(record.url)})`;
     lines.push(line);
     for (const field of rows(record.fields)) lines.push(`    ${say(field.label)}: ${say(field.was)} to ${say(field.now)}`);
-    for (const meta of Array.isArray(record.meta) ? record.meta : []) if (typeof meta === 'string' && meta !== '') lines.push(`    ${say(meta)}`);
+    for (const meta of Array.isArray(record.meta) ? record.meta : []) if (typeof meta === 'string' && meta !== '') lines.push(...metaLines(say(meta)));
     if (typeof record.removes === 'string' && record.removes !== '') lines.push(`    ${say(record.removes)}`);
     lines.push(...emailLines(record.email, '    '));
   }

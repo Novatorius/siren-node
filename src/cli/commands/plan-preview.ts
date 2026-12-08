@@ -82,10 +82,11 @@ function kindTable(out: Style, records: readonly Row[]): string[] {
     say(record.key),
     say(record.name),
     idOf(record),
-    (Array.isArray(record.meta) ? record.meta : [])
-      .filter((meta): meta is string => typeof meta === 'string' && meta !== '')
-      .map(say)
-      .join('; '),
+    // A changed record says what each field goes from and to, as plan changes does, then its other lines.
+    [
+      ...rows(record.fields).map((field) => `${say(field.label)}: ${say(field.was)} to ${say(field.now)}`),
+      ...(Array.isArray(record.meta) ? record.meta : []).filter((meta): meta is string => typeof meta === 'string' && meta !== '').map(say),
+    ].join('; '),
   ]);
   // DETAILS holds sentences, so it keeps about two fifths of the terminal and NAME wraps first.
   const least = [0, 0, 0, 0, Math.min(40, Math.floor(out.width * 0.4))];

@@ -869,3 +869,114 @@ describe('a saved plan says what launch would refuse, and long report lines read
     expect(shown.replace(/\s+/g, ' ')).toContain(nobody);
   });
 });
+
+// ayria/plans dcba95436e and the commits before it: the double-email warning, a changed email with a scope change and
+// a drawn sample, and a simulation's run-at-launch steps. Fixtures follow PlanChangeReportTest and PlanSimulateFlowTest.
+describe('three new server outputs read in full and wrapped (round 9)', () => {
+  const TWICE =
+    'Pia and Teo get this email twice: when this plan puts them in "Live bonus crew", and again when the enroller "Live crew to the bonus" adds them to "Live crew bonus". It sends on each join. ' +
+    'To send it once, have "Live bonus crew" open "Live crew bonus" instead of adding them with the enroller "Live crew to the bonus". ' +
+    'Or put them straight into "Live crew bonus" and drop "Live bonus crew", if it only feeds "Live crew members". ' +
+    'Or give this email a scope that leaves out "Live crew bonus". That changes it for every program, so preview it first.';
+  const REPORT = {
+    planId: 42,
+    name: 'Live crew',
+    counts: { new: 1, changed: 1, removed: 0, existing: 1, dated: 0, changes: 2 },
+    records: [
+      { kind: 'program', key: 'bonus', name: 'Live crew bonus', change: 'new', meta: ['Pays 12% of each sale'] },
+      { kind: 'notification', key: 'notification_901', name: 'You joined more', change: 'existing', url: '/notifications/901', meta: ['An email the organization already has, which this plan sets off', TWICE] },
+      {
+        kind: 'notification',
+        key: 'checkIn',
+        name: 'How is it going?',
+        change: 'changed',
+        url: '/notifications/77',
+        fields: [
+          { label: 'Scope', was: 'Every program, distributor and group', now: 'Programs: Live crew bonus' },
+          { label: 'Subject', was: 'How is it going?', now: 'How is it going, {collaborator.nickname}?' },
+        ],
+        email: { subject: 'How is it going, Sam?', previewLine: 'Checking in.', text: 'Checking in.\n\n--\nSiren sent this email about your UAT Organization programs to you@example.com.', sampleTags: ['collaborator.nickname'] },
+      },
+    ],
+    links: [],
+    dated: [],
+    stale: [],
+    problems: [],
+    warnings: [],
+  };
+  const tty = (h: ReturnType<typeof signedIn>) => ({ ...h.io, stdoutTty: true, stderrTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } }) as never;
+  const plainOf = (h: ReturnType<typeof signedIn>) => h.out().replace(/\u001b\[[0-9;]*m/g, '');
+  const fits = (text: string) => {
+    for (const line of text.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
+  };
+
+  it('plan changes prints the warning, then each way to send it once on its own line, all wrapped', async () => {
+    const h = signedIn([reply(200, REPORT)]);
+    expect(await runCli(['plan', 'changes', '42'], tty(h)), h.err()).toBe(0);
+    const out = plainOf(h);
+    fits(out);
+    const lines = out.split('\n');
+    expect(lines.find((line) => line.startsWith('    Pia and Teo get this email twice:'))).toBeDefined();
+    expect(lines.filter((line) => /^ {6}(To send it once, |Or )/.test(line))).toHaveLength(3);
+    expect(out.replace(/\s+/g, ' ')).toContain(TWICE);
+    // The changed email's fields, then the email as it will read.
+    expect(out.replace(/\s+/g, ' ')).toContain('Scope: Every program, distributor and group to Programs: Live crew bonus');
+    expect(out.replace(/\s+/g, ' ')).toContain('Subject: How is it going? to How is it going, {collaborator.nickname}?');
+    expect(out).toContain('      Subject: How is it going, Sam?');
+  });
+
+  it('plan preview shows the changed fields and the warning in DETAILS, whole, and the changed email under Emails', async () => {
+    const h = signedIn([reply(200, REPORT), reply(200, plan({ id: 42, version: 2 }))]);
+    expect(await runCli(['plan', 'preview', '42'], tty(h)), h.err()).toBe(0);
+    const out = plainOf(h);
+    fits(out);
+    expect(out).not.toContain('…');
+    // DETAILS read down its column, line by line, holds every word of each record's details.
+    const tables = out.split('\n');
+    const details = tables
+      .map((line, at) => ({ line, at }))
+      .filter(({ line }) => line.startsWith('CHANGE'))
+      .flatMap(({ line, at }) => {
+        const start = line.indexOf('DETAILS');
+        const body: string[] = [];
+        for (let next = at + 1; next < tables.length && tables[next] !== ''; next++) body.push(tables[next]!.slice(start));
+        return body;
+      })
+      .join(' ')
+      .replace(/\s+/g, ' ');
+    expect(details).toContain('Scope: Every program, distributor and group to Programs: Live crew bonus; Subject: How is it going? to How is it going, {collaborator.nickname}?');
+    expect(details).toContain(TWICE);
+    expect(out).toMatch(/Emails \(1\)\n {2}How is it going\?\n/);
+    // Piped, DETAILS holds every word in one cell.
+    const piped = signedIn([reply(200, REPORT), reply(200, plan({ id: 42, version: 2 }))]);
+    expect(await piped.run(['plan', 'preview', '42']), piped.err()).toBe(0);
+    expect(piped.out()).toContain(`Scope: Every program, distributor and group to Programs: Live crew bonus; Subject: How is it going? to How is it going, {collaborator.nickname}?`);
+    expect(piped.out()).toContain(TWICE);
+  });
+
+  it('plan simulate prints each run-at-launch step, wrapped', async () => {
+    const answer = {
+      result: { applied: { enrollerRuns: [{ key: 'crewToStandard', name: 'January crew to Standard', moved: [545, 546], unchanged: 0, skipped: 0, failed: 0, problem: null }] }, ledgers: { obligations: [] } },
+      simulation: {
+        summary: 'The $100.00 sale would pay $12.00.',
+        at: null,
+        steps: [
+          { key: 'crewToStandard', text: 'At launch, the enroller "January crew to Standard" puts Pia Lund in Standard partner.' },
+          { key: 'crewToStandard', text: 'At launch, the enroller "January crew to Standard" puts Teo Marsh in Standard partner.' },
+          { key: 'sale', text: 'Pia Lund refers a $100.00 sale, and Standard partner pays her 12% of it, $12.00, which waits for an admin to approve it.' },
+        ],
+        notes: [],
+      },
+    };
+    const doc = { version: 1, name: 'January comeback', programs: { standard: { targetId: 2 } }, collaborators: { pia: { email: 'pia.simulated@example.test' } } };
+    const h = signedIn([reply(200, plan({ id: 88, version: 1, document: doc })), reply(200, answer)]);
+    h.write('scenario.json', JSON.stringify({ actions: [{ type: 'site_visited', as: 'visit', payload: { collaborator: 'pia' } }] }));
+    expect(await runCli(['plan', 'simulate', '88', 'scenario.json'], tty(h)), h.err()).toBe(0);
+    const out = plainOf(h);
+    fits(out);
+    const words = out.replace(/\s+/g, ' ');
+    expect(words).toContain(' At launch, the enroller "January crew to Standard" puts Pia Lund in Standard partner. At launch, the enroller "January crew to Standard" puts Teo Marsh in Standard partner. ');
+    expect(words).toContain('which waits for an admin to approve it.');
+    expect(out.split('\n').filter((line) => line.startsWith('  At launch,'))).toHaveLength(2);
+  });
+});
