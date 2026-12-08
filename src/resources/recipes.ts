@@ -171,6 +171,8 @@ export interface RecipeImport extends RecipeImportSummary {
 export interface RecipeExport {
   recipe: Recipe;
   skipped: Record<string, unknown>;
+  /** What the export changed to make the recipe valid, by section, such as a group whose sorter Siren doesn't have. */
+  notices: Record<string, Array<{ id?: number; name?: string; message: string }>>;
 }
 
 /** The filters `GET /recipes/catalog` passes to Beacon (ListRecipeCatalog::FILTER_KEYS). */
@@ -349,9 +351,9 @@ export class RecipesResource {
   /** The org's setup as a recipe, with `GET /recipes/export`. `include` names the sections, and every section comes when it is empty. */
   async export(params: { include?: readonly string[] } = {}): Promise<RecipeExport> {
     const include = params.include ?? [];
-    const body = await readObject<{ recipe?: unknown; skipped?: unknown }>(this.http, '/recipes/export', include.length === 0 ? {} : { include: include.join(',') });
+    const body = await readObject<{ recipe?: unknown; skipped?: unknown; notices?: unknown }>(this.http, '/recipes/export', include.length === 0 ? {} : { include: include.join(',') });
     if (!isJsonObject(body.recipe)) throw new UnexpectedResponseError('Siren answered GET /recipes/export with no recipe.');
-    return { recipe: body.recipe, skipped: isJsonObject(body.skipped) ? body.skipped : {} };
+    return { recipe: body.recipe, skipped: isJsonObject(body.skipped) ? body.skipped : {}, notices: exportNotices(body.notices) };
   }
 
   /** How many records each section of an export would hold, with `GET /recipes/export?sizes=1`. */
@@ -424,4 +426,21 @@ function importOf(body: Record<string, unknown>, route: string): RecipeImport {
   if (typeof body.jobId !== 'string') throw new UnexpectedResponseError(`Siren answered ${route} with no jobId.`);
   const { success: _success, ...detail } = body;
   return detail as unknown as RecipeImport;
+}
+
+/**
+ * The notices of `GET /recipes/export`, by section. Each says what the export
+ * wrote in place of what the org holds, such as oldestBindingWins for a
+ * group that sorts with a sorter Siren doesn't have (live check of
+ * b48c77fdb6, 2026-12-08). A Siren from before notices answers none.
+ */
+function exportNotices(raw: unknown): RecipeExport['notices'] {
+  const notices: RecipeExport['notices'] = {};
+  if (!isJsonObject(raw)) return notices;
+  for (const [section, rows] of Object.entries(raw)) {
+    if (!Array.isArray(rows)) continue;
+    const kept = rows.filter((row): row is { id?: number; name?: string; message: string } => isJsonObject(row) && typeof row.message === 'string' && row.message !== '');
+    if (kept.length > 0) notices[section] = kept;
+  }
+  return notices;
 }

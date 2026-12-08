@@ -948,6 +948,16 @@ export async function recipesExport(input: CommandInput): Promise<number> {
     const line = `Left out of the recipe: ${andList(left.map(([section, rows]) => leftOutWords(section, rows as unknown[])))}.`;
     input.io.stderr(`${err.rich ? err.dim(line) : line}\n`);
   }
+  // What the export wrote in place of what the org holds, such as a sorter Siren doesn't have. The CLI dropped these
+  // until the live check of b48c77fdb6 (2026-12-08), so a group's sorter changed in the file without a word.
+  for (const [section, rows] of Object.entries(exported.notices)) {
+    const noun = RECORD_WORDS[section]?.[0] ?? section;
+    for (const row of rows) {
+      const named = row.name === undefined ? noun : `${noun} "${row.name}"${row.id === undefined ? '' : ` (${row.id})`}`;
+      const line = `Changed in the recipe, ${named}: ${row.message}`;
+      input.io.stderr(`${err.rich ? err.dim(line) : line}\n`);
+    }
+  }
   return 0;
 }
 

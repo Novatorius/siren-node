@@ -320,6 +320,17 @@ describe('siren recipes status, imports, export, catalog, show and fetch', () =>
     expect(h.err()).toContain('siren recipes status job7f3a shows one.');
   });
 
+  it('export names on standard error what it changed to fit a recipe, such as a sorter Siren lacks', async () => {
+    // Live check of b48c77fdb6 (2026-12-08): Siren sent notices and the CLI dropped them.
+    const message = "This group sorts by 'random', which isn't a sorter Siren has, so Siren ran its programs in the order it read them. The recipe names oldestBindingWins, which runs the oldest binding first.";
+    const h = harness([reply(200, { success: true, recipe: RECIPE, skipped: {}, notices: { programGroups: [{ id: 1, name: 'Seasonal', message }], programs: 'not a list' } })]);
+    h.signedIn();
+    expect(await h.run(['recipes', 'export']), h.err()).toBe(0);
+    expect(JSON.parse(h.out())).toEqual(RECIPE);
+    expect(h.err()).toContain(`Changed in the recipe, program group "Seasonal" (1): ${message}\n`);
+    expect(h.err()).not.toContain('not a list');
+  });
+
   it('export prints the recipe alone on standard output, and what it left out on standard error', async () => {
     const h = harness([reply(200, { success: true, recipe: RECIPE, skipped: { programs: [{ id: 9, name: 'Draft', reason: 'draft' }] } })]);
     h.signedIn();
