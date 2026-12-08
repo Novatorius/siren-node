@@ -94,16 +94,26 @@ export interface RecipeImportSummary {
   completedDate?: string | null;
   errorMessage: string | null;
   source: RecipeSource | null;
-  /** The plan whose launch ran this import, where Siren names it. */
+  /** The plan whose launch ran this import, by id and name, or null for a recipe applied straight. */
+  plan?: { id: number; name: string } | null;
+  /** The plan's id, where a Siren names it alone. */
   planId?: number | null;
-  /** How to undo the import, where Siren says: the plan, and whether it can be undone. */
+  /** The call that saves a draft plan to undo the import, once it is complete, or null while it runs. */
   undo?: RecipeImportUndo | null;
 }
 
-/** What Siren says about undoing an import a plan launched. Fields beyond these pass through as Siren sends them. */
+/** What Siren says about undoing an import. Fields beyond these pass through as Siren sends them. */
 export interface RecipeImportUndo {
+  /** POST. */
+  method?: string;
+  /** The import's own undo route, /recipes/imports/{jobId}/undo. */
+  path?: string;
+  /** The launching plan's undo route, /plans/{id}/undo, or null for a recipe applied straight. */
+  planPath?: string | null;
+  /** What the call does, in a sentence or two. */
+  does?: string;
   planId?: number;
-  /** False when Siren can't undo this launch, with the reason beside it. */
+  /** False when Siren can't undo this import, with the reason beside it. */
   available?: boolean;
   reason?: string;
   [field: string]: unknown;
@@ -120,6 +130,11 @@ export interface RecipeImport extends RecipeImportSummary {
   productSummary: RecipeOutcomes;
   programResults: Array<Record<string, unknown>>;
   linkedRecords: Array<{ key: string; name: string; type: string; id: number; recordName: string }>;
+  /**
+   * What the import did to each link between records, by stanza, key and field. A `bindings` row names the people
+   * the import put in a record the organization already had, by their recipe keys under `added`.
+   */
+  linkResults?: Array<Record<string, unknown>>;
   failureKind: string | null;
 }
 

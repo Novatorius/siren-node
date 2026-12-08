@@ -493,17 +493,17 @@ export async function follow(run: CommandContext, input: CommandInput, started: 
     return job.status === 'complete' && job.failedItems === 0 ? 0 : 1;
   }
   spinner?.cancel();
-  printImport(run, input, job, shown);
+  await printImport(run, input, job, shown);
   return job.status === 'complete' && job.failedItems === 0 ? 0 : 1;
 }
 
 /** An import as a report: what it made, the people, and each failure. */
-function printImport(run: CommandContext, input: CommandInput, job: RecipeImport, shown: string, undoRows: Array<[string, string]> = []): void {
+async function printImport(run: CommandContext, input: CommandInput, job: RecipeImport, shown: string, undoRows: Array<[string, string]> = []): Promise<void> {
   const out = styleFor(input.io, 'stdout', input.values);
   const people = job.collaboratorSummary;
   // An import that only removes records counts nothing, so 0/0 says nothing and the Removed rows say it all.
   const counted = job.totalItems > 0 || Object.values(job.perStanzaTotals ?? {}).some((total) => total > 0);
-  const rows: Array<[string, string]> = [['Import', job.jobId], ...undoRows, ...(counted ? [['Progress', progressLine(job)] as [string, string]] : []), ...madeRows(job), ...removedRows(job)];
+  const rows: Array<[string, string]> = [['Import', job.jobId], ...undoRows, ...(counted ? [['Progress', progressLine(job)] as [string, string]] : []), ...madeRows(job), ...(await joinedRows(run, job)), ...removedRows(job)];
   if (people.added + people.updated + people.skipped + people.failed > 0) {
     rows.push(['People', `${people.added} added, ${people.updated} updated, ${people.skipped} skipped, ${people.failed} failed${people.emailed > 0 ? `, ${people.emailed} emailed` : ''}`]);
   }
@@ -607,9 +607,9 @@ export function madeRows(job: Pick<RecipeImport, 'created'>): Array<[string, str
 }
 
 /** The plan whose launch ran an import: Siren's planId, its undo object's, or the import's source when that names a plan. */
-export function launchedBy(job: Pick<RecipeImportSummary, 'planId' | 'undo' | 'source'>): number | undefined {
+export function launchedBy(job: Pick<RecipeImportSummary, 'plan' | 'planId' | 'undo' | 'source'>): number | undefined {
   const source = (job.source ?? {}) as Record<string, unknown>;
-  for (const value of [job.planId, job.undo?.planId, source.planId, source.kind === 'plan' ? source.id : undefined]) {
+  for (const value of [job.plan?.id, job.planId, job.undo?.planId, source.planId, source.kind === 'plan' ? source.id : undefined]) {
     const id = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
     if (typeof id === 'number' && Number.isInteger(id) && id > 0) return id;
   }
@@ -624,25 +624,81 @@ function undoRefused(job: Pick<RecipeImportSummary, 'undo'>): string | undefined
 }
 
 /**
- * An import as JSON with `undo` filled in for one a plan launched: the plan, and the command that undoes, rolls back or
- * reverses it (test agents, round 7). Siren's own undo fields come first and are kept.
+ * The command that undoes an import: recipes undo when Siren gives the import's own undo route, else plan undo for the
+ * plan that launched it, or nothing when Siren says it can't be undone or the import runs yet.
+ */
+function undoCommand(run: CommandContext, job: RecipeImportSummary): string | undefined {
+  if (undoRefused(job) !== undefined) return undefined;
+  if (typeof job.undo?.path === 'string' && job.undo.path !== '') return run.command(`recipes undo ${job.jobId}`);
+  const planId = launchedBy(job);
+  return planId === undefined || job.status !== 'complete' ? undefined : run.command(`plan undo ${planId}`);
+}
+
+/**
+ * An import as JSON with `undo` filled in: the plan that launched it, and the command that undoes, rolls back or
+ * reverses it (test agents, round 7). Siren's own undo fields are kept.
  */
 export function withUndo<T extends RecipeImportSummary>(run: CommandContext, job: T): T {
   const planId = launchedBy(job);
-  if (planId === undefined) return job;
-  const undo = { ...(job.undo ?? {}), planId };
-  return { ...job, undo: undoRefused(job) === undefined ? { command: run.command(`plan undo ${planId}`), ...undo } : undo };
+  const command = undoCommand(run, job);
+  if (planId === undefined && command === undefined && (job.undo ?? null) === null) return job;
+  return { ...job, undo: { ...(job.undo ?? {}), ...(planId === undefined || job.undo?.planId !== undefined ? {} : { planId }), ...(command === undefined ? {} : { command }) } };
 }
 
-/** The rows that say which plan launched an import and how to undo it. */
+/** The rows that say which plan launched an import, and how to undo it and what that does. */
 function undoRowsOf(run: CommandContext, out: { command(text: string): string }, job: RecipeImport): Array<[string, string]> {
   const planId = launchedBy(job);
-  if (planId === undefined) return [];
+  const rows: Array<[string, string]> = [];
+  if (planId !== undefined) rows.push(['Plan', `${planId}${say(job.plan?.name ?? '') === '' ? '' : ` · ${say(job.plan?.name)}`}, which launched this import`]);
   const refused = undoRefused(job);
-  return [
-    ['Plan', `${planId}, which launched this import`],
-    ['Undo', refused ?? `${out.command(run.command(`plan undo ${planId}`))} saves a plan that rolls it back`],
-  ];
+  const command = undoCommand(run, job);
+  if (refused !== undefined) rows.push(['Undo', refused]);
+  else if (command !== undefined) {
+    const does = say(job.undo?.does ?? '');
+    rows.push(['Undo', does === '' ? `${out.command(command)} saves a plan that rolls it back` : out.command(command)]);
+    if (does !== '') rows.push(['', does]);
+  }
+  return rows;
+}
+
+/**
+ * A row for each person the import put in a record the organization already had, such as "Dana Reyes joined Creator
+ * Circle", from the import's `bindings` link results (round 7). Siren names the people by recipe key and the record by
+ * id, so the person's name comes from what the import made, and the record's from Siren.
+ */
+async function joinedRows(run: CommandContext, job: RecipeImport): Promise<Array<[string, string]>> {
+  const bindings = (Array.isArray(job.linkResults) ? job.linkResults : []).filter((row) => row.field === 'bindings' && row.outcome !== 'failed' && Array.isArray(row.added) && row.added.length > 0);
+  if (bindings.length === 0) return [];
+  const people = new Map<string, string>();
+  for (const result of Array.isArray(job.collaboratorResults) ? job.collaboratorResults : []) if (typeof result.key === 'string') people.set(result.key, say(result.name ?? result.email ?? result.key));
+  const made = (job.created ?? {}).collaborators;
+  for (const person of Array.isArray(made) ? made : []) {
+    if (typeof person === 'object' && person !== null && typeof (person as Record<string, unknown>).key === 'string' && say((person as Record<string, unknown>).name ?? '') !== '') people.set(String((person as Record<string, unknown>).key), say((person as Record<string, unknown>).name));
+  }
+  const siren = run.siren();
+  const readers: Record<string, ((id: number) => Promise<unknown>) | undefined> = {
+    collaboratorGroups: (id) => siren.collaboratorGroups.retrieve(id),
+    programs: (id) => siren.programs.retrieve(id),
+    distributors: (id) => siren.distributors.retrieve(id),
+  };
+  const words: Record<string, string> = { collaboratorGroups: 'group', programs: 'program', distributors: 'distributor' };
+  const lines: string[] = [];
+  for (const row of bindings) {
+    const stanza = say(row.stanza);
+    const id = typeof row.id === 'number' ? row.id : Number(row.id);
+    let place = say(row.name ?? '');
+    if (place === '' && Number.isInteger(id) && id > 0) {
+      try {
+        const record = (await readers[stanza]?.(id)) as Record<string, unknown> | undefined;
+        place = say(record?.name ?? '');
+      } catch {
+        // A record Siren won't read is named by its kind and id below.
+      }
+    }
+    if (place === '') place = `${words[stanza] ?? sectionWords(stanza).toLowerCase()} ${say(row.id)}`;
+    for (const key of row.added as unknown[]) lines.push(`${people.get(say(key)) ?? say(key)} joined ${place}`);
+  }
+  return lines.map((line, at) => [at === 0 ? 'Joined' : '', line]);
 }
 
 /** `siren recipes status <jobId>`: one import, its progress per section and how the people went. */
@@ -662,7 +718,7 @@ export async function recipesStatus(input: CommandInput): Promise<number> {
     run.print(out.report({ headline: `Import ${job.jobId} is ${say(job.status)}.`, mark: false, rows: [['Progress', progressLine(job)], ...undoRows.slice(0, 1)] }).replace(/\n$/, ''));
     return 0;
   }
-  printImport(run, input, job, job.source?.fileName ? say(job.source.fileName) : `import ${job.jobId}`, undoRows);
+  await printImport(run, input, job, job.source?.fileName ? say(job.source.fileName) : `import ${job.jobId}`, undoRows);
   // Source 18116: an import is undone as one reviewable change, by a plan that names what it made by targetId.
   if (job.status === 'complete' && undoRows.length === 0) {
     run.hint(out, `To undo it, run ${out.command(run.command('plan undo <plan id>'))} when a plan launched it. Otherwise save a plan whose entries name what it made by targetId, with remove: true or changes back to what was there, and launch it. ${out.command(run.command('plan --help'))} shows an example.`);
@@ -707,7 +763,7 @@ export async function recipesImports(input: CommandInput): Promise<number> {
   // A reader who wants to roll an import back looks here first (test agents, round 7).
   const launched = items.find((item) => item.status === 'complete' && launchedBy(item) !== undefined && undoRefused(item) === undefined);
   if (launched !== undefined) run.hint(out, `${out.command(run.command(`plan undo ${launchedBy(launched)}`))} undoes, rolls back or reverses the launch of plan ${launchedBy(launched)}.`);
-  else run.hint(out, `${out.command(run.command('plan undo <plan id>'))} undoes, rolls back or reverses an import a plan launched.`);
+  else run.hint(out, `${out.command(run.command('recipes undo <import id>'))} undoes, rolls back or reverses an import.`);
   return 0;
 }
 

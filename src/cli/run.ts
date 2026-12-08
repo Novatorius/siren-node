@@ -92,6 +92,7 @@ export const COMMANDS = [
   'recipes apply',
   'recipes status',
   'recipes imports',
+  'recipes undo',
   'recipes export',
   'recipes catalog',
   'recipes schema',
@@ -1030,10 +1031,23 @@ const SPECS: Record<Command, CommandSpec> = {
     readsOnly: true,
     run: plans.planSimulate,
   },
+  'recipes undo': {
+    usage: 'recipes undo <importId> [flags]',
+    summary:
+      "Undo, roll back or reverse a recipe import: save a new draft plan that takes away what the import made and puts back what it changed, then show what launching that would change. It works for an import a plan launched and one applied straight from a recipe. recipes imports lists the import ids. Nothing in the organization changes until you launch the new plan.",
+    group: 'Recipes',
+    short: 'Undo, roll back or reverse an import',
+    options: { json: { type: 'boolean' } },
+    flags: { json: ['--json', 'Print the new plan, with its recipe and notices, as JSON'] },
+    examples: ['siren recipes undo 7f3a9c0e5b1d4a2c8e6f0b9d3a7c5e1f'],
+    positionals: [1, 1],
+    stagesOnly: true,
+    run: plans.importUndo,
+  },
   'plan undo': {
     usage: 'plan undo <id> [flags]',
     summary:
-      "Undo, roll back or reverse a launch: save a new draft plan that takes away what launching plan <id> made and puts back what it changed, then show what launching that would change. It works after launch deleted the plan, and it is how to roll back an import a plan launched: recipes imports and recipes status name the plan. Nothing in the organization changes until you launch the new plan.",
+      "Undo, roll back or reverse a launch: save a new draft plan that takes away what launching plan <id> made and puts back what it changed, then show what launching that would change. It works after launch deleted the plan: recipes imports and recipes status name the plan. To start from an import, run recipes undo <importId>. Nothing in the organization changes until you launch the new plan.",
     group: 'Plans',
     short: 'Undo, roll back or reverse a launch or import',
     options: { json: { type: 'boolean' } },

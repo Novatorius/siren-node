@@ -272,6 +272,19 @@ export class PlansResource {
   }
 
   /**
+   * Saves a new draft plan that undoes what one recipe import made and
+   * changed, with `POST /recipes/imports/{jobId}/undo`. It answers as
+   * {@link undo} does, starting from the import in place of its plan, so it
+   * works for an import a plan launched and one applied straight from a
+   * recipe. Siren answers 404 when it can't undo that import.
+   */
+  async undoImport(jobId: string): Promise<PlanUndo> {
+    if (typeof jobId !== 'string' || !/^[a-zA-Z0-9]+$/.test(jobId)) throw new SirenError('plans.undoImport() takes an import id, letters and digits, as recipes.imports() lists them.');
+    const body = await writeRecord<Record<string, unknown>>(this.http, 'POST', `/recipes/imports/${jobId}/undo`, {});
+    return { ...planOf(body, 'POST /recipes/imports/{jobId}/undo'), notices: Array.isArray(body.notices) ? body.notices : [] };
+  }
+
+  /**
    * Launches the plan at the version the caller read, with
    * `POST /plans/{id}/launch`. Siren queues its recipe as an import and
    * deletes the plan. Follow the import with `recipes.import(jobId)`.

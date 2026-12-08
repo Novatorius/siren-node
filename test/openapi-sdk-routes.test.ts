@@ -40,6 +40,7 @@ const KNOWN_UNSERVED: Record<string, string> = {
   'GET /plans/{id}/changes': 'Served by ayria/plans (GetPlanChanges), newer than the spec copied here.',
   'GET /recipes/schema': 'Served by feat/wp-cli and the branches on it (GetRecipeSchema), newer than the spec copied here.',
   'POST /plans/{id}/undo': 'Served by ayria/plans since 4fff89f06b (PR 1300 preview), newer than the spec copied here.',
+  'POST /recipes/imports/{id}/undo': 'Served by ayria/plans-reverse since 914ee4629a, merging into ayria/plans for the PR 1300 preview, newer than the spec copied here.',
 };
 
 /** The known entry a sent line falls under, if any. */

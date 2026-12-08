@@ -374,6 +374,7 @@ const NODE_ONLY = [
   'siren.plans.simulate()',
   'siren.plans.launch()',
   'siren.plans.undo()',
+  'siren.plans.undoImport()',
 ];
 
 /**

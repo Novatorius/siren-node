@@ -530,7 +530,7 @@ describe('an import a plan launched names the plan and the command that undoes i
     expect(listed[1].undo).toBeUndefined();
     const plain = signedIn([reply(200, { items: [importDetail()] })]);
     expect(await plain.run(['recipes', 'imports']), plain.err()).toBe(0);
-    expect(plain.err()).toContain('siren plan undo <plan id> undoes, rolls back or reverses an import a plan launched.');
+    expect(plain.err()).toContain('siren recipes undo <import id> undoes, rolls back or reverses an import.');
   });
 
   it('help finds plan undo by undo, roll back and reverse, and the root help lists the plans second', async () => {
@@ -580,5 +580,74 @@ describe('a dated entry prints its time in words', () => {
     expect(await h.run(['plan', 'changes', '53']), h.err()).toBe(0);
     expect(h.out()).toContain('Happens on a date:\n  July 25, 2027, 9:00 a.m. UTC-4, "R8 Summer Ambassadors: last-week email, July 25": Runs once over everyone who matches then.\n  July 26, 2027, 9:00 a.m. EDT, ');
     expect(h.out()).not.toContain('2027-07-25T');
+  });
+});
+
+// ayria/plans-reverse 914ee4629a: the import read names its plan and how to undo it, and POST /recipes/imports/{jobId}/undo
+// saves the same draft undo plan as POST /plans/{id}/undo.
+describe('siren recipes undo, and what recipes status says about undoing', () => {
+  const DOES = "Saves a draft plan that takes back what this import made and changed, and names what it can't. Read its changes and simulate it, then launch it to undo the import.";
+  const LANE_2 = {
+    plan: { id: 51, name: 'Holiday Flash' },
+    undo: { method: 'POST', path: '/recipes/imports/job7f3a/undo', planPath: '/plans/51/undo', does: DOES },
+    source: null,
+    created: { programs: [{ key: 'flash', id: 149, name: 'Holiday Flash Bonus' }], collaborators: [{ key: 'dana', id: 534, name: 'Dana Reyes' }] },
+    collaboratorResults: [{ key: 'dana', email: 'dana.reyes.flash@example.com', outcome: 'added' }],
+    linkResults: [
+      { stanza: 'collaboratorGroups', key: 'circle', id: 2, field: 'programKeys', outcome: 'added', reason: null, added: ['flash'] },
+      { stanza: 'collaboratorGroups', key: 'creatorCircle', id: 63, field: 'bindings', outcome: 'added', reason: null, added: ['dana'] },
+    ],
+  };
+  const UNDO_PLAN = { id: 60, name: 'Undo import job7f3a', description: '', created: '2026-12-08T02:00:00+00:00', modified: '2026-12-08T02:00:00+00:00', version: 1, document: { version: 1, name: 'Undo import job7f3a' }, notices: [] };
+  const UNDO_CHANGES = { planId: 60, name: 'Undo import job7f3a', counts: { new: 0, changed: 0, removed: 1, existing: 0, dated: 0, changes: 1 }, records: [{ kind: 'program', key: 'flash', name: 'Holiday Flash Bonus', change: 'removed', removes: 'Siren trashes this program.' }], links: [], dated: [], stale: [], problems: [], warnings: [] };
+
+  it('recipes status names the plan, the recipes undo command and what it does, and who joined a record the org had', async () => {
+    const h = signedIn([reply(200, importDetail(LANE_2)), reply(200, { id: 63, name: 'Creator Circle' })]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['GET /recipes/imports/job7f3a', 'GET /collaborator-groups/63']);
+    const out = h.out();
+    expect(out).toMatch(/Plan +51 · Holiday Flash, which launched this import\n +Undo +siren recipes undo job7f3a\n +Saves a draft plan that takes back/);
+    expect(out).toMatch(/Joined +Dana Reyes joined Creator Circle\n/);
+    const json = signedIn([reply(200, importDetail(LANE_2))]);
+    expect(await json.run(['recipes', 'status', 'job7f3a', '--json']), json.err()).toBe(0);
+    expect(JSON.parse(json.out()).undo).toEqual({ ...LANE_2.undo, planId: 51, command: 'siren recipes undo job7f3a' });
+  });
+
+  it("names the record by kind and id when Siren won't read it", async () => {
+    const h = signedIn([reply(200, importDetail(LANE_2)), reply(404, { error: { message: 'Not found' } })]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    expect(h.out()).toContain('Dana Reyes joined group 63');
+  });
+
+  it('recipes undo saves the undo plan from the import and prints it as plan undo does', async () => {
+    const h = signedIn([reply(201, UNDO_PLAN), reply(200, UNDO_CHANGES)]);
+    expect(await h.run(['recipes', 'undo', 'job7f3a']), h.err()).toBe(0);
+    expect(h.paths()).toEqual(['POST /recipes/imports/job7f3a/undo', 'GET /plans/60/changes']);
+    expect(h.out()).toContain('Saved plan 60, Undo import job7f3a, at version 1. It undoes what import job7f3a made and changed');
+    expect(h.out()).toContain('Removes program "Holiday Flash Bonus"');
+    expect(h.err()).toContain('siren plan launch 60 --version 1');
+    const json = signedIn([reply(201, UNDO_PLAN)]);
+    expect(await json.run(['recipes', 'undo', 'job7f3a', '--json']), json.err()).toBe(0);
+    expect(JSON.parse(json.out())).toMatchObject({ id: 60, version: 1 });
+  });
+
+  it("passes on Siren's word when it can't undo the import, and refuses an id that isn't one", async () => {
+    const h = signedIn([reply(404, { error: { message: 'Siren has no finished import job9 to undo.' } })]);
+    expect(await h.run(['recipes', 'undo', 'job9'])).toBe(1);
+    expect(h.err()).toContain('Siren has no finished import job9 to undo.');
+    expect(h.err()).toContain('siren recipes imports');
+    const bad = signedIn([]);
+    expect(await bad.run(['recipes', 'undo', 'job/9'])).toBe(2);
+    expect(bad.paths()).toEqual([]);
+  });
+
+  it('help finds recipes undo by undo, roll back and reverse', async () => {
+    const h = harness([]);
+    expect(await h.run(['recipes', 'undo', '--help'])).toBe(0);
+    const text = h.out().replace(/\s+/g, ' ');
+    for (const words of ['Undo', 'roll back', 'reverse', 'import']) expect(text).toContain(words);
+    const root = harness([]);
+    expect(await root.run(['--help'])).toBe(0);
+    expect(root.out()).toContain('recipes undo        Undo, roll back or reverse an import');
   });
 });

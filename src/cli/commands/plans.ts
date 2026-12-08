@@ -726,12 +726,43 @@ export async function planUndo(input: CommandInput): Promise<number> {
     }
     throw planRefusal(run, error, id, run.command(`plan undo ${id}`));
   }
+  return printUndo(run, input, undo, `launching plan ${id}`);
+}
+
+/**
+ * `siren recipes undo <importId>`: saves a draft plan that undoes what one
+ * recipe import made and changed, a launched plan's or a recipe's applied
+ * straight, then prints it as plan undo does (test agents, round 7).
+ */
+export async function importUndo(input: CommandInput): Promise<number> {
+  const run = contextOf(input);
+  const jobId = input.args[0]!;
+  if (!/^[a-zA-Z0-9]+$/.test(jobId)) throw new CliUsageError(`${JSON.stringify(jobId)} isn't an import id. Import ids are letters and digits, as siren recipes imports lists them.`);
+  await run.signedIn();
+  let undo: PlanUndo;
+  try {
+    undo = await run.siren().plans.undoImport(jobId);
+  } catch (error) {
+    if (error instanceof NotFoundError) {
+      throw new CliRefusal(sentence(say(error.message.replace(/^Siren: /, ''))), {
+        why: 'Undo takes the id of a finished import, as recipes imports lists them.',
+        fix: run.command('recipes imports'),
+        fixWords: 'to find the import',
+      });
+    }
+    throw planRefusal(run, error, undefined, run.command(`recipes undo ${jobId}`));
+  }
+  return printUndo(run, input, undo, `import ${jobId}`);
+}
+
+/** An undo plan Siren saved: the saved line, its notices, what launching it would change, and the launch line. */
+async function printUndo(run: CommandContext, input: CommandInput, undo: PlanUndo, from: string): Promise<number> {
   if (input.values.json === true) {
     run.print(JSON.stringify(withIsoTimes(undo), null, 2));
     return 0;
   }
   const out = styleFor(input.io, 'stdout', input.values);
-  run.print(out.success(`Saved plan ${undo.id}, ${out.bold(say(undo.name))}, at version ${undo.version}. It undoes what launching plan ${id} made and changed, and nothing changes until you launch it.`));
+  run.print(out.success(`Saved plan ${undo.id}, ${out.bold(say(undo.name))}, at version ${undo.version}. It undoes what ${from} made and changed, and nothing changes until you launch it.`));
   if (undo.notices.length > 0) {
     run.print(['', out.bold(`Notices (${undo.notices.length})`), ...undo.notices.map((notice) => out.wrap('  ', noticeText(notice), '  '))].join('\n'));
   }

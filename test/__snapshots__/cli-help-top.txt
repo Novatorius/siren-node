@@ -32,6 +32,7 @@ RECIPES
   recipes apply       Preview, ask, then apply a recipe
   recipes status      Show one recipe import
   recipes imports     List recent recipe imports
+  recipes undo        Undo, roll back or reverse an import
   recipes export      Print this organization's setup as a recipe
   recipes catalog     List ready-made recipes
   recipes schema      Say what a recipe takes
