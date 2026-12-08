@@ -576,7 +576,7 @@ async function printImport(run: CommandContext, input: CommandInput, job: Recipe
   const people = job.collaboratorSummary;
   // An import that only removes records counts nothing, so 0/0 says nothing and the Removed rows say it all.
   const counted = job.totalItems > 0 || Object.values(job.perStanzaTotals ?? {}).some((total) => total > 0);
-  const rows: Array<[string, string]> = [['Import', job.jobId], ...undoRows, ...(counted ? [['Progress', progressLine(job)] as [string, string]] : []), ...tallyRows(job), ...madeRows(job), ...(await joinedRows(run, job)), ...removedRows(job), ...emailRows(job)];
+  const rows: Array<[string, string]> = [['Import', job.jobId], ...undoRows, ...(counted ? [['Progress', progressLine(job)] as [string, string]] : []), ...tallyRows(job), ...madeRows(job), ...updatedRows(job), ...(await joinedRows(run, job)), ...removedRows(job), ...removedNotes(job), ...emailRows(job)];
   if (people.added + people.updated + people.skipped + people.failed > 0) {
     rows.push(['People', `${people.added} added, ${people.updated} updated, ${people.skipped} skipped, ${people.failed} failed${people.emailed > 0 ? `, ${people.emailed} emailed` : ''}`]);
   }
@@ -624,6 +624,7 @@ const REMOVED_WORDS: Readonly<Record<string, string>> = {
   enroller: 'Enroller',
   notification: 'Notification',
   applicationForm: 'Form',
+  collaborator: 'Person',
 };
 
 /**
@@ -771,10 +772,46 @@ async function joinedRows(run: CommandContext, job: RecipeImport): Promise<Array
         // A record Siren won't read is named by its kind and id below.
       }
     }
+    // A record the import made has a key and `made: true` in place of an id, so its name comes from what the import made.
+    if (place === '' && say(row.key ?? '') !== '' && (row.made === true || !(Number.isInteger(id) && id > 0))) {
+      const made = ((job.created ?? {}) as Record<string, unknown>)[stanza];
+      const entry = (Array.isArray(made) ? made : []).find((one) => typeof one === 'object' && one !== null && (one as Record<string, unknown>).key === row.key) as Record<string, unknown> | undefined;
+      place = say(entry?.name ?? '');
+      if (place === '') place = `${words[stanza] ?? sectionWords(stanza).toLowerCase()} ${say(entry?.id ?? row.key)}`;
+    }
     if (place === '') place = `${words[stanza] ?? sectionWords(stanza).toLowerCase()} ${say(row.id)}`;
-    for (const key of row.added as unknown[]) lines.push(`${people.get(say(key)) ?? say(key)} joined ${place}`);
+    // Siren names each person who joined in addedRecords, which a name from the results only backs up.
+    const named = new Map((Array.isArray(row.addedRecords) ? row.addedRecords : []).filter((one): one is Record<string, unknown> => typeof one === 'object' && one !== null).map((one) => [say(one.key ?? ''), say(one.name ?? '')]));
+    for (const key of row.added as unknown[]) lines.push(`${named.get(say(key)) || people.get(say(key)) || say(key)} joined ${place}`);
   }
   return lines.map((line, at) => [at === 0 ? 'Joined' : '', line]);
+}
+
+/**
+ * A row for each person already in Siren whom the import updated, such as ["Updated", "person 545 · Mira Lane, out of
+ * the trash"], since Made lists only the people it added (round 11). Siren gives each result its id and name, and the
+ * status a launch moved someone from as `gained.statusBefore`.
+ */
+export function updatedRows(job: Pick<RecipeImport, 'collaboratorResults'>): Array<[string, string]> {
+  const rows = (Array.isArray(job.collaboratorResults) ? job.collaboratorResults : []).filter((row) => row.outcome === 'updated');
+  return rows.map((row, at) => {
+    const gained = typeof row.gained === 'object' && row.gained !== null ? (row.gained as Record<string, unknown>) : {};
+    const before = say(gained.statusBefore ?? '');
+    const status = before === '' ? '' : before === 'deleted' ? ', out of the trash' : `, was ${before}`;
+    const who = say(row.name ?? '') || say(row.email ?? '') || say(row.key ?? '');
+    return [at === 0 ? 'Updated' : '', `${row.id === undefined || row.id === null ? 'person' : `person ${say(row.id)}`} · ${who}${status}`];
+  });
+}
+
+/** The notes Siren gives a person it removed, such as places it took them out of before the trash, one line each. */
+function removedNotes(job: Pick<RecipeImport, 'collaboratorResults'>): Array<[string, string]> {
+  const lines: string[] = [];
+  for (const row of Array.isArray(job.collaboratorResults) ? job.collaboratorResults : []) {
+    if (row.outcome !== 'removed' || !Array.isArray(row.notes)) continue;
+    const who = say(row.name ?? '') || say(row.email ?? '') || say(row.key ?? '');
+    for (const note of row.notes) if (typeof note === 'string' && note.trim() !== '') lines.push(`${who}: ${say(note.trim())}`);
+  }
+  return lines.map((line) => ['', line]);
 }
 
 /** `siren recipes status <jobId>`: one import, its progress per section and how the people went. */

@@ -1044,3 +1044,46 @@ describe('what a saved plan offers next', () => {
     expect(update.out() + update.err()).not.toMatch(/--catalog|plan simulate/);
   });
 });
+
+// ayria/plans 04fd2b7b91 (bb1c7c877e, 1f893345fb): people results carry id and name, Made lists only added people, a
+// join into a record the import made has `made: true` and a key, and a removal may carry notes.
+describe('an import read names updated people and joins into what it made (round 11)', () => {
+  it('prints Updated with the trash it took someone out of, and Joined for a group it made, by name', async () => {
+    const job = importDetail({
+      created: { collaboratorGroups: [{ key: 'vip', id: 97, name: 'VIP Circle' }], collaborators: [{ key: 'mira', id: 555, name: 'Mira Lane' }] },
+      collaboratorResults: [
+        { key: 'mira', email: 'mira@example.com', outcome: 'added', reason: null, notes: [], emailed: null, id: 555, name: 'Mira Lane' },
+        { key: 'tobi', email: 'tobi@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: { groupIds: [97], statusBefore: 'deleted' }, id: 556, name: 'Tobi Reyes' },
+        { key: 'ana', email: 'ana@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: { statusBefore: 'pending' }, id: 557, name: 'Ana Ortiz' },
+      ],
+      collaboratorSummary: { added: 1, updated: 2, skipped: 0, failed: 0, emailed: 0 },
+      linkResults: [
+        { stanza: 'collaboratorGroups', key: 'vip', name: 'VIP Circle', made: true, field: 'bindings', outcome: 'added', added: ['mira', 'tobi'] },
+        { stanza: 'collaboratorGroups', key: 'crew', made: true, field: 'bindings', outcome: 'added', added: ['ana', 'zed'], addedRecords: [{ key: 'zed', id: 558, name: 'Zed Park' }] },
+      ],
+      tally: { made: 2, changed: 2, removed: 0 },
+    });
+    const h = signedIn([reply(200, job)]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    const out = h.out();
+    expect(out).toMatch(/Made +group 97 · VIP Circle\n +person 555 · Mira Lane\n/);
+    expect(out).toMatch(/Updated +person 556 · Tobi Reyes, out of the trash\n +person 557 · Ana Ortiz, was pending\n/);
+    expect(out).toMatch(/Joined +Mira Lane joined VIP Circle\n +Tobi Reyes joined VIP Circle\n +Ana Ortiz joined group crew\n +Zed Park joined group crew\n/);
+    expect(out).toContain('Records    Made 2 · Changed 2 · Removed 0');
+    // The joins name records the import made, so the tool reads nothing more from Siren.
+    expect(h.paths()).toEqual(['GET /recipes/imports/job7f3a']);
+  });
+
+  it('prints a removed person with the notes Siren gives, under Removed', async () => {
+    const job = importDetail({
+      created: {},
+      removed: [{ kind: 'collaborator', id: 556, name: 'Tobi Reyes' }],
+      collaboratorResults: [{ key: 'tobi', email: 'tobi@example.com', outcome: 'removed', reason: null, notes: ['Took them out of VIP Circle before the trash.'], emailed: null, id: 556, name: 'Tobi Reyes' }],
+      collaboratorSummary: { added: 0, updated: 0, skipped: 0, failed: 0, emailed: 0 },
+      tally: { made: 0, changed: 0, removed: 1 },
+    });
+    const h = signedIn([reply(200, job)]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    expect(h.out()).toMatch(/Removed +person 556 · Tobi Reyes\n +Tobi Reyes: Took them out of VIP Circle before the trash\.\n/);
+  });
+});
