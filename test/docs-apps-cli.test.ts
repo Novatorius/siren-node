@@ -81,9 +81,11 @@ describe('apps-cli docs', () => {
     for (const line of keyLines) expect(line).toMatch(/\b(not|never)\b/);
   });
 
-  it('the parity section counts thirty-one Node-only methods', () => {
-    const parity = section(read('README.md'), '## Parity with the PHP SDK');
-    expect(parity.replace(/\s+/g, ' ')).toContain('It also has thirty-one methods the PHP SDK does not have yet');
+  // The count went stale as methods were added (31 written, 54 rows), so the prose points at the table and counts nothing.
+  it('the parity section points at the Node-only table without a count that can go stale', () => {
+    const parity = section(read('README.md'), '## Parity with the PHP SDK').replace(/\s+/g, ' ');
+    expect(parity).toContain('The second table below lists the methods it has that the PHP SDK does not have yet.');
+    expect(parity).not.toMatch(/\b(?:twenty|thirty|forty|fifty|sixty)(?:-\w+)? methods\b/);
   });
 
   it('the CHANGELOG names the apps calls, the siren command and the sandbox key rule', () => {
