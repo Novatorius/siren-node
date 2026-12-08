@@ -760,10 +760,24 @@ describe('a launch summary lists the emails by what sent them', () => {
   // ayria/plans e8f0e79f16: each row also says how many sends the mail engine refused, still trying or given up.
   it('says how many are retrying or failed, with the reason, and warns in the headline when any failed', async () => {
     const reason = 'The mail engine rejected the message (HTTP 403)';
-    expect(emailRows({ emails: [{ email: 'Welcome', by: 'this import', count: 4, now: 2, later: 0, retrying: 2, failed: 0, failedReason: `${reason}.` }] })).toEqual([['Emails', `"Welcome" 2 now, 2 retrying: ${reason}, by this import`]]);
+    expect(emailRows({ emails: [{ email: 'Welcome', by: 'this import', count: 4, now: 2, later: 0, retrying: 2, failed: 0, failedReason: `${reason}.` }] })).toEqual([
+      ['Emails', '"Welcome" 2 now, 2 retrying, by this import'],
+      ['', `2 emails retrying: ${reason}`],
+    ]);
+    // One reason for every refused send prints once below the counts. Two reasons stay on their rows.
+    const two = { email: 'Week one', by: 'this import', now: 1, later: 0, retrying: 0, failed: 1, failedReason: 'The address bounced.' };
+    expect(emailRows({ emails: [{ email: 'Welcome', by: 'this import', now: 1, later: 0, retrying: 1, failed: 0, failedReason: reason }, { ...two, failedReason: reason }] })).toEqual([
+      ['Emails', '"Welcome" 1 now, 1 retrying · "Week one" 1 now, 1 failed, all by this import'],
+      ['', `1 email retrying: ${reason}`],
+      ['', `1 email failed: ${reason}`],
+    ]);
+    expect(emailRows({ emails: [{ email: 'Welcome', by: 'this import', now: 1, later: 0, retrying: 1, failed: 0, failedReason: reason }, two] })).toEqual([
+      ['Emails', `"Welcome" 1 now, 1 retrying: ${reason} · "Week one" 1 now, 1 failed: The address bounced, all by this import`],
+    ]);
     const h = signedIn([reply(200, importDetail({ emails: [{ email: 'Welcome', by: "this plan's launch", count: 2, now: 0, later: 0, failed: 2, retrying: 0, failedReason: reason }] }))]);
     expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
-    expect(h.out()).toContain(`"Welcome" 2, 2 failed: ${reason}, by this plan's launch`);
+    expect(h.out()).toContain(`"Welcome" 2, 2 failed, by this plan's launch`);
+    expect(h.out()).toContain(`2 emails failed: ${reason}`);
     expect(h.out()).toMatch(/, but 2 emails failed to send\./);
     expect(h.out()).not.toContain('✓');
     const fine = signedIn([reply(200, importDetail({ emails: [{ email: 'Welcome', by: 'this import', now: 1, later: 0, failed: 0, retrying: 0, failedReason: null }] }))]);

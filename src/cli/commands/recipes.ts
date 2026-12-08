@@ -520,6 +520,12 @@ export function emailRows(job: Pick<RecipeImport, 'emails' | 'emailNotes' | 'ema
     const by = say(row.by ?? '') || 'this import';
     groups.set(by, [...(groups.get(by) ?? []), row]);
   }
+  // Siren's reason ends in a period, which would sit before the row's " · " or ", by".
+  const reasonOf = (row: (typeof emails)[number]) => say(row.failedReason ?? '').replace(/\.+$/, '');
+  const troubled = emails.filter((row) => number(row.retrying) + number(row.failed) > 0);
+  const reasons = new Set(troubled.map(reasonOf));
+  // When every refused send has one reason, the rows give the counts and one line below them gives the reason (round 9).
+  const shared = reasons.size === 1 ? [...reasons][0]! : undefined;
   const lines: string[] = [];
   for (const [by, group] of groups) {
     // An email that goes to two audiences in one group names each, since the subject alone can't tell them apart.
@@ -533,8 +539,7 @@ export function emailRows(job: Pick<RecipeImport, 'emails' | 'emailNotes' | 'ema
       const counts = now + later === 0 ? `${all}` : [now > 0 ? `${now} now` : '', later > 0 ? laterText : ''].filter((text) => text !== '').join(' and ');
       const audience = twice.has(say(row.email)) && say(row.audience ?? '') !== '' ? ` (${say(row.audience)})` : '';
       // Sends the mail engine refused, still being tried or given up on, each with Siren's reason (round 9).
-      // Siren's reason ends in a period, which would sit before the row's " · " or ", by".
-      const reason = say(row.failedReason ?? '').replace(/\.+$/, '');
+      const reason = shared === undefined ? reasonOf(row) : '';
       const trouble = [
         [number(row.retrying), 'retrying'],
         [number(row.failed), 'failed'],
@@ -544,6 +549,15 @@ export function emailRows(job: Pick<RecipeImport, 'emails' | 'emailNotes' | 'ema
       return [`"${say(row.email)}"${audience} ${counts}`, ...trouble].join(', ');
     });
     lines.push(`${parts.join(' · ')}, ${parts.length > 1 ? 'all ' : ''}by ${by}`);
+  }
+  if (shared !== undefined) {
+    for (const [field, word] of [
+      ['retrying', 'retrying'],
+      ['failed', 'failed'],
+    ] as const) {
+      const many = troubled.reduce((sum, row) => sum + number(row[field]), 0);
+      if (many > 0) lines.push(`${many} ${many === 1 ? 'email' : 'emails'} ${word}${shared === '' ? '' : `: ${shared}`}`);
+    }
   }
   for (const note of Array.isArray(job.emailNotes) ? job.emailNotes : []) if (typeof note === 'string' && note.trim() !== '') lines.push(say(note.trim()));
   // The runs the launch started send their own emails, which a later read of the import counts under the same words.
