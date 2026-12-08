@@ -507,13 +507,48 @@ export function tallyRows(job: Pick<RecipeImport, 'tally'>): Array<[string, stri
   return [['Records', `Made ${count(tally.made)} · Changed ${count(tally.changed)} · Removed ${count(tally.removed)}`]];
 }
 
+/**
+ * The emails an import set going, a row for each thing that sent them, such as
+ * `"Welcome" 2 now · "Week one" 2 in 3 days, all by this plan's launch`, then Siren's notes about email as it words
+ * them, then the enroller runs the launch started.
+ */
+export function emailRows(job: Pick<RecipeImport, 'emails' | 'emailNotes' | 'emailRuns'>): Array<[string, string]> {
+  const emails = (Array.isArray(job.emails) ? job.emails : []).filter((row) => typeof row === 'object' && row !== null && say(row.email ?? '') !== '');
+  const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+  const groups = new Map<string, typeof emails>();
+  for (const row of emails) {
+    const by = say(row.by ?? '') || 'this import';
+    groups.set(by, [...(groups.get(by) ?? []), row]);
+  }
+  const lines: string[] = [];
+  for (const [by, group] of groups) {
+    // An email that goes to two audiences in one group names each, since the subject alone can't tell them apart.
+    const twice = new Set(group.map((row) => say(row.email)).filter((email, at, all) => all.indexOf(email) !== at));
+    const parts = group.map((row) => {
+      const now = number(row.now);
+      const later = number(row.later);
+      const all = now + later > 0 ? now + later : number(row.count);
+      const waits = say(row.waits ?? '');
+      const laterText = waits === '' ? `${later} later` : /^\d+ (?:minute|hour|day|week|month)s?$/.test(waits) ? `${later} in ${waits}` : `${later} later, ${waits}`;
+      const counts = now + later === 0 ? `${all}` : [now > 0 ? `${now} now` : '', later > 0 ? laterText : ''].filter((text) => text !== '').join(' and ');
+      const audience = twice.has(say(row.email)) && say(row.audience ?? '') !== '' ? ` (${say(row.audience)})` : '';
+      return `"${say(row.email)}"${audience} ${counts}`;
+    });
+    lines.push(`${parts.join(' · ')}, ${parts.length > 1 ? 'all ' : ''}by ${by}`);
+  }
+  for (const note of Array.isArray(job.emailNotes) ? job.emailNotes : []) if (typeof note === 'string' && note.trim() !== '') lines.push(say(note.trim()));
+  // The runs the launch started send their own emails, which a later read of the import counts under the same words.
+  const runs = (Array.isArray(job.emailRuns) ? job.emailRuns : []).filter((one) => typeof one === 'object' && one !== null && say(one.by ?? '') !== '').map((one) => `${say(one.by)}, job ${say(one.jobId)}`);
+  return [...lines.map((line, at): [string, string] => [at === 0 ? 'Emails' : '', line]), ...runs.map((line, at): [string, string] => [at === 0 ? 'Runs' : '', line])];
+}
+
 /** An import as a report: what it made, the people, and each failure. */
 async function printImport(run: CommandContext, input: CommandInput, job: RecipeImport, shown: string, undoRows: Array<[string, string]> = []): Promise<void> {
   const out = styleFor(input.io, 'stdout', input.values);
   const people = job.collaboratorSummary;
   // An import that only removes records counts nothing, so 0/0 says nothing and the Removed rows say it all.
   const counted = job.totalItems > 0 || Object.values(job.perStanzaTotals ?? {}).some((total) => total > 0);
-  const rows: Array<[string, string]> = [['Import', job.jobId], ...undoRows, ...(counted ? [['Progress', progressLine(job)] as [string, string]] : []), ...tallyRows(job), ...madeRows(job), ...(await joinedRows(run, job)), ...removedRows(job)];
+  const rows: Array<[string, string]> = [['Import', job.jobId], ...undoRows, ...(counted ? [['Progress', progressLine(job)] as [string, string]] : []), ...tallyRows(job), ...madeRows(job), ...(await joinedRows(run, job)), ...removedRows(job), ...emailRows(job)];
   if (people.added + people.updated + people.skipped + people.failed > 0) {
     rows.push(['People', `${people.added} added, ${people.updated} updated, ${people.skipped} skipped, ${people.failed} failed${people.emailed > 0 ? `, ${people.emailed} emailed` : ''}`]);
   }

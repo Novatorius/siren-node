@@ -102,6 +102,17 @@ export interface RecipeImportSummary {
   undo?: RecipeImportUndo | null;
 }
 
+/** One email an import set going: what it is, who it goes to, what sent it, and how many go now and later. */
+export interface RecipeImportEmail {
+  email: string;
+  audience?: string;
+  by?: string | null;
+  count?: number;
+  now?: number;
+  later?: number;
+  waits?: string | null;
+}
+
 /** What Siren says about undoing an import. Fields beyond these pass through as Siren sends them. */
 export interface RecipeImportUndo {
   /** POST. */
@@ -122,6 +133,16 @@ export interface RecipeImportUndo {
 /** One import in full, from `POST /recipes/apply` or `GET /recipes/imports/{jobId}`. */
 export interface RecipeImport extends RecipeImportSummary {
   created: Record<string, unknown>;
+  /**
+   * The emails the import set going, one row for each email, audience and what sent it. `by` is such as "this plan's
+   * launch" or `the enroller "Comeback"`, `count` is `now` plus `later`, and `waits` says what the later ones wait for,
+   * such as "3 days", or null.
+   */
+  emails?: RecipeImportEmail[];
+  /** Sentences about email the import set going that the rows can't hold, such as an email that is switched off. */
+  emailNotes?: string[];
+  /** The enroller runs the launch started, whose emails the import read adds under `by` as they send. */
+  emailRuns?: Array<{ jobId: string; by: string }>;
   /** How many records the import made, changed and removed, one per record, counted as a plan's change report counts them. */
   tally?: { made: number; changed: number; removed: number } | null;
   /** What the import removed, such as by an undo plan, where Siren lists it. */

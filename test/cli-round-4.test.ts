@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SANDBOX_BASE_URL } from '../src/http';
 import { connectionTrees, mermaidOf } from '../src/cli/commands/plan-preview';
 import { datedWhen } from '../src/cli/commands/plans';
-import { madeRows, progressLine } from '../src/cli/commands/recipes';
+import { emailRows, madeRows, progressLine } from '../src/cli/commands/recipes';
 import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
 import { plan } from './plans-fixtures';
@@ -712,5 +712,36 @@ describe("a launch summary prints Siren's tally of the records", () => {
     const old = signedIn([reply(200, importDetail())]);
     expect(await old.run(['recipes', 'status', 'job7f3a']), old.err()).toBe(0);
     expect(old.out()).not.toContain('Records ');
+  });
+});
+
+// ayria/plans after 9f70b58730: each email row says what sent it, how many go now and later, and what the later ones wait for.
+describe('a launch summary lists the emails by what sent them', () => {
+  const EMAILS = {
+    emails: [
+      { email: 'Welcome', audience: 'the collaborator', by: "this plan's launch", count: 2, now: 2, later: 0, waits: null },
+      { email: 'Week one', audience: 'the collaborator', by: "this plan's launch", count: 2, now: 0, later: 2, waits: '3 days' },
+      { email: 'Comeback bonus: welcome', audience: 'the collaborator', by: 'the enroller "Comeback launch", when its run at launch moves them', count: 3, now: 1, later: 2, waits: 'the send policy' },
+      { email: 'Payout set up', audience: 'admins', by: null, count: 1 },
+    ],
+    emailNotes: ['Nobody who joins gets an account invite email, even when they start earning.'],
+    emailRuns: [{ jobId: 'run42', by: 'the enroller "Comeback launch", when its run at launch moves them' }],
+  };
+
+  it('groups the rows by what sent them, then the notes, then the runs the launch started', async () => {
+    const h = signedIn([reply(200, importDetail(EMAILS))]);
+    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
+    const out = h.out();
+    expect(out).toContain(`Emails     "Welcome" 2 now · "Week one" 2 in 3 days, all by this plan's launch`);
+    expect(out).toContain('"Comeback bonus: welcome" 1 now and 2 later, the send policy, by the enroller "Comeback launch", when its run at launch moves them');
+    expect(out).toContain('"Payout set up" 1, by this import');
+    expect(out).toContain('Nobody who joins gets an account invite email, even when they start earning.');
+    expect(out).toMatch(/Runs +the enroller "Comeback launch", when its run at launch moves them, job run42/);
+  });
+
+  it('names the audience of an email that goes to two in one group, and prints nothing for an import with no email', () => {
+    const rows = emailRows({ emails: [{ email: 'Hi', audience: 'the collaborator', by: 'this import', now: 1, later: 0 }, { email: 'Hi', audience: 'admins', by: 'this import', now: 1, later: 0 }] });
+    expect(rows).toEqual([['Emails', '"Hi" (the collaborator) 1 now · "Hi" (admins) 1 now, all by this import']]);
+    expect(emailRows({ emails: [], emailNotes: [], emailRuns: [] })).toEqual([]);
   });
 });
