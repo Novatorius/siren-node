@@ -16,7 +16,7 @@ import { SCENARIO_FLAGS, scenarioFor } from './simulate';
 
 /*
  * `siren plan`: save a setup change as a plan, merge recipes into it, read
- * what launching it would change, simulate a sale against it, and launch it
+ * what launching it would change, simulate a transaction against it, and launch it
  * as one recipe import. Nothing in the organization changes until launch.
  * The commands mirror `wp siren plan` in the WordPress plugin, on Siren's
  * /plans routes.
@@ -266,7 +266,7 @@ function savedNext(run: CommandContext, out: { command(text: string): string }, 
   if (!holdsRecords(plan.document)) return [{ text: out.command(run.command(`plan merge ${plan.id} --catalog basic-affiliate-program`)), aside: 'adds a ready-made recipe' }, changes];
   const people = plan.document.collaborators;
   const person = typeof people === 'object' && people !== null && !Array.isArray(people) ? Object.keys(people)[0] : undefined;
-  const sale = person === undefined || !paysAnyone(plan.document) ? [] : [{ text: out.command(run.command(`plan simulate ${plan.id} --referred-by ${quoted(person)} --line "sku=TEE qty=1 price=8000"`)), aside: 'runs an $80.00 sale against it' }];
+  const sale = person === undefined || !paysAnyone(plan.document) ? [] : [{ text: out.command(run.command(`plan simulate ${plan.id} --referred-by ${quoted(person)} --line "sku=TEE qty=1 price=8000"`)), aside: 'runs an $80.00 transaction against it' }];
   return [changes, ...sale];
 }
 
@@ -942,7 +942,7 @@ export async function planSimulate(input: CommandInput): Promise<number> {
       return 0;
     }
     const first = Object.keys(people)[0];
-    throw new CliUsageError(`Give a scenario file, or describe a sale with --referred-by and --line, such as --referred-by ${first ?? '<id>'} --line "sku=TEE qty=1 price=8000".`);
+    throw new CliUsageError(`Give a scenario file, or describe a transaction with --referred-by and --line, such as --referred-by ${first ?? '<id>'} --line "sku=TEE qty=1 price=8000".`);
   }
   const { document } = await scenarioFor(input, run, input.args[1], keyOf);
   if (input.values['print-scenario'] === true) {

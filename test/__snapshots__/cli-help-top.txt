@@ -17,7 +17,7 @@ PLANS
   plan merge          Merge a recipe into a plan
   plan changes        Show what launching a plan would change
   plan preview        Lay out a plan as tables and a graph
-  plan simulate       Show what a sale would pay under a plan
+  plan simulate       Show what a transaction would pay under a plan
   plan launch         Show the changes, ask, then launch a plan
   plan undo           Undo, roll back or reverse a plan's launch
   plan delete         Delete a saved plan

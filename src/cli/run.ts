@@ -1051,9 +1051,9 @@ const SPECS: Record<Command, CommandSpec> = {
   'plan simulate': {
     usage: 'plan simulate <id> [<scenario.json|->] [flags]',
     summary:
-      "Run a sale, or a scenario file, against a plan's recipe, keep nothing, and say what it would pay and why. --referred-by takes a person by their key in the plan's recipe, or one the organization has. Without --at, every program the plan makes counts as switched on. With --at, a program with a schedule pays only when it is switched on at that moment, so --at 2027-03-01T00:00:00Z checks a program that starts in March. It needs Siren's developer tools.",
+      "Run a transaction, or a scenario file, against a plan's recipe, keep nothing, and say what it would pay and why. --referred-by takes a person by their key in the plan's recipe, or one the organization has. Without --at, every program the plan makes counts as switched on. With --at, a program with a schedule pays only when it is switched on at that moment, so --at 2027-03-01T00:00:00Z checks a program that starts in March. It needs Siren's developer tools.",
     group: 'Plans',
-    short: 'Show what a sale would pay under a plan',
+    short: 'Show what a transaction would pay under a plan',
     options: {
       'referred-by': { type: 'string' },
       direct: { type: 'boolean' },
@@ -1065,16 +1065,16 @@ const SPECS: Record<Command, CommandSpec> = {
       json: { type: 'boolean' },
     },
     flags: {
-      'referred-by': ['--referred-by <key|id>', "Who referred the sale: a key in the plan's recipe, an id, or an email"],
+      'referred-by': ['--referred-by <key|id>', "Who referred the transaction: a key in the plan's recipe, an id, or an email"],
       at: ['--at <now|date-time>', "Judge the plan's schedules at this moment: now, or a date-time with a time zone, such as 2027-03-01T00:00:00Z. A scheduled program pays only when it is on then"],
-      direct: ['--direct', 'A sale nobody referred'],
-      coupon: ['--coupon <code>', 'A coupon used on the sale'],
+      direct: ['--direct', 'A transaction nobody referred'],
+      coupon: ['--coupon <code>', 'A coupon used on the transaction'],
       line: ['--line <pairs>', 'A line item, such as "sku=TEE qty=2 price=2500". price is a whole number in the smallest unit: 2500 is $25.00'],
       close: ['--close <distributor>', "Close a distributor's period"],
       'print-scenario': ['--print-scenario', 'Print the scenario the flags write, and run nothing'],
       json: ['--json', "Print Siren's whole result"],
     },
-    examples: ['siren plan simulate 3 --referred-by 39 --line "sku=TEE qty=1 price=8000"', 'siren plan simulate 3 sale.json --at 2027-03-01T00:00:00Z'],
+    examples: ['siren plan simulate 3 --referred-by 39 --line "sku=TEE qty=1 price=8000"', 'siren plan simulate 3 transaction.json --at 2027-03-01T00:00:00Z'],
     positionals: [1, 2],
     readsOnly: true,
     run: plans.planSimulate,
@@ -1441,7 +1441,7 @@ const GROUP_SUMMARIES = {
   sandbox: 'Copy a live setup into a sandbox organization, list your sandboxes, clear their activity, and read the emails a sandbox caught.',
   logs: 'Watch what happens in the organization as it happens: app requests, deliveries, webhooks, events and API calls.',
   'condition-sets': "Condition sets are saved lists of conditions Siren checks each day, such as joined in the last 30 days. See who matches one now, and make one from JSON. Siren's plan must include them.",
-  plan: 'A plan is a setup change saved as a recipe. It sets things up, and it changes, removes or undoes what is already there: an entry that names an existing record by targetId takes changes, or remove: true. Merge recipes into it, see what launching it would change and what a sale would pay, then launch it as one import. Nothing in the organization changes until then.',
+  plan: 'A plan is a setup change saved as a recipe. It sets things up, and it changes, removes or undoes what is already there: an entry that names an existing record by targetId takes changes, or remove: true. Merge recipes into it, see what launching it would change and what a transaction would pay, then launch it as one import. Nothing in the organization changes until then.',
   enrollers: 'Enrollers add people to programs, distributors and groups, or take them out, when something happens to them. See what each does and did, and run one now. A Siren without enrollers says so.',
 } as const;
 
