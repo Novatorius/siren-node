@@ -980,3 +980,43 @@ describe('three new server outputs read in full and wrapped (round 9)', () => {
     expect(out.split('\n').filter((line) => line.startsWith('  At launch,'))).toHaveLength(2);
   });
 });
+
+// Round 10: an agent looked for `siren collaborator-groups members`, which the API serves and the tool didn't.
+describe('siren collaborator-groups members', () => {
+  const members = [
+    { id: 352, groupId: 73, collaboratorId: 531 },
+    { id: 353, groupId: 73, collaboratorId: 532 },
+  ];
+  const people = [
+    { id: 531, fullName: 'Priya Nair', email: 'priya@example.com', status: 'active' },
+    { id: 532, fullName: 'Tom Okafor', email: 'tom@example.com', status: 'active' },
+  ];
+
+  it('lists each member by collaborator id, name and email, and --ids prints the collaborator ids', async () => {
+    const h = signedIn([reply(200, members), reply(200, people)]);
+    expect(await h.run(['collaborator-groups', 'members', '73']), h.err()).toBe(0);
+    expect(h.out().split('\n')).toEqual(['ID\tNAME\tEMAIL\tSTATUS', '531\tPriya Nair\tpriya@example.com\tactive', '532\tTom Okafor\ttom@example.com\tactive', '']);
+    expect(h.paths()).toEqual(['GET /collaborator-groups/73/members', 'GET /collaborators']);
+    const ids = signedIn([reply(200, members)]);
+    expect(await ids.run(['collaborator-groups', 'members', '73', '--ids']), ids.err()).toBe(0);
+    expect(ids.out()).toBe('531\n532\n');
+  });
+
+  it('tells an empty group from one Siren does not have', async () => {
+    const empty = signedIn([reply(200, []), reply(200, { id: 74, name: 'Empty' })]);
+    expect(await empty.run(['collaborator-groups', 'members', '74']), empty.err()).toBe(0);
+    expect(empty.out()).toBe('Nobody is in collaborator group 74.\n');
+    const missing = signedIn([reply(200, []), reply(404, { code: 'not_found', message: 'Not found.' })]);
+    expect(await missing.run(['collaborator-groups', 'members', '99999', '--json'])).toBe(1);
+    expect(JSON.parse(missing.err())).toMatchObject({ error: { code: 'not_found', message: 'Siren has no collaborator group 99999.', context: { command: 'siren collaborator-groups list' } } });
+  });
+
+  it('is listed in the resource help, and a near miss offers it', async () => {
+    const h = signedIn([]);
+    expect(await h.run(['collaborator-groups'])).toBe(0);
+    expect(h.out()).toContain('siren collaborator-groups members <id>   GET /collaborator-groups/{id}/members');
+    const typo = signedIn([]);
+    expect(await typo.run(['collaborator-groups', 'member', '73'])).toBe(2);
+    expect(typo.err()).toContain('Did you mean siren collaborator-groups members?');
+  });
+});

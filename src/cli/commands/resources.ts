@@ -375,12 +375,13 @@ export function commandFor(words: readonly string[]): { name: string; spec: Reso
 
   if (second === 'bulk' && resource.bulk !== undefined) return bulkSpec(resource, resource.bulk);
   if (second === 'add' && MEMBER_ADD[resource.name] !== undefined) return addSpec(resource, MEMBER_ADD[resource.name]!);
+  if (second === 'members' && MEMBER_ADD[resource.name] !== undefined) return membersSpec(resource, MEMBER_ADD[resource.name]!);
 
   const op = second as ResourceOp;
   const route = resource.ops[op];
   if (route === undefined) {
     // A typo names the operation it was near, as a command typo does (review round 2, C2-22).
-    const have = [...ops, ...(resource.bulk === undefined ? [] : ['bulk']), ...(MEMBER_ADD[resource.name] === undefined ? [] : ['add'])];
+    const have = [...ops, ...(resource.bulk === undefined ? [] : ['bulk']), ...(MEMBER_ADD[resource.name] === undefined ? [] : ['add', 'members'])];
     const meant = nearest(second, have);
     throw new CliUsageError(`siren ${resource.name} has no ${second}. It has ${have.length < 2 ? have.join('') : `${have.slice(0, -1).join(', ')} and ${have.at(-1)}`}.${meant === undefined ? '' : ` Did you mean siren ${resource.name} ${meant}?`}`);
   }
@@ -638,7 +639,12 @@ async function resourceHelp(input: CommandInput, resource: ResourceCommand): Pro
   const rows = [
     ...ops.map((op) => [`siren ${resource.name} ${op}${resource.ops[op]!.param ? ' <id>' : ''}`, `${resource.ops[op]!.method} ${resource.ops[op]!.path}`] as const),
     ...(resource.bulk === undefined ? [] : [[`siren ${resource.name} bulk <action>`, `POST ${resource.bulk.path}`] as const]),
-    ...(MEMBER_ADD[resource.name] === undefined ? [] : [[`siren ${resource.name} add <id>`, `POST ${MEMBER_ADD[resource.name]!.path}`] as const]),
+    ...(MEMBER_ADD[resource.name] === undefined
+      ? []
+      : ([
+          [`siren ${resource.name} members <id>`, `GET ${MEMBER_ADD[resource.name]!.path}`],
+          [`siren ${resource.name} add <id>`, `POST ${MEMBER_ADD[resource.name]!.path}`],
+        ] as const)),
   ];
   const width = Math.max(...rows.map(([left]) => left.length)) + 3;
   input.io.stdout(
@@ -646,7 +652,7 @@ async function resourceHelp(input: CommandInput, resource: ResourceCommand): Pro
       `Read and change ${resource.name} on Siren.`,
       '',
       style.bold('USAGE'),
-      `  siren ${resource.name} <${ops.join('|')}> [flags]`,
+      `  siren ${resource.name} <${[...ops, ...(resource.bulk === undefined ? [] : ['bulk']), ...(MEMBER_ADD[resource.name] === undefined ? [] : ['members', 'add'])].join('|')}> [flags]`,
       '',
       style.bold('COMMANDS'),
       ...rows.map(([left, right]) => style.fold(`  ${style.bold(left)}${' '.repeat(width - left.length)}${right}`)),
@@ -1999,6 +2005,76 @@ function addSpec(resource: ResourceCommand, route: { path: string; key: string; 
       run: (input) => sendAdd(input, resource, route),
     },
   };
+}
+
+/** The most members `members` reads, a page of {@link MEMBERS_PAGE} at a time, the most a group takes in one add. */
+const MEMBERS_PAGE = 100;
+
+/** `siren <name> members <id>`: who is in a group, by name, from GET /collaborator-groups/{id}/members (round 10). */
+function membersSpec(resource: ResourceCommand, route: { path: string; key: string; max: number }): { name: string; spec: ResourceSpec } {
+  return {
+    name: `${resource.name} members`,
+    spec: {
+      usage: `${resource.name} members <id> [options]`,
+      summary: `List who is in one of the ${resource.name}, by collaborator id, name and email, every page. Sends GET ${route.path}, then reads the people it names.`,
+      short: `List who is in one of the ${resource.name}`,
+      group: 'Records',
+      options: { json: OPTIONS.json!, ids: OPTIONS.ids! },
+      flags: { json: ['--json', "Print Siren's member rows as JSON, as {\"items\": [...]}"], ids: ['--ids', 'Print one collaborator id a line and nothing else'] },
+      examples: [`siren ${resource.name} members 12`, `siren ${resource.name} members 12 --ids | siren ${resource.name} add 13 --stdin --yes`],
+      positionals: [1, 1],
+      readsOnly: true,
+      run: (input) => listMembers(input, resource, route),
+    },
+  };
+}
+
+async function listMembers(input: CommandInput, resource: ResourceCommand, route: { path: string; key: string; max: number }): Promise<number> {
+  const run = contextOf(input);
+  const id = input.args[0]!;
+  if (!/^\d+$/.test(id)) throw new CliUsageError(`${JSON.stringify(id)} is not a record id. Give the id Siren lists, such as 7.`);
+  await run.signedIn();
+  const siren = run.siren();
+  const members: Array<Record<string, unknown>> = [];
+  try {
+    for (let page = 1; members.length < route.max; page++) {
+      const one = await siren.collaboratorGroups.members.list(Number(id), { page, perPage: MEMBERS_PAGE });
+      members.push(...one);
+      if (one.length < MEMBERS_PAGE) break;
+    }
+    // Siren lists no members for a group it doesn't have, so an empty list reads the group to tell the two apart.
+    if (members.length === 0) await siren.collaboratorGroups.retrieve(Number(id));
+  } catch (error) {
+    if (error instanceof SirenError && (error as { statusCode?: number }).statusCode === 404) {
+      throw new CliRefusal(`Siren has no ${singular(resource.name).replace(/-/g, ' ')} ${id}.`, { code: 'not_found', why: 'So it has no members to list.', fix: run.command(`${resource.name} list`), fixWords: 'to list them' });
+    }
+    throw error;
+  }
+  if (input.values.json === true) {
+    run.print(JSON.stringify({ items: withIsoTimes(members) }, null, 2));
+    return 0;
+  }
+  const people = members.map((member) => member[route.key]).filter((one): one is number => typeof one === 'number');
+  if (input.values.ids === true) {
+    if (people.length > 0) run.print(people.join('\n'));
+    return 0;
+  }
+  const what = `${singular(resource.name).replace(/-/g, ' ')} ${id}`;
+  if (people.length === 0) {
+    run.print(`Nobody is in ${what}.`);
+    return 0;
+  }
+  // The member rows name each person by id, so a read of those people gives their names, 100 ids a request.
+  const named = new Map<number, Record<string, unknown>>();
+  for (let at = 0; at < people.length; at += MEMBERS_PAGE) {
+    const ids = people.slice(at, at + MEMBERS_PAGE);
+    for (const person of await siren.collaborators.list({ id: ids, perPage: MEMBERS_PAGE })) named.set(Number(person.id), person as Record<string, unknown>);
+  }
+  const style = styleFor(input.io, 'stdout', input.values);
+  const rows = people.map((person) => ({ id: person, name: named.get(person)?.fullName ?? named.get(person)?.nickname ?? null, email: named.get(person)?.email ?? null, status: named.get(person)?.status ?? null }));
+  run.print(table(style, rows, { keys: ['id', 'name', 'email', 'status'], indent: style.rich }).join('\n'));
+  run.hint(style, `${people.length} ${people.length === 1 ? 'person is' : 'people are'} in ${what}.`);
+  return 0;
 }
 
 /** The ids typed after the command, then those read from standard input with --stdin, each a whole number. */
