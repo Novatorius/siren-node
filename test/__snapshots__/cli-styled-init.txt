@@ -1,0 +1,12 @@
+[38;5;49m✓[0m Created [1msiren.app.json[0m
+
+  [2mApp[0m       acme-payouts
+  [2mFeature[0m   notify · Post-conversion action
+  [2mIgnored[0m   .env.sandbox, .env.live, .env.*.tmp (added to .gitignore)
+
+[1mNext[0m
+  [1msiren apps apply[0m   [2monce SIREN_APP_URL in .env names your https handler[0m
+
+[2m› On a sandbox with Siren's developer tools, the listen command can forward[0m
+[2m  requests to your machine instead, and apply says whether this one has them.[0m
+[2m› Add features in siren.app.json. siren apps kinds lists the kinds.[0m

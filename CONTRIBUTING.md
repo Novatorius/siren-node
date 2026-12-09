@@ -30,6 +30,22 @@ node scripts/siren-fixtures.mjs <path-to-siren> --check                   # repo
 node scripts/mutation-proof.mjs scripts/mutations/ncc-slice-1-surface.json   # break each guard once and confirm a test fails
 ```
 
+## Before a release
+
+The package ships `siren.recipe.schema.json`, a copy of the recipe schema Siren checks recipes against. The CLI uses
+it to word Siren's refusals, so an old copy words them wrong. Before each release, refresh the copy and the list of
+fields a running Siren documents, both from one fresh Siren build:
+
+```sh
+node scripts/copy-recipe-schema.mjs <path-to-siren> <commit>   # copy the schema at that commit
+npm run build
+node scripts/capture-recipe-schema-guide.mjs <commit>          # save what a site running that commit documents
+npm test
+```
+
+The capture uses the signed-in CLI, so set `SIREN_BASE_URL` to a site that runs the commit. `test/recipe-schema-drift.test.ts`
+fails when the copy lacks a part or field the capture lists, and its message names the commit to copy from.
+
 ## Pull requests
 
 1. Fork the repository and create a branch off `main`.

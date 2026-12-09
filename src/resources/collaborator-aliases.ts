@@ -52,7 +52,7 @@ export function plainAlias(row: Record<string, unknown>): CollaboratorAlias {
 
 /**
  * A collaborator's aliases: the tracking codes and coupon codes that
- * attribute a visit or a sale to them.
+ * attribute a visit or a transaction to them.
  *
  * Codes live on `/collaborator-aliases`, which a connected site's token may
  * use. {@link findByCode}, {@link forCollaborator} and {@link query} read it,

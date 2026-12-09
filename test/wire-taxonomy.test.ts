@@ -138,6 +138,10 @@ describe('ErrorCode', () => {
       CollaboratorDeletionRefused: 'collaborator_deletion_refused',
       ReservedAddress: 'reserved_address',
       PlanUnavailable: 'plan_unavailable',
+      // Siren's ayria/plans branch adds these three to ApiErrorCode.php for the /plans routes.
+      PlanChanged: 'plan_changed',
+      PlanInvalid: 'plan_invalid',
+      NeedsInput: 'needs_input',
     });
   });
 

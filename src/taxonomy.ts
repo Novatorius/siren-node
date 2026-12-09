@@ -39,7 +39,7 @@ export type RefundKind = (typeof RefundKind)[keyof typeof RefundKind];
 
 /**
  * The `status` Siren reports in the body of an ingested event
- * (`EventResult.status`). A sale answers `created`, `recorded`, `duplicate`,
+ * (`EventResult.status`). A transaction answers `created`, `recorded`, `duplicate`,
  * `unattributed` or `ignored`. A site visit answers `attributed`, `recorded`
  * or `not_attributed`, and a site check visit answers `checked`. Any event
  * can answer `queued` while the organization's engine is paused.
@@ -60,7 +60,7 @@ export const EventStatus = {
 export type EventStatus = (typeof EventStatus)[keyof typeof EventStatus];
 
 /**
- * The `reason` Siren adds to an event's body when a sale is recorded and
+ * The `reason` Siren adds to an event's body when a transaction is recorded and
  * earns nothing, or a site visit is not attributed.
  */
 export const EventReason = {
@@ -103,7 +103,7 @@ export type TransactionStatus = (typeof TransactionStatus)[keyof typeof Transact
 
 /**
  * Statuses an obligation can hold (`siren.obligations` and `obligation.*`
- * webhooks). A `draft` obligation is the reward a pending conversion will
+ * webhooks). A `draft` obligation is the obligation a pending conversion will
  * produce, and an obligation that is paid out is `complete`.
  */
 export const ObligationStatus = {
@@ -131,7 +131,7 @@ export const PayoutStatus = {
 export type PayoutStatus = (typeof PayoutStatus)[keyof typeof PayoutStatus];
 
 /**
- * Statuses an opportunity can hold (`opportunity.*` webhooks). A sale's
+ * Statuses an opportunity can hold (`opportunity.*` webhooks). A transaction's
  * `trackingId` names an opportunity.
  */
 export const OpportunityStatus = {
@@ -190,7 +190,7 @@ export const FulfillmentStatus = {
 /** Union of the {@link FulfillmentStatus} strings. */
 export type FulfillmentStatus = (typeof FulfillmentStatus)[keyof typeof FulfillmentStatus];
 
-/** Statuses an API key can hold (`siren.apiKeys`). */
+/** Statuses an API key can hold, as Siren stores them. */
 export const ApiKeyStatus = {
   Active: 'active',
   Revoked: 'revoked',
@@ -329,3 +329,64 @@ export const CreditHoldStatus = {
 
 /** Union of the {@link CreditHoldStatus} strings. */
 export type CreditHoldStatus = (typeof CreditHoldStatus)[keyof typeof CreditHoldStatus];
+
+/**
+ * The kinds of feature an app may add, generated from Siren's registry
+ * snapshot (src/feature-kind.ts, from src/app-kinds.json). A record selects a
+ * feature by `app:{id}`. The payout kind is `payoutMethod`, and Siren refuses
+ * its old name.
+ */
+export { FeatureKind } from './feature-kind';
+
+/** Which door made an app (`App::getSource()` on Siren's int/preview-apps). It never changes. */
+export const AppSource = {
+  /** The app file, through `PUT /apps/{key}`. */
+  Code: 'code',
+  /** The dashboard's "Create it here", through `POST /apps`. */
+  Dashboard: 'dashboard',
+  /** A connected site. */
+  Site: 'site',
+} as const;
+
+/** Union of the {@link AppSource} strings. */
+export type AppSource = (typeof AppSource)[keyof typeof AppSource];
+
+
+/** Whether an app is on (`active`) or off (`inactive`). Siren sends an off app nothing. */
+export const AppStatus = {
+  Active: 'active',
+  Inactive: 'inactive',
+} as const;
+
+/** Union of the {@link AppStatus} strings. */
+export type AppStatus = (typeof AppStatus)[keyof typeof AppStatus];
+
+/**
+ * The statuses of a request Siren sent an app (lib/Apps/Core/Models/AppRequest.php).
+ * A tell ends at `delivered`. An ask ends at `applied`, once its answer has
+ * done its work, and is `applying` while one run of Siren's job applies it. `needs_attention` waits for a person or a late answer. An
+ * ask that holds an obligation ends at `dropped` when the app didn't answer within
+ * 24 hours, and Siren went on without it.
+ */
+export const AppRequestStatus = {
+  Pending: 'pending',
+  Sent: 'sent',
+  Delivered: 'delivered',
+  Answered: 'answered',
+  Applying: 'applying',
+  Applied: 'applied',
+  NeedsAttention: 'needs_attention',
+  Dropped: 'dropped',
+} as const;
+
+/** Union of the {@link AppRequestStatus} strings. */
+export type AppRequestStatus = (typeof AppRequestStatus)[keyof typeof AppRequestStatus];
+
+/** A `tell` needs no answer. An `ask` waits for the app to post one. */
+export const AppRequestMode = {
+  Tell: 'tell',
+  Ask: 'ask',
+} as const;
+
+/** Union of the {@link AppRequestMode} strings. */
+export type AppRequestMode = (typeof AppRequestMode)[keyof typeof AppRequestMode];

@@ -63,13 +63,13 @@ export const FORWARDED_EVENT_VERSION = 1;
 export type WireIdentifier = string | number;
 
 /**
- * The customer type a forwarded sale may name: a WordPress user on the
+ * The customer type a forwarded transaction may name: a WordPress user on the
  * sending site, or `{integration}_customer` for an integration the site
  * reported, such as `medusa_customer`. Siren's `SiteCustomerTypes`.
  */
 export type SiteCustomerType = 'wordpress_user' | `${string}_customer`;
 
-/** The customer a sale names. Siren's `SaleTriggeredCodec::readCustomer`. */
+/** The customer a transaction names. Siren's `SaleTriggeredCodec::readCustomer`. */
 export interface ForwardedSaleCustomer {
   type: SiteCustomerType;
   /** Text with no surrounding white space. A positive whole number reads as text. */
@@ -80,7 +80,7 @@ export interface ForwardedSaleCustomer {
 export type ForwardedAttributeValue = string | number | boolean | null;
 
 /**
- * One line of a sale's `transactionDetails`. Siren's
+ * One line of a transaction's `transactionDetails`. Siren's
  * `TransactionDetailsWireFormat::FIELDS`. Every key is optional, and Cloud
  * reads only the keys present.
  */
@@ -134,7 +134,7 @@ export interface ForwardedRefundDetails {
 export type SaleTriggeredData = SaleTriggeredFields &
   (
     | {
-        /** The shopper's tracking token, or `null` for an unattributed sale. A connected site always sends this. */
+        /** The shopper's tracking token, or `null` for an unattributed transaction. A connected site always sends this. */
         trackingToken: string | null;
         opportunityId?: never;
       }

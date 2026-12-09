@@ -1,0 +1,142 @@
+Set up and change Siren's affiliate programs, plans and people, and its apps.
+
+USAGE
+  siren <command> [flags]
+
+GETTING STARTED
+  signup              Make an organization on Siren
+  login               Log in to Siren in your browser
+  apps init           Write siren.app.json in this folder
+  apps apply          Declare the app on Siren and save its key
+
+PLANS
+  plan list           List the saved plans
+  plan create         Save a new plan
+  plan get            Show one plan
+  plan update         Change a plan's name or recipe
+  plan merge          Merge a recipe into a plan
+  plan changes        Show what launching a plan would change
+  plan preview        Lay out a plan as tables and a graph
+  plan simulate       Show what a transaction would pay under a plan
+  plan launch         Show the changes, ask, then launch a plan
+  plan undo           Undo, roll back or reverse a plan's launch
+  plan delete         Delete a saved plan
+
+  A launch can be undone: siren plan undo <id> saves a plan that rolls back what
+  launching plan <id> made and changed. siren recipe imports lists what ran,
+  newest first, and siren recipe undo <import id> undoes one. A plan also
+  changes or removes what is there by naming a record by targetId with changes
+  or remove: true, and siren plan --help shows an example.
+
+RECIPES
+  recipe preview      Show what a recipe would make
+  recipe check        The same as recipe preview
+  recipe apply        Preview, ask, then apply a recipe
+  recipe status       Show one recipe import
+  recipe imports      List recent recipe imports
+  recipe undo         Undo, roll back or reverse an import
+  recipe export       Print this organization's setup as a recipe
+  recipe catalog      List or print ready-made recipes
+  recipe schema       Say what a recipe takes
+  recipe show         Print one ready-made recipe
+  recipe fetch        Print the recipe a Beacon handoff carries
+
+APPS
+  apps diff           Show what apply would change
+  apps pull           Write siren.app.json from an app on Siren
+  apps list           List the apps
+  apps show           Show one app and its features
+  apps scopes         List the scopes an app's key may hold
+  apps events         List the events Siren can send an app
+  apps kinds          List the kinds of feature an app can have
+  apps rotate-key     Replace the app's key and revoke the old one
+  apps rotate-secret  Replace the address's signing secret
+  apps add-key        Make a key for an app that has none
+  apps on             Turn the app on
+  apps off            Turn the app off
+  apps delete         Delete the app and revoke its key
+
+REQUESTS
+  apps requests       List what Siren sent, or show one request
+  apps answer         Answer an ask by hand
+  apps resend         Send a request again
+  apps close          Close a request without an answer
+
+DEVELOPER TOOLS
+  listen              Send the app's requests to this machine
+  trigger             Make test activity in a sandbox
+  trigger ask         Send a feature a test ask
+  logs tail           Watch requests, deliveries and API calls live
+  simulate            Show what a scenario would make, writing nothing
+  fixtures            Run a file of trigger steps
+  apps test           Send the app's address a test delivery
+  explain             Say why a transaction had its outcome
+
+  listen, trigger, fixtures, logs tail and simulate need Siren's developer
+  tools, which come in a later Siren release.
+
+SANDBOX
+  sandbox create      Copy a live setup into a sandbox
+  sandbox list        List your sandbox organizations
+  sandbox reset       Clear activity, keep setup
+  sandbox inbox       Read the sandbox's caught emails
+  seed                Fill a sandbox with sample transactions
+
+  sandbox create, sandbox reset and seed need them too.
+
+CONDITION SETS
+  condition-sets list        List the condition sets
+  condition-sets get         Show one condition set
+  condition-sets matches     Count and name who matches now
+  condition-sets create      Make a condition set from JSON
+  condition-sets conditions  List the conditions a set can use
+
+ENROLLERS
+  enrollers list        List the enrollers
+  enrollers get         Show one enroller
+  enrollers log         Show what an enroller did
+  enrollers run         Run an enroller now
+  enrollers create      Make an enroller from JSON
+  enrollers activate    Turn an enroller on
+  enrollers deactivate  Turn an enroller off
+
+RECORDS
+  <resource> <op>     List, get, create, update or delete a record
+  get <path>          Read any route, such as get /programs
+  post <path>         Write to any route, and put, patch and delete
+  resources           List the resources and their operations
+  open                Print a record's page in Siren's app
+
+ACCOUNT
+  logout              Log out, and forget the session here
+  whoami              Show who you are logged in as
+  orgs                List your organizations
+  docs get            Print a page of Siren's documentation
+
+FLAGS
+  --sandbox           Use Siren's sandbox, whatever you logged in to last
+  --live              Change a live organization. Every change there needs it
+  --base-url <url>    Use another Siren, such as siren.example.com
+  --org <slug>        The organization to act in, when you have several
+  -q, --quiet         Print the result alone, without the logo or Next steps
+  --verbose           Show the detail behind an error
+  -h, --help          Show help for a command
+  -v, --version       Show the version
+
+ENVIRONMENT
+  SIREN_BASE_URL       The Siren to use when no flag names one
+  SIREN_ORG            The organization to act in, when no flag names one
+  SIREN_TOKEN          A personal access token, for scripts and CI
+  SIREN_DASHBOARD_URL  Siren's app, for links, when it isn't beside the API
+  SIREN_DEBUG=1        The same as --verbose
+  NO_COLOR, CI         Plain output, and no logo animation
+
+EXAMPLES
+  $ siren login
+  $ siren apps init
+  $ siren apps apply
+  $ siren apps apply --live
+
+LEARN MORE
+  Run siren <command> --help for a command's flags and examples.
+  Read the guide at https://github.com/Novatorius/siren-node#command-line-tool
