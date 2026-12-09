@@ -51,7 +51,7 @@ const bearerOf = (h: ReturnType<typeof harness>, at: number) => h.http.requests[
 describe('cli sign-in: login approves a code in the browser', () => {
   it('asks for a code, opens the page, waits the interval Siren sets, and keeps the session approval gives', async () => {
     const h = harness([Device.code(), Device.refused('authorization_pending', 5), Device.refused('slow_down', 10), Device.approved()], { interactive: true });
-    expect(await h.run(['login']), h.err()).toBe(0);
+    expect(await h.run(['login', '--sandbox']), h.err()).toBe(0);
     expect(h.paths()).toEqual(['POST /auth/cli/code', 'POST /auth/cli/token', 'POST /auth/cli/token', 'POST /auth/cli/token']);
     expect(bodyOf(h, 0)).toEqual({ machine: 'test-laptop' });
     expect(bodyOf(h, 1)).toEqual({ device_code: DEVICE_CODE });

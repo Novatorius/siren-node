@@ -109,7 +109,7 @@ describe('apps-cli: siren signup, login and the session', () => {
 
   it('never takes a Siren that names no edition for live: the sandbox host by its address, any other with a one-line note (review round 1, C1)', async () => {
     const sandbox = harness([AuthAnswers.oneOrg()], { edition: 'none', stdin: PASSWORD });
-    expect(await sandbox.run(['login', '--email', EMAIL, '--password-stdin']), sandbox.err()).toBe(0);
+    expect(await sandbox.run(['login', '--sandbox', '--email', EMAIL, '--password-stdin']), sandbox.err()).toBe(0);
     // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error.
     expect(sandbox.err()).toMatch(/^Next\n/);
     expect(JSON.parse(sandbox.credentialsText()).sessions[SANDBOX_BASE_URL].edition).toBe('sandbox');
@@ -176,7 +176,7 @@ describe('apps-cli: siren signup, login and the session', () => {
 
   it('logs in to a person with one organization and keeps its session', async () => {
     const h = harness([AuthAnswers.oneOrg()], { interactive: true, typed: [EMAIL], secrets: [PASSWORD] });
-    expect(await h.run(['login', '--password']), h.err()).toBe(0);
+    expect(await h.run(['login', '--sandbox', '--password']), h.err()).toBe(0);
     expect(h.paths()).toEqual(['POST /auth/login']);
     expect(bodyOf(h.http.requests[0])).toEqual({ email: EMAIL, password: PASSWORD });
     expect(h.secretPrompts).toHaveLength(1);
@@ -187,7 +187,7 @@ describe('apps-cli: siren signup, login and the session', () => {
   it('picks one of several organizations by slug or id, and keeps no verification token', async () => {
     for (const choice of ['acme-two', '4']) {
       const h = harness([AuthAnswers.severalOrgs(), AuthAnswers.tokens()], { stdin: PASSWORD });
-      expect(await h.run(['login', '--email', EMAIL, '--password-stdin', '--org', choice]), h.err()).toBe(0);
+      expect(await h.run(['login', '--sandbox', '--email', EMAIL, '--password-stdin', '--org', choice]), h.err()).toBe(0);
       expect(h.paths()).toEqual(['POST /auth/login', 'POST /auth/select-org']);
       expect(bodyOf(h.http.requests[1])).toEqual({ verificationToken: 'verification-token', orgId: 4 });
       expect(h.credentials().sessions[SANDBOX_BASE_URL]).toMatchObject({ orgId: 4, orgName: 'Acme Two', accessToken: ACCESS_2 });
@@ -196,7 +196,7 @@ describe('apps-cli: siren signup, login and the session', () => {
 
     // Login logs in the person: with no --org it starts in the first organization, and each command picks its own.
     const unchosen = harness([AuthAnswers.severalOrgs(), AuthAnswers.tokens(ACCESS_1)], { stdin: PASSWORD });
-    expect(await unchosen.run(['login', '--email', EMAIL, '--password-stdin']), unchosen.err()).toBe(0);
+    expect(await unchosen.run(['login', '--sandbox', '--email', EMAIL, '--password-stdin']), unchosen.err()).toBe(0);
     expect(bodyOf(unchosen.http.requests[1])).toEqual({ verificationToken: 'verification-token', orgId: 3 });
   });
 

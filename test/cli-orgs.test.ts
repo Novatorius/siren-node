@@ -29,7 +29,7 @@ function appFile(org?: string): string {
 describe('orgs: login logs in the person', () => {
   it('keeps every organization the person belongs to, and says how many', async () => {
     const h = harness([AuthAnswers.severalOrgs(), AuthAnswers.tokens(ACCESS_1)], { stdin: PASSWORD });
-    expect(await h.run(['login', '--password-stdin', '--email', EMAIL]), h.err()).toBe(0);
+    expect(await h.run(['login', '--sandbox', '--password-stdin', '--email', EMAIL]), h.err()).toBe(0);
     expect(h.paths()).toEqual(['POST /auth/login', 'POST /auth/select-org']);
     expect(h.out()).toContain(`Logged in as ${EMAIL} · 2 organizations`);
     expect(h.credentials().sessions[SANDBOX_BASE_URL]?.memberships).toEqual(both.map(({ orgLogoUrl: _logo, ...kept }) => kept));

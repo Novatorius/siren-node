@@ -197,7 +197,7 @@ describe('cli pass 3, must-fix 3: problems in siren.app.json print under the ✗
 describe('cli pass 3, must-fix 4, and review round 1, C1: browser login against a Siren without browser sign-in', () => {
   it('says in one line the Siren has no browser login yet, then asks for the email and password in the same run', async () => {
     const h = harness([reply(404, { error: { message: 'Not found.', context: [] } }), AuthAnswers.oneOrg()], { interactive: true, typed: [EMAIL], secrets: [PASSWORD] });
-    expect(await h.run(['login']), h.err()).toBe(0);
+    expect(await h.run(['login', '--sandbox']), h.err()).toBe(0);
     expect(h.paths()).toEqual(['POST /auth/cli/code', 'POST /auth/login']);
     // Review round 2, C2-17 (Source 16956): through a pipe the Next block and tips go to standard error, so standard output holds the result alone.
     expect(h.err()).toMatch(/^sandbox\.sirenaffiliates\.com has no browser login yet, so siren asks for your email and password\.\nNext\n/);
