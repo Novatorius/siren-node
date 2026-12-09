@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-09
+
+### Changed
+
+- `siren login` with no address signs in to Siren Cloud (`api.sirenaffiliates.com`), not the public
+  sandbox. `siren login --sandbox` still reaches the sandbox, and a Siren you signed in to before
+  still comes first. Changing records on Siren Cloud still needs `--live`, and so does
+  `siren signup` there.
+
 ## [0.5.0] - 2026-12-08
 
 ### Breaking
@@ -920,7 +929,8 @@ Initial public release of the Siren SDK for Node.js and TypeScript.
   `ApiError`, `ConnectionError`, and `SignatureVerificationError`.
 - Dual ESM and CJS builds with full TypeScript declarations. Zero runtime dependencies.
 
-[Unreleased]: https://github.com/Novatorius/siren-node/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Novatorius/siren-node/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/Novatorius/siren-node/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Novatorius/siren-node/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Novatorius/siren-node/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Novatorius/siren-node/compare/v0.2.0...v0.3.0

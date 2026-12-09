@@ -46,7 +46,7 @@ describe('mockup 4: a refused login', () => {
     expect(await runCli([...argv, '--verbose'], tty(h))).toBe(1);
     const lines = h.err().trimEnd().split('\n');
     expect(lines).toHaveLength(4);
-    expect(lines[3]).toBe(`${ESC}2mHTTP 401 · sandbox.sirenaffiliates.com${ESC}0m`);
+    expect(lines[3]).toBe(`${ESC}2mHTTP 401 · api.sirenaffiliates.com${ESC}0m`);
   });
 });
 

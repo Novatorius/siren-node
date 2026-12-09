@@ -42,14 +42,14 @@ describe('security 1: the approval page', () => {
 
   it('refuses a page on another host than the API, unless it is Siren Cloud dashboard for a Siren Cloud API', async () => {
     const phish = harness([code({ verification_uri_complete: `https://phish.example/cli?code=${USER_CODE}` }), approved()], { interactive: true });
-    expect(await phish.run(['login'])).toBe(1);
+    expect(await phish.run(['login', '--sandbox'])).toBe(1);
     expect(phish.opened).toEqual([]);
     expect(phish.paths()).toEqual(['POST /auth/cli/code']);
     expect(phish.err()).toContain('phish.example');
     expect(phish.err()).toContain('sandbox.sirenaffiliates.com');
 
     const cloud = harness([code(), approved()], { interactive: true });
-    expect(await cloud.run(['login']), cloud.err()).toBe(0);
+    expect(await cloud.run(['login', '--sandbox']), cloud.err()).toBe(0);
     expect(cloud.opened).toEqual([PAGE]);
 
     const selfHosted = harness([code({ verification_uri_complete: `https://app.sirenaffiliates.com/cli?code=${USER_CODE}` })], {
@@ -62,7 +62,7 @@ describe('security 1: the approval page', () => {
 
   it('names the Siren it polls beside the code, plain and on the logo screen', async () => {
     const h = harness([code(), approved()], { interactive: true });
-    expect(await h.run(['login']), h.err()).toBe(0);
+    expect(await h.run(['login', '--sandbox']), h.err()).toBe(0);
     expect(h.err()).toContain('Siren: sandbox.sirenaffiliates.com');
   });
 });

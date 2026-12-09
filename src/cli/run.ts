@@ -40,7 +40,7 @@ import { Style, clean, hanging, styleFor, wrapWords } from './style';
 import { DEV_TOOLS_WORDS } from './sandboxes';
 import { ConnectionError, NotFoundError, SirenError, appErrorCode } from '../errors';
 import { SANDBOX_BASE_URL } from '../http';
-import type { Target } from './targets';
+import type { Target, TargetFlags } from './targets';
 
 /**
  * The version `siren --version` prints, the package's.
@@ -1747,9 +1747,10 @@ export async function runCli(given: readonly string[], io: CliIo): Promise<numbe
     // A dry run of a launch sends nothing, so a live organization serves it without --live, as it serves plan changes.
     // Round 4's agent ran `plan launch 160 --dry-run` and was told it needed --live (Source 18169).
     const readsOnly = spec.readsOnly === true || (name === 'plan launch' && values['dry-run'] === true);
+    const lastSiren = spec.offline ? undefined : await remembered(io);
     const context = spec.offline
       ? null
-      : new CommandContext(io, resolveTarget(flags, io.env, await remembered(io)), readsOnly, spec.sessionOnly === true ? name : undefined, retryLine(typedLine(argv, name), values, spec, io.interactive), spec.stagesOnly === true);
+      : new CommandContext(io, resolveTarget(signInFlags(name, flags, io.env, lastSiren), io.env, lastSiren), readsOnly, spec.sessionOnly === true ? name : undefined, retryLine(typedLine(argv, name), values, spec, io.interactive), spec.stagesOnly === true);
     if (context !== null) {
       context.orgFlag = typeof values.org === 'string' ? values.org : undefined;
       context.quiet = values.quiet === true;
@@ -2001,6 +2002,23 @@ function targetFlags(values: Record<string, unknown>) {
 }
 
 /** The Siren the last sign-in was for, and whether it is live, or undefined. A file the tool would refuse names none here, and the command refuses it later. */
+/**
+ * `siren login` with nothing naming a Siren signs in to Siren Cloud, the
+ * live deployment, not the public sandbox: no address flag, no
+ * SIREN_BASE_URL and no Siren the person used before. `--sandbox` still
+ * reaches the sandbox, and a remembered Siren still wins. Signing in changes
+ * nothing in an organization, so it needs no --live. Changing records there
+ * still does, and so does `siren signup`, which makes an organization
+ * (Alex, 2026-12-09).
+ */
+function signInFlags(name: string, flags: TargetFlags, env: Readonly<Record<string, string | undefined>>, kept: { baseUrl: string } | undefined): TargetFlags {
+  if (name !== 'login') return flags;
+  if (flags.baseUrl !== undefined || flags.sandbox === true || flags.live === true) return flags;
+  if (env.SIREN_BASE_URL !== undefined && env.SIREN_BASE_URL !== '') return flags;
+  if (kept !== undefined) return flags;
+  return { ...flags, live: true };
+}
+
 async function remembered(io: CliIo): Promise<{ baseUrl: string; live: boolean; signedOut?: boolean } | undefined> {
   // A personal access token goes only to the Siren the command line or SIREN_BASE_URL names.
   if (io.env.SIREN_TOKEN !== undefined && io.env.SIREN_TOKEN !== '') return undefined;
