@@ -114,6 +114,14 @@ export interface RegisteredOrg {
   emailConfirmation?: EmailConfirmationWindow;
 }
 
+/** What `GET /auth/signup-options` tells the tool. */
+export interface SignupOptions {
+  /** The edition Siren names, or undefined when it names none. */
+  edition: Edition | undefined;
+  /** True when sign-up needs a check that runs only in a browser. */
+  browserCheck: boolean;
+}
+
 /** What `POST /auth/cli/code` answers, in the tool's names. */
 export interface DeviceCode {
   /** The secret the tool polls with. Never printed. */
@@ -122,6 +130,8 @@ export interface DeviceCode {
   userCode: string;
   /** The dashboard's approval page with the code filled in. */
   page: string;
+  /** The approval page with no code in it, short enough to type on a phone, when Siren names one the tool would open. */
+  entry?: string;
   expiresInSeconds: number;
   intervalSeconds: number;
 }
@@ -204,9 +214,23 @@ export class SessionAuthClient {
    * hangs raises `ConnectionError` after 6.5 seconds.
    */
   async edition(): Promise<Edition | undefined> {
+    return (await this.signupOptions()).edition;
+  }
+
+  /**
+   * `GET /auth/signup-options` in full: the edition, as {@link edition}
+   * answers it, and whether sign-up there needs a check only a browser can
+   * pass. Siren names the check's public site key in `turnstileSiteKey`
+   * when it asks for one, and `siren signup` then happens in the browser.
+   * The key itself is not kept.
+   */
+  async signupOptions(): Promise<SignupOptions> {
     const body = await this.send('GET', '/auth/signup-options', undefined, undefined, true, [], { timeout: EDITION_TIMEOUT_MS, retries: EDITION_RETRIES });
     if (!isObject(body)) throw unexpected('/auth/signup-options', 200);
-    return body.edition === 'sandbox' || body.edition === 'production' ? body.edition : undefined;
+    return {
+      edition: body.edition === 'sandbox' || body.edition === 'production' ? body.edition : undefined,
+      browserCheck: isFilled(body.turnstileSiteKey),
+    };
   }
 
   /**
@@ -254,7 +278,7 @@ export class SessionAuthClient {
   async cliCode(machine: string): Promise<DeviceCode> {
     const body = await this.send('POST', '/auth/cli/code', { machine });
     if (!isObject(body)) throw unexpected('/auth/cli/code', 200);
-    const { device_code: deviceCode, user_code: userCode, verification_uri_complete: page, expires_in: expiresIn, interval } = body;
+    const { device_code: deviceCode, user_code: userCode, verification_uri_complete: page, verification_uri: entry, expires_in: expiresIn, interval } = body;
     if (
       !isFilled(deviceCode) ||
       typeof userCode !== 'string' ||
@@ -267,7 +291,10 @@ export class SessionAuthClient {
       throw unexpected('/auth/cli/code', 200);
     }
     // The parsed form, which percent-encodes any character that could move the cursor when printed.
-    return { deviceCode, userCode, page: new URL(page).href, expiresInSeconds: expiresIn, intervalSeconds: interval };
+    const code: DeviceCode = { deviceCode, userCode, page: new URL(page).href, expiresInSeconds: expiresIn, intervalSeconds: interval };
+    // The page to type the code on is printed only when it is one the tool would open ({@link pageProblem}).
+    if (typeof entry === 'string' && isWebAddress(entry) && pageProblem(entry, this.options.baseUrl) === undefined) code.entry = new URL(entry).href;
+    return code;
   }
 
   /**
@@ -622,11 +649,20 @@ export interface DeviceSignInView {
   failed(): Promise<void>;
 }
 
+/**
+ * The first line a browser sign-in shows: what to do with the link. A
+ * sign-up says to make the account first.
+ */
+export function deviceLead(opened: boolean, signup: boolean): string {
+  if (signup) return opened ? 'Your browser is open. Create your account there, then approve the code.' : 'Open the link in your browser, create your account there, then approve the code.';
+  return opened ? 'Your browser is open. Approve the code there.' : 'Open the link in your browser, and approve the code there.';
+}
+
 /** Plain lines on standard error, for a caller with no view of its own. */
-function plainView(io: CliIo): DeviceSignInView {
+function plainView(io: CliIo, signup: boolean): DeviceSignInView {
   return {
     show(code, opened, siren) {
-      io.stderr(`${opened ? 'Your browser is open. Approve the code there.' : 'Open the link in your browser, and approve the code there.'}\n`);
+      io.stderr(`${deviceLead(opened, signup)}\n`);
       io.stderr(`Code: ${code.userCode}\nLink: ${code.page}\nSiren: ${siren}\nWaiting for approval...\n`);
     },
     wait: (ms) => io.sleep(ms),
@@ -634,18 +670,44 @@ function plainView(io: CliIo): DeviceSignInView {
   };
 }
 
+/** How one browser sign-in differs from the plain `siren login`. */
+export interface DeviceSignInOptions {
+  /**
+   * True for `siren signup`: the link carries `signup=1`, so the page a
+   * signed-out person lands on is the sign-up page, and the account is made
+   * in the browser. The tool sends no name, email or password.
+   */
+  signup?: boolean;
+  /**
+   * False with `--no-browser`: the tool starts no browser on this machine,
+   * and the person opens the link, or scans its QR code, on any device.
+   */
+  openBrowser?: boolean;
+}
+
 export class DeviceSignIn implements SignInMethod {
+  /** The command to run again, such as `siren login`, which the one-line refusals name. */
+  private readonly login: string;
+  private readonly signup: boolean;
+  private readonly openBrowser: boolean;
+
   constructor(
-    private readonly login: string,
+    login: string,
     private readonly view?: DeviceSignInView,
-  ) {}
+    options: DeviceSignInOptions = {},
+  ) {
+    this.login = login;
+    this.signup = options.signup === true;
+    this.openBrowser = options.openBrowser !== false;
+  }
 
   async signIn(auth: SessionAuthClient, io: CliIo): Promise<LoginResult> {
-    const code = await auth.cliCode(machineName(io.machine));
-    const problem = pageProblem(code.page, auth.baseUrl);
+    const answered = await auth.cliCode(machineName(io.machine));
+    const problem = pageProblem(answered.page, auth.baseUrl);
     if (problem !== undefined) throw problem;
-    const opened = io.openUrl === undefined ? false : await io.openUrl(code.page).catch(() => false);
-    const view = this.view ?? plainView(io);
+    const code: DeviceCode = this.signup ? { ...answered, page: signupPage(answered.page) } : answered;
+    const opened = !this.openBrowser || io.openUrl === undefined ? false : await io.openUrl(code.page).catch(() => false);
+    const view = this.view ?? plainView(io, this.signup);
     view.show(code, opened, new URL(auth.baseUrl).host);
     try {
       return await this.poll(auth, io, code, view);
@@ -661,20 +723,20 @@ export class DeviceSignIn implements SignInMethod {
     let wait = seconds(code.intervalSeconds);
     for (;;) {
       await view.wait(wait * 1000);
-      if (io.signal?.aborted) throw stopped();
+      if (io.signal?.aborted) throw stopped(this.login);
       if (io.now() >= deadline) throw this.expired();
       let result: LoginResult;
       try {
         result = await auth.cliToken(code.deviceCode);
       } catch (error) {
-        if (view.stopped?.() === true || io.signal?.aborted) throw stopped();
+        if (view.stopped?.() === true || io.signal?.aborted) throw stopped(this.login);
         const next = this.nextWait(error, wait);
         if (next === null) throw this.refusal(error);
         wait = next;
         continue;
       }
       // Ctrl-C pressed while the approving poll was on the wire wins: the session is not kept.
-      if (view.stopped?.() === true || io.signal?.aborted) throw stopped();
+      if (view.stopped?.() === true || io.signal?.aborted) throw stopped(this.login);
       return result;
     }
   }
@@ -694,7 +756,7 @@ export class DeviceSignIn implements SignInMethod {
   /** The one line a poll that stops gets. Any other error is answered as it is. */
   private refusal(error: unknown): unknown {
     const code = error instanceof SirenError ? error.code : undefined;
-    if (code === 'access_denied') return new CliRefusal('The login was denied in the browser.', { why: 'Nothing was kept.', fix: this.login, fixWords: 'to try again' });
+    if (code === 'access_denied') return new CliRefusal(this.signup ? 'The sign-in was denied in the browser.' : 'The login was denied in the browser.', { why: 'Nothing was kept.', fix: this.login, fixWords: 'to try again' });
     if (code === 'expired_token') return this.expired();
     if (code === 'invalid_grant') return new CliRefusal('Siren no longer knows this code.', { why: 'It was used or replaced, so nothing was kept.', fix: this.login, fixWords: 'again' });
     return error;
@@ -705,9 +767,21 @@ export class DeviceSignIn implements SignInMethod {
   }
 }
 
-/** The refusal a login gets when the person pressed Ctrl-C while it waited. */
-function stopped(): CliRefusal {
-  return new CliRefusal('Stopped waiting for approval.', { why: 'You pressed Ctrl-C, so nothing was kept.', fixText: 'Run siren login again when you are ready.' });
+/** The refusal a login gets when the person pressed Ctrl-C while it waited. `again` is the command to run again. */
+function stopped(again: string): CliRefusal {
+  return new CliRefusal('Stopped waiting for approval.', { why: 'You pressed Ctrl-C, so nothing was kept.', fixText: `Run ${again} again when you are ready.` });
+}
+
+/**
+ * The approval page's address with `signup=1` added, which `siren signup`
+ * opens. Siren's dashboard reads the flag and sends a signed-out person to
+ * its sign-up page first. Only the query changes, so the page stays on the
+ * host {@link pageProblem} checked.
+ */
+export function signupPage(page: string): string {
+  const url = new URL(page);
+  url.searchParams.set('signup', '1');
+  return url.href;
 }
 
 /** The longest the tool waits for an approval, whatever life Siren names for the code. */

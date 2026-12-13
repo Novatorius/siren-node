@@ -435,6 +435,8 @@ export interface LoginCard {
   opened: boolean;
   /** The host of the Siren the tool polls, so the person can tell a look-alike page from it. */
   siren: string;
+  /** True for `siren signup`, whose page makes the account before it asks for the approval. */
+  signup?: boolean;
 }
 
 /** The logo during `siren login`. Build it with {@link startLoginStage}. */
@@ -462,7 +464,13 @@ const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '�
 function loginLines(card: LoginCard): string[] {
   return [
     '',
-    card.opened ? 'Your browser is open. Approve the code there.' : 'Open the link, and approve the code there.',
+    card.signup === true
+      ? card.opened
+        ? 'Your browser is open. Create your account, then approve the code.'
+        : 'Open the link, create your account, then approve the code.'
+      : card.opened
+        ? 'Your browser is open. Approve the code there.'
+        : 'Open the link, and approve the code there.',
     '',
     `Code   ${card.code}`,
     `Link   ${card.link}`,

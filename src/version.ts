@@ -3,4 +3,4 @@
  * User-Agent, `siren --version`, the logo and the `$schema` link `apps
  * init` writes all read it, and a test holds it equal to package.json.
  */
-export const SDK_VERSION = '0.5.1';
+export const SDK_VERSION = '0.6.0';

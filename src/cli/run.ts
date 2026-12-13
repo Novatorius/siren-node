@@ -227,30 +227,42 @@ const ACTIVITY_FLAGS: Readonly<Record<string, readonly [string, string]>> = {
 const SPECS: Record<Command, CommandSpec> = {
   signup: {
     usage: 'signup [flags]',
-    summary: 'Make an organization on Siren and log in to it.',
+    summary:
+      'Make an organization on Siren and log in to it. On the sandbox, siren asks for the name, email and password here. On a live Siren (--live), and on any Siren whose sign-up needs a browser check, you make the account in your browser and siren takes no password: it prints a code and a link, you sign up on the page the link opens, then approve the code there. With no browser on this machine, open the link or scan its QR code on your phone.',
     group: 'Getting started',
     short: 'Make an organization on Siren',
-    options: { 'org-name': { type: 'string' }, email: { type: 'string' }, 'password-stdin': { type: 'boolean' }, 'accept-terms': { type: 'boolean' } },
-    flags: {
-      'org-name': ['--org-name <name>', "The new organization's name, asked when left out"],
-      email: ['--email <address>', 'Your email address, asked when left out'],
-      'password-stdin': ['--password-stdin', 'Read the password from standard input'],
-      'accept-terms': ['--accept-terms', "Accept Siren's Terms of Service and Privacy Policy"],
+    options: {
+      'org-name': { type: 'string' },
+      email: { type: 'string' },
+      'password-stdin': { type: 'boolean' },
+      'accept-terms': { type: 'boolean' },
+      web: { type: 'boolean' },
+      'no-browser': { type: 'boolean' },
     },
-    examples: ['siren signup', 'siren signup --org-name "Acme" --email dev@acme.example'],
+    flags: {
+      'org-name': ['--org-name <name>', "The new organization's name, asked when left out. Sandbox only"],
+      email: ['--email <address>', 'Your email address, asked when left out. Sandbox only'],
+      'password-stdin': ['--password-stdin', 'Read the password from standard input. Sandbox only'],
+      'accept-terms': ['--accept-terms', "Accept Siren's Terms of Service and Privacy Policy. Sandbox only"],
+      web: ['--web', 'Sign up in your browser, as a live Siren always does'],
+      'no-browser': ['--no-browser', 'Sign up in a browser on another device, such as your phone. Opens none here, and prints the code, the link and its QR code'],
+    },
+    examples: ['siren signup --org-name "Acme" --email dev@acme.example', 'siren signup --live'],
     positionals: [0, 0],
     run: session.signup,
   },
   login: {
     usage: 'login [flags]',
-    summary: 'Log in by approving a code in your browser. --base-url logs in to another Siren, such as siren.example.com. Logging in changes nothing, so it needs no --live, even on a live Siren. Each change you then make there needs --live.',
+    summary:
+      'Log in by approving a code in your browser. With no browser on this machine, as over SSH, siren prints the code, a link and its QR code, and you approve on any device, such as your phone. --base-url logs in to another Siren, such as siren.example.com. Logging in changes nothing, so it needs no --live, even on a live Siren. Each change you then make there needs --live.',
     group: 'Getting started',
     short: 'Log in to Siren in your browser',
-    options: { password: { type: 'boolean' }, email: { type: 'string' }, 'password-stdin': { type: 'boolean' } },
+    options: { password: { type: 'boolean' }, email: { type: 'string' }, 'password-stdin': { type: 'boolean' }, 'no-browser': { type: 'boolean' } },
     flags: {
       password: ['--password', 'Log in with your email and password, with no browser'],
       'password-stdin': ['--password-stdin', 'Read the password from standard input, for scripts'],
       email: ['--email <address>', 'The email for --password, asked when left out'],
+      'no-browser': ['--no-browser', 'Approve on another device, such as your phone. Opens no browser here, and prints the code, the link and its QR code'],
     },
     examples: ['siren login', 'siren login --password --base-url siren.example.com'],
     positionals: [0, 0],
