@@ -1,6 +1,8 @@
-Log in by approving a code in your browser. --base-url logs in to another Siren,
-such as siren.example.com. Logging in changes nothing, so it needs no --live,
-even on a live Siren. Each change you then make there needs --live.
+Log in by approving a code in your browser. With no browser on this machine, as
+over SSH, siren prints the code, a link and its QR code, and you approve on any
+device, such as your phone. --base-url logs in to another Siren, such as
+siren.example.com. Logging in changes nothing, so it needs no --live, even on a
+live Siren. Each change you then make there needs --live.
 
 USAGE
   siren login [flags]
@@ -9,6 +11,9 @@ FLAGS
   --password          Log in with your email and password, with no browser
   --password-stdin    Read the password from standard input, for scripts
   --email <address>   The email for --password, asked when left out
+  --no-browser        Approve on another device, such as your phone. Opens no
+                      browser here, and prints the code, the link and its QR
+                      code
 
 EXAMPLES
   $ siren login

@@ -25,15 +25,23 @@ import { CliRefusal, CliUsageError, assertEditionAllowed, assertSessionMatches, 
 
 /**
  * `siren signup`: reads credentials.json first, so a file the tool would
- * refuse stops it before anything is sent, then reads the edition, checks
- * it against `--live`, asks for
- * what the flags left out, and sends `POST /auth/register-org` once. Keeps
- * the session Siren gives, or none when Siren wants the address confirmed
- * first. Never prints a token.
+ * refuse stops it before anything is sent, then reads the edition and
+ * checks it against `--live`. From there it goes one of two ways.
+ *
+ * - On a live Siren, on any Siren whose sign-up needs a browser check, and
+ *   with `--web` or `--no-browser`, the account is made in the browser
+ *   ({@link signupInBrowser}). The tool asks for no name, email or
+ *   password and sends none.
+ * - On a sandbox it asks for what the flags left out and sends
+ *   `POST /auth/register-org` once. It keeps the session Siren gives, or
+ *   none when Siren wants the address confirmed first.
+ *
+ * Never prints a token.
  */
 export async function signup(input: CommandInput): Promise<number> {
   // Echo goes off before anything is sent, so a password typed early is never shown or taken as an answer.
-  const release = input.values['password-stdin'] !== true && input.io.interactive ? input.io.holdKeys?.() : undefined;
+  const asks = input.values['password-stdin'] !== true && input.values.web !== true && input.values['no-browser'] !== true && input.io.interactive;
+  const release = asks ? input.io.holdKeys?.() : undefined;
   try {
     return await signupHeld(input);
   } finally {
@@ -45,11 +53,15 @@ async function signupHeld(input: CommandInput): Promise<number> {
   const run = contextOf(input);
   const { io, values } = input;
   const passwordFromStdin = values['password-stdin'] === true;
-  needsFlags(io, [
-    [values['org-name'], '--org-name <name>'],
-    [values.email, '--email <address>'],
-    [passwordFromStdin || undefined, '--password-stdin'],
-  ]);
+  const asked = values.web === true || values['no-browser'] === true;
+  // --live names a live Siren, whose sign-up asks for nothing here, so the flags a terminal sign-up needs are not asked for.
+  if (!asked && run.target.live !== true) {
+    needsFlags(io, [
+      [values['org-name'], '--org-name <name>'],
+      [values.email, '--email <address>'],
+      [passwordFromStdin || undefined, '--password-stdin'],
+    ]);
+  }
   // A credentials file the tool would refuse stops the command here, before the password leaves the machine.
   await run.store.get(run.target.baseUrl);
 
@@ -57,6 +69,10 @@ async function signupHeld(input: CommandInput): Promise<number> {
   assertEditionAllowed(run.target, edition, 'signup', 'Signing up on a live Siren');
   const note = run.editionNote();
   if (note !== undefined) run.warn(styleFor(io, 'stderr', {}).warning(note));
+
+  // A live Siren's sign-up happens in the browser, where its security check runs, and no password is typed here.
+  const why = asked ? 'asked' : edition === 'production' ? 'live' : run.signupNeedsBrowser() ? 'check' : undefined;
+  if (why !== undefined) return signupInBrowser(input, edition, why);
 
   const orgName = text(values['org-name']) ?? (await askLine(io, 'Organization name: ', '--org-name'));
   const email = text(values.email) ?? (await askLine(io, 'Email: ', '--email'));
@@ -82,6 +98,13 @@ async function signupHeld(input: CommandInput): Promise<number> {
   try {
     registered = await run.auth.registerOrg({ orgName, email, password, acceptTerms: true });
   } catch (error) {
+    if (needsBrowserCheck(error)) {
+      throw new CliRefusal(`${hostName(run.target.baseUrl)} takes sign-ups in the browser only.`, {
+        why: 'Its sign-up runs a security check that a terminal cannot pass, so no organization was made.',
+        fix: run.command('signup --web'),
+        fixWords: 'to sign up in your browser',
+      });
+    }
     if ((error as SirenError).statusCode === 404) {
       throw new CliRefusal(`${hostName(run.target.baseUrl)} doesn't take sign-ups.`, {
         why: 'Its owner turned sign-up off.',
@@ -122,6 +145,72 @@ async function signupHeld(input: CommandInput): Promise<number> {
   const pending = confirmationLine(registered.emailConfirmation ?? registered.tokens.emailConfirmation, io.now());
   if (pending !== null) run.print(pending);
   return 0;
+}
+
+/**
+ * True for Siren's refusal of a sign-up that carried no browser check: a
+ * 400 whose message names the security check. Siren sends this to a
+ * client that is not its sign-up page.
+ */
+export function needsBrowserCheck(error: unknown): boolean {
+  return error instanceof SirenError && error.statusCode === 400 && /security check/i.test(error.message);
+}
+
+/**
+ * `siren signup` in the browser. The tool asks Siren for a code, as
+ * `siren login` does, and opens the approval page with `signup=1`, so a
+ * signed-out person lands on Siren's sign-up page. They make the account
+ * there, where the security check runs, and come back to the approval page,
+ * which shows this machine's name and the same code. The tool's poll then
+ * gets the session. With no browser here the person does all of it on
+ * another device, such as a phone, from the link or its QR code.
+ *
+ * No name, email or password is asked for or sent, so the flags that carry
+ * them are refused or set aside before anything is sent. With no terminal,
+ * or in CI, nobody could finish it, so it is refused, naming SIREN_TOKEN.
+ */
+async function signupInBrowser(input: CommandInput, edition: Edition, why: 'asked' | 'live' | 'check'): Promise<number> {
+  const run = contextOf(input);
+  const { io, values } = input;
+  const err = styleFor(io, 'stderr', {});
+  const host = hostName(run.target.baseUrl);
+  const where = why === 'live' ? `${host} is a live Siren, so sign-up` : why === 'check' ? `Sign-up on ${host} needs a browser check, so it` : 'This sign-up';
+  if (values['password-stdin'] === true) {
+    throw new CliUsageError(`${where} happens in your browser, and you type no password here. Run it again without --password-stdin.`);
+  }
+  if (!io.interactive || inCi(io.env)) {
+    throw new CliUsageError(
+      `${where} happens in a browser, and there is no terminal here to show its link in. Sign up at a terminal, then set SIREN_TOKEN here to a personal access token from the Siren dashboard.`,
+    );
+  }
+  const unused = ['org-name', 'email', 'accept-terms'].filter((flag) => values[flag] !== undefined).map((flag) => `--${flag}`);
+  if (unused.length > 0) {
+    run.warn(err.warning(`${where} happens in your browser, which asks for the name, email, password and terms itself. ${unused.join(', ')} ${unused.length === 1 ? 'was' : 'were'} not sent.`));
+  } else if (why !== 'asked') {
+    run.warn(`${where} happens in your browser. You type no password here.`);
+  }
+
+  const again = run.command(`signup${why === 'asked' && values['no-browser'] !== true ? ' --web' : ''}${values['no-browser'] === true ? ' --no-browser' : ''}`);
+  const view = loginView(io, values, true);
+  let result: LoginResult;
+  try {
+    result = await new DeviceSignIn(again, view, { signup: true, openBrowser: values['no-browser'] !== true }).signIn(run.auth, io);
+  } catch (error) {
+    if (error instanceof SirenError && error.statusCode === 404) {
+      throw new CliRefusal(`${host} has no browser sign-up.`, {
+        why: 'It is an older Siren, or its owner turned it off, so nothing was sent.',
+        fixLead: 'Ask its owner for an invite, then run',
+        fix: run.command('login'),
+      });
+    }
+    throw signInRefusal(error, again, run.target.baseUrl);
+  }
+  try {
+    return await keepLogin(input, result, edition, styleFor(io, 'stdout', {}), view);
+  } catch (error) {
+    await view.failed();
+    throw error;
+  }
 }
 
 /**
@@ -172,6 +261,9 @@ async function loginHeld(input: CommandInput): Promise<number> {
   if (browser && values.email !== undefined) {
     throw new CliUsageError('--email goes with --password or --password-stdin. With neither, you log in in the browser.');
   }
+  if (!browser && values['no-browser'] === true) {
+    throw new CliUsageError('--no-browser goes with the browser login. --password and --password-stdin open no browser already.');
+  }
   if (browser && (!io.interactive || inCi(io.env))) {
     // Every-command run, round 2, B42: with SIREN_TOKEN set already, the line never says to set it.
     throw new CliUsageError(
@@ -209,7 +301,7 @@ async function loginHeld(input: CommandInput): Promise<number> {
   try {
     if (view !== undefined) {
       try {
-        result = await new DeviceSignIn(run.command('login'), view).signIn(run.auth, io);
+        result = await new DeviceSignIn(run.command(`login${values['no-browser'] === true ? ' --no-browser' : ''}`), view, { openBrowser: values['no-browser'] !== true }).signIn(run.auth, io);
       } catch (error) {
         // A Siren without browser login answers POST /auth/cli/code with 404 before anything shows, so the same command asks for the password instead.
         if (!(error instanceof SirenError && error.statusCode === 404)) throw error;

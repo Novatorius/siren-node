@@ -148,6 +148,8 @@ export class CommandContext {
   quiet = false;
   private editionRead: Promise<Edition> | null = null;
   private editionSource: EditionSource | undefined;
+  /** True once the target said its sign-up needs a check that runs only in a browser. */
+  private browserCheck = false;
   /** The token from SIREN_TOKEN and what Siren said about it, once {@link signedIn} chose it. */
   private personal: { token: string; about: PersonalToken } | null = null;
   /** The organization --org names, which wins over every other way to pick one. */
@@ -190,7 +192,9 @@ export class CommandContext {
   private async readEdition(): Promise<Edition> {
     let reported: Edition | undefined;
     try {
-      reported = await this.auth.edition();
+      const options = await this.auth.signupOptions();
+      reported = options.edition;
+      this.browserCheck = options.browserCheck;
     } catch (error) {
       if (!(error instanceof ConnectionError)) throw error;
       throw new CliRefusal(`Can't reach ${hostName(this.target.baseUrl)}.`, {
@@ -211,6 +215,14 @@ export class CommandContext {
   editionNote(): string | undefined {
     if (this.editionSource !== 'unreported') return undefined;
     return `${hostName(this.target.baseUrl)} doesn't say whether it is a sandbox or live, so siren treats it as a sandbox.`;
+  }
+
+  /**
+   * True when the target's sign-up needs a check only a browser can pass,
+   * as it said when {@link targetEdition} read it. False before that read.
+   */
+  signupNeedsBrowser(): boolean {
+    return this.browserCheck;
   }
 
   /** Writes one line to standard output. */
