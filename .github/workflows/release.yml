@@ -31,6 +31,10 @@ name: Release
 # "Run workflow" on the Actions tab (or `gh workflow run release.yml -f
 # tag=v0.2.0`). It runs this workflow from main against the tag's source, so
 # a fix to this file reaches an old tag without moving it.
+#
+# A failing test stops the release. In an emergency, run it by hand with the
+# reason, and it publishes without the tests:
+# gh workflow run release.yml -f tag=v0.2.0 -f emergency="why this cannot wait"
 on:
   push:
     tags:
@@ -40,6 +44,10 @@ on:
       tag:
         description: 'Existing tag to publish, such as v0.2.0'
         required: true
+      emergency:
+        description: 'Emergency only: why this release cannot wait for the tests'
+        required: false
+        default: ''
 
 jobs:
   publish:
@@ -84,7 +92,20 @@ jobs:
         run: npm run build
 
       - name: Test
+        if: ${{ !inputs.emergency }}
         run: npm test
+
+      - name: Say that the tests were skipped
+        if: ${{ inputs.emergency }}
+        env:
+          REASON: ${{ inputs.emergency }}
+        run: |
+          if [ "${#REASON}" -lt 10 ]; then
+            echo "::error::An emergency release needs a reason of at least 10 characters."
+            exit 1
+          fi
+          echo "::warning::EMERGENCY RELEASE. The tests were skipped."
+          printf 'EMERGENCY RELEASE by %s. The tests were skipped. Reason: %s\n' "$GITHUB_ACTOR" "$REASON" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish
         run: npm publish --provenance --access public
