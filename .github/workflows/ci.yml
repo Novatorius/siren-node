@@ -8,7 +8,7 @@ on:
 jobs:
   test:
     name: Node ${{ matrix.node-version }}
-    runs-on: ubuntu-latest
+    runs-on: worker
     strategy:
       fail-fast: false
       matrix:
