@@ -144,8 +144,7 @@ real resource over the real `HttpTransport`, with `FakeHttpClient` at the
 | `test/webhook-subscription-calls.test.ts` | the four subscription calls |
 | `test/api-key-record-scopes.test.ts` | `ApiKeyRecordScope` against the fixture, and against `ApiKeyRecordScopes.php` when `SIREN_CHECKOUT` names a Siren checkout |
 | `test/record-requests.test.ts` | `readList`'s `check` |
-| `test/docs-apps-sdk-gaps.test.ts` | the README, CHANGELOG and `openapi.yaml` lines for this slice |
-| `test/docs-parity.test.ts` | both parity tables, the scope sentence and the walk over the client |
+| `test/docs-parity.test.ts` | the Node names in both parity tables and the walk over the client |
 
 The answers in `test/sdk-gaps-fakes.ts` come from Siren's source at
 `20c47873d`, each with the file it follows, and were not captured from a

@@ -155,31 +155,30 @@ SDK keeps `decimal` and `text` in step with `format()`.
 | File | Covers |
 |---|---|
 | `test/apps-container.test.ts` | Items 1 and 6: the calls, the answers and the plan fields |
-| `test/apps-container-deprecations.test.ts` | Item 2 |
 | `test/cli-app-file-container.test.ts` | Item 3: the file rules |
 | `test/cli-apps-container.test.ts` | Items 3 to 7 in the tool |
 | `test/apps-amounts.test.ts` | Item 8 |
 | `test/apps-example.test.ts` | Item 9 |
 | `test/cli-apps-container-review.test.ts` | The review's fixes 1 to 6 and 8 |
-| `test/docs-apps-sdk-container.test.ts` | This note, the mutation list and the review's fix 7 |
 
 The fixtures in `test/apps-siren-answers.ts` copy Siren's tests, and each
 names the file and lines it copies. `test/fixtures/apps-exchange/signed-request.json`
 is Siren's copy.
 
-`scripts/mutations/apps-sdk-container.json` holds 24 breaks, at least one per
-item and per review fix, and the four controls. Run it with the slice's test
+`scripts/mutations/apps-sdk-container.json` holds 22 breaks of the code
+and the four controls. Run it with the slice's test
 files:
 
 ```sh
 MUTATION_VITEST_ARGS="--maxWorkers=4 --minWorkers=1 test/apps-container.test.ts \
-  test/apps-container-deprecations.test.ts test/cli-app-file-container.test.ts \
+  test/cli-app-file-container.test.ts \
   test/cli-apps-container.test.ts test/apps-amounts.test.ts test/apps-example.test.ts \
-  test/cli-apps-container-review.test.ts test/docs-apps-sdk-container.test.ts" \
+  test/cli-apps-container-review.test.ts" \
   node scripts/mutation-proof.mjs scripts/mutations/apps-sdk-container.json
 ```
 
-It scored 28 of 28 as expected: every break caught for the reason named, the
+With its two documentation breaks, since removed, it scored 28 of 28 as
+expected: every break caught for the reason named, the
 harmless change survived, the malformed entry was refused, and the
 wrong-reason control scored wrong-reason.
 

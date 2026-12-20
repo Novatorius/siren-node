@@ -203,9 +203,8 @@ The hand-read bodies are the connect answers (`ConnectAnswers` in
 | `test/connect-webhook-resource.test.ts` | P4 |
 | `test/siren-connect.test.ts` | P5 |
 | `test/forwarded-events.test.ts` | P6, plus the slug vocabulary |
-| `test/docs-connect.test.ts` | P7 |
 | `test/oauth-client-options.test.ts` | F1, the contract fix |
-| `test/types/forwarded-events.ts`, `test/connect-vocabulary.test.ts`, `test/connect-build.test.ts`, `test/no-network.test.ts`, `test/no-network-check.test.ts`, `test/docs-refresh.test.ts` | none |
+| `test/types/forwarded-events.ts`, `test/connect-vocabulary.test.ts`, `test/connect-build.test.ts`, `test/no-network.test.ts`, `test/no-network-check.test.ts` | none |
 
 Each packet committed its own mutation list,
 `scripts/mutations/ncc-slice-5-pN.json`, against its real code. The surface

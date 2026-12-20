@@ -197,7 +197,7 @@ fail.
 
 Mutation lists under `scripts/mutations` prove the tests can fail, per
 [Proving a Test Is a Contract (KB 730)](https://navigator.novatori.us/r/kb/730):
-`ncc-slice-3-p1.json` to `ncc-slice-3-p11.json`, one for each part of the
+`ncc-slice-3-p1.json` to `ncc-slice-3-p10.json`, one for each part of the
 slice, and `ncc-slice-3-surface.json` for the vocabularies, filter lists,
 routes and nested resources. Run each with `node scripts/mutation-proof.mjs`
 inside `unshare -rn`, with only loopback up, so a mutation that lets a

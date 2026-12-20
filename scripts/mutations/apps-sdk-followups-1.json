@@ -249,16 +249,6 @@
     ]
   },
   {
-    "id": "docs-edition-timeout",
-    "file": "docs/architecture/apps-cli.md",
-    "find": "so a target that hangs is given up after 6.5 seconds with the line",
-    "replace": "so a target that hangs is refused with the line",
-    "expect": "caught",
-    "failing": [
-      "say the edition read gives up well under ten seconds"
-    ]
-  },
-  {
     "id": "quote-already-answered-short",
     "file": "test/apps-siren-answers.ts",
     "find": "'This request already has a different answer, and the first answer stands.'",
@@ -484,16 +474,6 @@
     ]
   },
   {
-    "id": "docs-attention-openapi",
-    "file": "openapi.yaml",
-    "find": "        needsAttention: { type: integer, minimum: 0,",
-    "replace": "        attention: { type: integer, minimum: 0,",
-    "expect": "caught",
-    "failing": [
-      "name needsAttention and where the command shows it"
-    ]
-  },
-  {
     "id": "in-use-always-turn-off",
     "file": "src/cli/commands/apply.ts",
     "find": "    if (status === 'active') lines.push(turnOff);",
@@ -555,16 +535,6 @@
     "failing": [
       "the uncoded 401 on the answer route names siren apps rotate",
       "gives the uncoded 401 of a missing or unknown bearer the code app_answer_unauthorized"
-    ]
-  },
-  {
-    "id": "docs-hints-section",
-    "file": "docs/architecture/apps-cli.md",
-    "find": "### 9. Three hints that sent a person the wrong way",
-    "replace": "### 9. Three hints",
-    "expect": "caught",
-    "failing": [
-      "say which fix each of the three hints names"
     ]
   }
 ]

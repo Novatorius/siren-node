@@ -60,8 +60,6 @@ incentiveResolver.", with the name read from the snapshot.
   compares the shipped copy with the file `SIREN_APP_KINDS` names, and skips
   without it, since CI has no Siren checkout.
 - test/apps-dx-kinds.test.ts holds the kinds `on()` takes and its messages.
-- test/docs-feature-rename.test.ts holds the README, openapi.yaml and the
-  CHANGELOG to the new names.
 
 The CLI keeps its own copy at src/cli/app-kinds.json, which
 test/cli-app-kinds.test.ts holds to Siren's. The two copies are the same bytes.

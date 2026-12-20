@@ -51,6 +51,51 @@ function knownAs(line: string): string | undefined {
 /** Argument lists tried on each method, until one sends. */
 const ATTEMPTS: unknown[][] = [[], [1], [1, {}], ['acme-app'], ['acme-app', {}], [{}], [1, 1], ['apr_0123456789abcdef0123456789abcdef'], [{ name: 'x' }], [[1]], ['sale', {}], ['acme-app', 'acme-ledger'], ['acme-app', { kind: 'payoutMethod', key: 'acme-ledger', name: 'Ledger' }], ['acme-app', 'acme-ledger', { name: 'Ledger' }], ['acme-app', 1], ['acme-app', 1, { name: 'Ledger' }]];
 
+/**
+ * Routes the SDK sends that the probe below never reaches: the connected-site
+ * and OAuth clients, and the calls that refuse the probe's plain arguments.
+ */
+const NOT_PROBED = [
+  'POST /oauth/register',
+  'POST /oauth/token',
+  'POST /event/{eventSlug}',
+  'POST /apps/requests/{id}/answer',
+  'PUT /apps/{key}',
+  'POST /apps/{key}/status',
+  'POST /collaborator-aliases',
+  'POST /collaborator-groups/{id}/members',
+  'PUT /collaborator-groups/{id}/members',
+  'POST /collaborators/bulk',
+  'GET /connect/customer-email-key',
+  'POST /connect/disconnect',
+  'PUT /connect/integrations',
+  'GET /connect/migration-window',
+  'GET /connect/plan',
+  'PUT /connect/products',
+  'PUT /connect/site-state',
+  'POST /connect/update-grant',
+  'DELETE /connect/webhook',
+  'GET /connect/webhook',
+  'PUT /connect/webhook',
+  'GET /connect/webhook/deliveries',
+  'POST /connect/webhook/test',
+  'POST /conversions',
+  'POST /conversions/bulk',
+  'GET /credit-entries',
+  'GET /credit-holds',
+  'POST /credit-holds',
+  'POST /credits/adjust',
+  'POST /currencies/custom',
+  'POST /distributors/bulk',
+  'POST /mappings',
+  'POST /program-groups/bulk',
+  'POST /programs/bulk',
+  'POST /transactions',
+  'POST /transactions/bulk',
+  'POST /transactions/credit-collaborator',
+  'PUT /webhooks/{id}',
+];
+
 function methodsOf(target: object): string[] {
   const names = new Set<string>();
   for (let proto = Object.getPrototypeOf(target); proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
@@ -122,6 +167,14 @@ describe("the SDK's requests against Siren's spec", () => {
     const unknown = unserved.filter((line) => knownAs(line) === undefined).map((line) => `${line} (${sent.get(line)})`);
     expect(unknown, `The SDK sends routes Siren's spec lacks:\n${unknown.join('\n')}`).toEqual([]);
     expect(Object.keys(KNOWN_UNSERVED).filter((known) => !unserved.some((line) => knownAs(line) === known)), 'KNOWN_UNSERVED names a call that is now served or no longer sent. Remove it.').toEqual([]);
+  });
+
+  it('serves the routes the probe does not reach', () => {
+    const missing = NOT_PROBED.filter((line) => {
+      const [method, path] = line.split(' ') as [string, string];
+      return !served(method, path.replace(/\{[^}]+\}/g, '1'));
+    });
+    expect(missing).toEqual([]);
   });
 
   it('reaches most of the SDK with the probe', async () => {

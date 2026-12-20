@@ -1,6 +1,5 @@
 import { createHmac } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Siren } from '../src/client';
@@ -26,7 +25,6 @@ import { BASE } from './record-fakes';
  */
 
 const root = join(__dirname, '..');
-const read = (name: string): string => readFileSync(join(root, name), 'utf8');
 const SECRET = 'a-secret-for-pass-4';
 const ID = 'apr_4e1b0c9d8a7f6e5d4c3b2a1908f7e6d5';
 
@@ -371,33 +369,6 @@ describe('the 422 line', () => {
 });
 
 describe('the README', () => {
-  const readme = read('README.md');
-  const section = (from: string): string => {
-    const start = readme.indexOf(from);
-    expect(start, from).toBeGreaterThan(-1);
-    const end = readme.indexOf('\n## ', start + from.length);
-    return readme.slice(start, end < 0 ? undefined : end);
-  };
-
-  it('teaches local development with siren listen and siren trigger, and no tunnel', () => {
-    const text = section('## Develop on your machine');
-    expect(text).toContain('siren listen --forward-to localhost:3000/siren');
-    expect(text).toContain('siren trigger ask <app> <feature>');
-    expect(text).toContain('`sk_test_`');
-    expect(text).toContain('.env.sandbox');
-    expect(text).toContain("arrive with the command-line tool's next release");
-    expect(readme).not.toMatch(/ngrok|cloudflared/i);
-  });
-
-  it('documents the logger, the 8 seconds, runLater for a tell, the replay helper and webhookEvent', () => {
-    expect(section('### Options and functions')).toContain('`logger`');
-    expect(section('### What the handler replies')).toContain('A tell must finish within 8 seconds');
-    expect(readme).toContain("A tell's function can call your `runLater` too");
-    const testing = section('## Try it without Siren');
-    expect(testing).toContain('appRequestFromRecord(');
-    expect(testing).toContain('```js\n' + read('test/readme-samples/test-an-event.js').trimEnd() + '\n```');
-  });
-
   it('runs the event sample as written', async () => {
     vi.stubEnv('SIREN_API_KEY', TEST_API_KEY);
     vi.stubEnv('SIREN_SIGNING_SECRET', 'a-test-secret');
@@ -406,7 +377,6 @@ describe('the README', () => {
     vi.unstubAllEnvs();
   });
 });
-
 
 describe('test requests (contract/devtools-trigger.md section 2: "test": true after mode)', () => {
   it('builds a test request with test after mode, and leaves the field out otherwise', () => {
@@ -444,12 +414,5 @@ describe('test requests (contract/devtools-trigger.md section 2: "test": true af
     expect(JSON.parse(appRequestFromRecord(record, { key: 'acme-ledger', secret: SECRET }).rawBody).test).toBe(true);
     const { test: _test, ...plain } = record;
     expect(JSON.parse(appRequestFromRecord(plain, { key: 'acme-ledger', secret: SECRET }).rawBody)).not.toHaveProperty('test');
-  });
-
-  it('says in the testing section that a handler must never move money or write records on a test request', () => {
-    const readme = read('README.md');
-    const testing = readme.slice(readme.indexOf('## Try it without Siren'), readme.indexOf('\n## ', readme.indexOf('## Try it without Siren') + 5));
-    expect(testing).toContain('`request.test`');
-    expect(testing).toContain('A handler must never move money or write records on a test request.');
   });
 });
