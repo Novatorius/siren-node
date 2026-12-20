@@ -1,7 +1,8 @@
 name: Nightly
 
 # Tests main once a day, only when something merged in the last day. This
-# repository is public, so it cannot use the private shared gate.
+# repository is public, so it cannot use the private shared gate. A private
+# repository reads the result of this run and reports a failure.
 on:
   schedule:
     - cron: '0 10 * * *'
