@@ -17,21 +17,43 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The merge commit and its parents, to see what the pull request changes.
+          fetch-depth: 2
+
+      - name: Look for anything but documentation
+        id: change
+        shell: bash
+        run: |
+          # A change the tests can't see runs none. The job still passes, so a required check reports.
+          # Tests read README.md, so a change to it still runs them.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] \
+            && files=$(git -c safe.directory='*' diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$files" ] \
+            && ! grep -qvE '^([^/]+|docs/.+)\.md$' <<< "$files" \
+            && ! grep -qx 'README.md' <<< "$files"; then
+            echo "Only documentation changed, so no tests run." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "docs-only=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Node.js ${{ matrix.node-version }}
+        if: steps.change.outputs.docs-only != 'true'
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
       - name: Install dependencies
+        if: steps.change.outputs.docs-only != 'true'
         run: npm ci
 
       - name: Build
+        if: steps.change.outputs.docs-only != 'true'
         run: npm run build
 
       - name: Test
+        if: steps.change.outputs.docs-only != 'true'
         run: npm test
 
       - name: Typecheck
+        if: steps.change.outputs.docs-only != 'true'
         run: npm run typecheck
