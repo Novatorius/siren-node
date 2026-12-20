@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Siren } from '../src/client';
 import {
   AuthenticationError,
@@ -184,6 +184,9 @@ describe('apps-answer-handler: table 3.1, one request', () => {
   });
 
   it("row 3: answers 401 with verifyRequest's words for a missing or wrong signature, another timestamp, or an old time", async () => {
+    // Each case is checked twice. On the real clock, a second that ends in between lets t + 301 through.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => void vi.useRealTimers());
     const { answers, siren, errors } = setup();
     const fn = vi.fn();
     answers.on('postConversionAction', 'tell-the-crm', fn);
