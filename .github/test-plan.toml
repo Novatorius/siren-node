@@ -1,0 +1,12 @@
+# Which tests a change needs, for running them on your own machine.
+version = 1
+
+# Documentation can't break a test, so a change to these files alone runs none.
+skip = ["*.md", "!README.md", "docs/**/*.md"]
+
+[suites.tests]
+tests = ["test/**/*.test.ts"]
+run = "all"
+command = "node_modules/.bin/vitest run"
+install = "npm ci"
+setup = "npm run build"
