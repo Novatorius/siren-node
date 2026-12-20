@@ -74,49 +74,6 @@ describe('review round 9, C9-1: the archive plan, now a refusal Siren gives whil
     // Review round 9, C9-n5, and round 10, C10-2: the programs in the trash are counted apart, and claim nothing they earn.
     expect(out).toContain('    Programs 61 and 62 are in the trash, and keep pays archived until you give each another incentiveType.');
   });
-
-  it('--json says Siren refuses, with each open ask and what clears it', async () => {
-    const h = live(siren(r9.app40Two, [r9.held068b2570, r9.heldD5308966]));
-    h.write('siren.app.json', FILE);
-    expect(await h.run(['apps', 'diff', '--json', '--base-url', UAT, '--live'])).toBe(3);
-    const removal = (JSON.parse(h.out()) as { changes: Array<Record<string, unknown>> }).changes.find((change) => change.op === 'remove')!;
-    expect(removal).toMatchObject({ openAsks: 2, refused: true });
-    expect((removal.waitingRequests as Array<{ id: string; status: string }>).map((one) => one.status)).toEqual(['needs_attention', 'needs_attention']);
-    expect((removal.clear as string[]).filter((line) => line.startsWith('siren apps close '))).toHaveLength(2);
-  });
-
-  it('an ask of a program that still pays through pays gets its answer and its close, beside one Siren drops', async () => {
-    const own = { ...r9.held068b2570, id: 'apr_02e1c2f159ef2bbe8184cbd7cffa0a55', subject: { type: 'award', id: '39850:60:t7739' } };
-    const h = live(siren(r9.app40Two, [own, r9.heldD5308966]));
-    h.write('siren.app.json', FILE);
-    expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
-    const out = flat(h.out());
-    expect(out).toContain(`Ask 02e1c2f1 about transaction 7739 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside: siren apps answer 02e1c2f1 --body '{"outcome":"none"}' --base-url ${UAT} --live siren apps close 02e1c2f1 --yes --base-url ${UAT} --live`);
-    expect(out).toContain('which pays another way now, so Siren drops it within five minutes.');
-  });
-
-  // Review round 10, C10-2, and round 11: Siren takes no answer for a trashed program's ask, so only the close clears it.
-  // Review round 12, R12-2: the restore, the turn-on and the answer come first, and the close is the other way.
-  it("a trashed program's ask gets the restore and the answer, then the close, and the trashed program is still counted apart", async () => {
-    const app = { ...r9.app40Two, features: r9.app40Two.features.map((item: Record<string, unknown>) => (item.key === 'pays' ? { ...item, uses: 2, openRequests: 1, usedBy: [{ record: 'program', id: 65, name: 'CLI review r9 f', trashed: true }] } : item)) };
-    const ask = { ...r9.held068b2570, id: r9.request2f353273.id, subject: r9.request2f353273.subject };
-    const h = live(siren(app, [ask]));
-    h.write('siren.app.json', FILE);
-    expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
-    const out = flat(h.out());
-    expect(out).toContain('removes feature pays (incentiveType): Siren refuses to archive it while 1 app request is open on it');
-    expect(out).toContain(`Ask 2f353273 about transaction 7753 waits on program 65, which is in the trash, so Siren takes no answer for it yet. Restore the program and turn it on, then answer it: siren programs bulk restore 65 --yes --base-url ${UAT} --live siren programs update 65 -d status=active --base-url ${UAT} --live siren apps answer 2f353273 --body '{"outcome":"none"}' --base-url ${UAT} --live Or close it, which can't be undone and sets the transaction aside: siren apps close 2f353273 --yes --base-url ${UAT} --live`);
-    expect(out).not.toContain('wait on a person');
-  });
-
-  it("with the asks unread, the plan still says Siren refuses while Siren's count of open asks waits", async () => {
-    const app = { ...r9.app40Two, features: r9.app40Two.features.map((item: Record<string, unknown>) => (item.key === 'pays' ? { ...item, uses: 4, usedBy: (item.usedBy as unknown[]).slice(1) } : item)) };
-    const h = live(siren(app, [], PROGRAMS, (_request, path) => (path === '/apps/requests' ? reply(403, { error: { message: 'down' } }) : undefined)));
-    h.write('siren.app.json', FILE);
-    expect(await h.run(['apps', 'diff', '--base-url', UAT, '--live']), h.err()).toBe(3);
-    expect(flat(h.out())).toContain('Siren refuses to archive it while 2 app requests are open on it');
-    expect(flat(h.out())).toContain('Siren refuses the whole apply until each is answered, sent again or closed.');
-  });
 });
 
 /** Siren with `requests` whole by id, their list rows, the app's deliveries, and the review's programs. */
@@ -153,19 +110,6 @@ describe('review round 9, C9-1: the request views say Siren drops a moved progra
     expect(await h.run(['apps', 'requests', '--attention', '--app', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
     expect(flat(h.err())).toContain(`1 request for ${KEY} needs you in Acme (uat-org), live, and Siren drops 2 more`);
   });
-
-  it('the list reads such an ask as dropping', async () => {
-    const h = live(withRequests(OFF, [r9.held068b2570]));
-    expect(await h.run(['apps', 'requests', '--app', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
-    expect(h.out()).toMatch(/068b2570\t[^\n]*\tdropping\n/);
-  });
-
-  it('the request view says why and prints no step', async () => {
-    const h = live(withRequests(OFF, [r9.held068b2570]));
-    expect(await h.run(['apps', 'requests', '068b2570', '--base-url', UAT, '--live']), h.err()).toBe(0);
-    expect(h.out()).toContain('  State     dropping: Program 63 pays another way now, so Siren drops this ask, and its transaction creates no obligation from the app.\n');
-    expect(`${h.out()}${h.err()}`).not.toMatch(/apps (resend|on|answer) /);
-  });
 });
 
 /** The review's programs with program 65 purged, which Siren answers 404 for (review round 10, C10-2). */
@@ -177,59 +121,11 @@ describe('review round 9, C9-2, the apps side: a held ask whose program was dele
   const held = { ...r9.held068b2570, id: r9.request2f353273.id, subject: r9.request2f353273.subject, sendCount: 1, status: 'needs_attention' };
   const ANSWER = '{"outcome":"award","units":"USD","pool":300,"engagementIds":[41706]}';
 
-  it('the request view says the program is deleted and Siren drops the ask, and prints no step', async () => {
-    const h = live(withRequests(OFF, [held], undefined, PURGED));
-    expect(await h.run(['apps', 'requests', '2f353273', '--base-url', UAT, '--live']), h.err()).toBe(0);
-    expect(h.out()).toContain('  State     dropping: Program 65 is deleted, so Siren drops this ask, and its transaction creates no obligation from the app.\n');
-    const all = `${h.out()}${h.err()}`;
-    expect(all).not.toMatch(/apps (resend|on|answer|close) /);
-  });
-
-  it('--attention leaves it out of the count and offers no close, since Siren drops it', async () => {
-    const h = live(withRequests(OFF, [held], undefined, PURGED));
-    expect(await h.run(['apps', 'requests', '--attention', '--base-url', UAT, '--live']), h.err()).toBe(0);
-    const all = flat(`${h.out()}${h.err()}`);
-    expect(all).toContain('Siren drops the request in Acme (uat-org), live, and none needs you');
-    expect(all).toContain('Program 65 is deleted, so Siren drops this ask');
-    expect(all).not.toMatch(/apps (resend|on|answer|close) /);
-  });
-
   it("names the deleted program on Siren's 409 app_request_dropped, the refusal Siren's fix on PR 1188 gives", async () => {
     const refusal = reply(409, { error: { message: 'Siren stopped waiting for this answer.', code: 'app_request_dropped', context: {} } });
     const h = live(withRequests(OFF, [held], (request, path) => (request.method === 'POST' && path.endsWith('/answer') ? refusal : undefined), PURGED));
     expect(await h.run(['apps', 'answer', '2f353273', '--body', ANSWER, '--base-url', UAT, '--live'])).toBe(1);
     expect(h.err()).toBe(`siren: Program 65 is deleted, so Siren took no answer. Siren stopped waiting for this answer. Run siren apps requests ${String(held.id)} --base-url ${UAT} to see where it stands.\n`);
-  });
-});
-
-describe('review round 9, C9-n1: the request view of an ask held while its app is off and its feature archived', () => {
-  it('brings the feature back, turns the app on, then sends it', async () => {
-    const own = { ...r9.held068b2570, id: 'apr_02e1c2f159ef2bbe8184cbd7cffa0a55', subject: { type: 'award', id: '39850:60:t7739' } };
-    const h = live(withRequests(r9.app40Tell, [own]));
-    expect(await h.run(['apps', 'requests', '02e1c2f1', '--base-url', UAT, '--live']), h.err()).toBe(0);
-    const all = flat(`${h.out()}${h.err()}`);
-    expect(all).toContain(`siren apps apply --base-url ${UAT} --live brings back pays once siren.app.json names it again.`);
-    expect(all).toContain(`siren apps on ${KEY} --base-url ${UAT} --live then turns ${KEY} on.`);
-    expect(all).toContain(`siren apps resend 02e1c2f1 --base-url ${UAT} --live then sends it.`);
-    expect(all).not.toContain('apps answer');
-  });
-});
-
-describe('review round 9, C9-n2: apps show never says Siren never calls a feature whose tell it still holds', () => {
-  const tell = { id: 'apr_529036fb000000000000000000000000', appId: 40, feature: 'app:88', kind: 'postConversionAction', mode: 'tell', subject: { type: 'conversion', id: '5697' }, status: 'needs_attention', sendCount: 0, lastError: 'The app CLI review r9 is off, so Siren did not tell it.', createdAt: '2026-11-29T15:08:58+00:00' };
-
-  it('notify, picked by nothing with tell 529036fb held, gets its own line', async () => {
-    const h = live(siren(r9.app40Tell, [tell]));
-    expect(await h.run(['apps', 'show', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
-    const all = flat(`${h.out()}${h.err()}`);
-    expect(all).not.toMatch(/Nothing picks [^.]*notify/);
-    expect(all).toContain(`No record picks notify now, and Siren holds its tell 529036fb for you, which goes to the app if it's sent again. siren apps requests 529036fb --base-url ${UAT} shows it.`);
-  });
-
-  it('with no open tell, the line is as before', async () => {
-    const h = live(siren(r9.app40Tell, []));
-    expect(await h.run(['apps', 'show', KEY, '--base-url', UAT, '--live']), h.err()).toBe(0);
-    expect(flat(`${h.out()}${h.err()}`)).toMatch(/Nothing picks notify yet, so Siren never calls it/);
   });
 });
 

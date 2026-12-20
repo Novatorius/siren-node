@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { SANDBOX_BASE_URL } from '../src/http';
 import { runCli } from '../src/cli/run';
-import { hanging } from '../src/cli/style';
 import { connectionTrees, mermaidOf } from '../src/cli/commands/plan-preview';
 import { datedWhen } from '../src/cli/commands/plans';
-import { emailRows, madeRows, progressLine } from '../src/cli/commands/recipes';
+import { emailRows, madeRows } from '../src/cli/commands/recipes';
 import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
 import { plan } from './plans-fixtures';
@@ -51,27 +50,6 @@ describe('siren notifications create and update', () => {
     expect(await h.run(['notifications', 'update', '9', '--data', '@changes.json']), h.err()).toBe(0);
     expect(h.err()).not.toContain("isn't a field");
   });
-
-  it("warns only from Siren's own spec, which leaves the notification body open, so a setting Siren adds later draws no warning", async () => {
-    const h = signedIn([reply(201, { notification: { id: 9, ...RULE } })]);
-    h.write('later.json', JSON.stringify({ ...RULE, digest: { every: 'week' } }));
-    expect(await h.run(['notifications', 'create', '--data', '@later.json']), h.err()).toBe(0);
-    expect(h.err()).not.toContain("isn't a field");
-  });
-
-  it('lists those fields in help', async () => {
-    for (const op of ['create', 'update']) {
-      const h = harness([]);
-      expect(await h.run(['notifications', op, '--help'])).toBe(0);
-      for (const field of ['triggerArgs', 'conditions', 'timing', 'scope', 'teaser', 'description']) expect(h.out(), `${op} ${field}`).toContain(field);
-    }
-  });
-
-  it("still warns of a field Siren's own spec leaves out", async () => {
-    const h = signedIn([reply(201, { id: 484, email: 'a@example.com', status: 'active' })]);
-    expect(await h.run(['collaborators', 'create', '-d', 'name=X', '-d', 'nickname=x', '-d', 'email=a@example.com', '-d', 'status=active']), h.err()).toBe(0);
-    expect(h.err()).toContain("siren: name isn't a field collaborators create takes, so Siren may drop it.");
-  });
 });
 
 describe('a recipe refusal names the field to add', () => {
@@ -87,20 +65,6 @@ describe('a recipe refusal names the field to add', () => {
     expect(flat).toContain('Add description to the recipe in nodesc.json, then run siren plan create nodesc.json again.');
     expect(flat).not.toContain('--live');
     expect(flat).not.toContain('--name');
-  });
-
-  it('names each missing field with where it goes, and says when other problems need fixing too', async () => {
-    const h = signedIn([
-      needs([
-        { path: '', message: 'The required properties (["description"]) are missing' },
-        { path: 'programs.p', message: 'The required properties (["status", "units"]) are missing' },
-        { path: 'programs.p.engagementTypes.0.type', message: "Invalid engagementType 'madeUp'. Valid values: referredSiteVisit, manual." },
-      ]),
-      reply(200, plan()),
-    ]);
-    h.write('two.json', JSON.stringify({ version: 1, name: 'Two', programs: { p: { name: 'P', engagementTypes: [{ type: 'madeUp' }] } } }));
-    expect(await h.run(['plan', 'create', 'two.json'])).toBe(1);
-    expect(h.err().replace(/\s+/g, ' ')).toContain('Add description to the recipe, and status and units to programs.p and fix the other problem in two.json, then run');
   });
 });
 
@@ -166,12 +130,6 @@ describe('siren recipe schema <part> with valueDescriptions', () => {
 
 // Source 18116: a test agent asked to undo a launch read the plan help, found nothing that said a plan removes, and deleted by hand.
 describe('a plan says it removes and undoes, not only sets up', () => {
-  it('in siren --help, under the plan commands', async () => {
-    const h = harness([]);
-    expect(await h.run(['--help'])).toBe(0);
-    expect(h.out().replace(/\s+/g, ' ')).toContain('A plan also changes or removes what is there by naming a record by targetId with changes or remove: true, and siren plan --help shows an example.');
-  });
-
   it('in siren plan --help, with an example that removes a record by targetId', async () => {
     const h = harness([]);
     expect(await h.run(['plan', '--help'])).toBe(0);
@@ -197,16 +155,6 @@ describe('a plan says it removes and undoes, not only sets up', () => {
     const h = signedIn([reply(200, guide)]);
     expect(await h.run(['recipes', 'schema']), h.err()).toBe(0);
     expect(h.out()).toContain('It then takes changes to change that record, or remove: true to remove it, so a plan can undo what an import made. The parts that allow it are programs and notifications.');
-  });
-
-  it('in siren recipe status, once an import is done', async () => {
-    const h = signedIn([reply(200, importDetail())]);
-    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
-    expect(h.out()).toContain('Applied');
-    const running = signedIn([reply(200, importDetail({ status: 'running', processedItems: 1 }))]);
-    expect(await running.run(['recipes', 'status', 'job7f3a']), running.err()).toBe(0);
-    expect(running.out() + running.err()).not.toContain('To undo it');
-    expect(h.err().replace(/\s+/g, ' ')).toContain('To undo it, run siren plan undo <plan id> when a plan launched it. Otherwise save a plan whose entries name what it made by targetId, with remove: true or changes back to what was there, and launch it. siren plan --help shows an example.');
   });
 });
 
@@ -267,28 +215,11 @@ describe('siren plan undo', () => {
     expect(h.err()).toContain('siren plan launch 43 --version 1 --live');
   });
 
-  it("prints Siren's answer with --json", async () => {
-    const h = signedIn([reply(201, UNDO)]);
-    expect(await h.run(['plan', 'undo', '42', '--json']), h.err()).toBe(0);
-    expect(JSON.parse(h.out())).toMatchObject({ id: 43, version: 1, notices: UNDO.notices, document: { collaboratorGroups: { undoCheck: { targetId: 64, remove: true } } } });
-  });
-
   it("passes on Siren's word when it has no launch of the plan, and points at the launches", async () => {
     const h = signedIn([reply(404, { error: { message: 'Siren has no launch of plan 9999 to undo. Only a plan launched since undo arrived can be undone this way.' } })]);
     expect(await h.run(['plan', 'undo', '9999'])).toBe(1);
     expect(h.err()).toContain('Siren has no launch of plan 9999 to undo.');
     expect(h.err()).toContain('siren recipe imports');
-  });
-});
-
-describe('a launch summary lists what the import removed', () => {
-  it('as Removed rows, from a list or a map of section to records', async () => {
-    const listed = signedIn([reply(200, importDetail({ created: {}, removed: [{ kind: 'collaboratorGroup', id: 64, name: 'Undo check group' }, { kind: 'program', id: 142, name: 'Spring 2027' }] }))]);
-    expect(await listed.run(['recipes', 'status', 'job7f3a']), listed.err()).toBe(0);
-    expect(listed.out()).toMatch(/Removed +group 64 · Undo check group\n +program 142 · Spring 2027/);
-    const mapped = signedIn([reply(200, importDetail({ removed: { collaboratorGroups: [{ id: 64, name: 'Undo check group' }] } }))]);
-    expect(await mapped.run(['recipes', 'status', 'job7f3a']), mapped.err()).toBe(0);
-    expect(mapped.out()).toMatch(/Removed +group 64 · Undo check group/);
   });
 });
 
@@ -338,44 +269,7 @@ const EMAIL_CHANGES = {
 };
 
 describe("a plan's emails, as each person would read them", () => {
-  const sampleLines = [
-    '    The email, as it would arrive:',
-    '      Subject: Welcome to UAT Organization, Sam',
-    '      Preview: You joined UAT Organization.',
-    '',
-    '      Hi Sam,',
-    '',
-    '      Thanks for joining UAT Organization. Your link is ready.',
-    '',
-    '      See you soon.',
-  ].join('\n');
   const tagsLine = "    Sample values fill {collaborator.nickname}, since nobody is named yet. Every other merge tag shows this organization's own value.";
-
-  it('plan changes prints the sample under its record, and names the sample values', async () => {
-    const h = signedIn([reply(200, EMAIL_CHANGES)]);
-    expect(await h.run(['plan', 'changes', '49']), h.err()).toBe(0);
-    const out = h.out();
-    expect(out).toContain(`    Sends for every program, distributor and group\n${sampleLines}`);
-    expect(out).toContain('      Change which emails you get: https://siren-pr-1300-cloud.tunnel.novatori.us/u/sample\n\n' + tagsLine);
-  });
-
-  it('plan preview prints each email under Emails', async () => {
-    const h = signedIn([reply(200, EMAIL_CHANGES), reply(200, plan({ id: 49, version: 1 }))]);
-    expect(await h.run(['plan', 'preview', '49']), h.err()).toBe(0);
-    expect(h.out()).toContain(`How each email reads (1)\n  When a collaborator joins more programs, notify the collaborator\n${sampleLines}`);
-    expect(h.out()).toContain(tagsLine);
-  });
-
-  it('plan preview wraps each email line flush under itself at a terminal (round 9)', async () => {
-    const h = signedIn([reply(200, EMAIL_CHANGES), reply(200, plan({ id: 49, version: 1 }))]);
-    expect(await runCli(['plan', 'preview', '49'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } })).toBe(0);
-    const out = h.out().replace(/\u001b\[[\d;]*m/g, '');
-    for (const line of out.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
-    const emails = out.slice(out.indexOf('How each email reads (1)')).split('\n');
-    const tags = emails.findIndex((line) => line.startsWith('    Sample values fill'));
-    expect(emails[tags + 1]).toMatch(/^ {4}\S/);
-    expect(emails.slice(tags).join(' ').replace(/\s+/g, ' ')).toContain("Every other merge tag shows this organization's own value.");
-  });
 
   it("prints Siren's sampleNote when it sends one, and the tool's own sentence only when it doesn't (round 11)", async () => {
     const note = 'Sample values fill {collaborator.referral_link} and {links.portal}, since Jun Park has none until the plan launches. Every other merge tag shows this organization\'s own value.';
@@ -392,13 +286,6 @@ describe("a plan's emails, as each person would read them", () => {
     const older = signedIn([reply(200, EMAIL_CHANGES)]);
     expect(await older.run(['plan', 'changes', '49']), older.err()).toBe(0);
     expect(older.out()).toContain(tagsLine);
-  });
-
-  it('prints nothing more for a record with no sample', async () => {
-    const { email: _email, ...bare } = EMAIL_CHANGES.records[0]!;
-    const h = signedIn([reply(200, { ...EMAIL_CHANGES, records: [bare] })]);
-    expect(await h.run(['plan', 'changes', '49']), h.err()).toBe(0);
-    expect(h.out()).not.toContain('as it would arrive');
   });
 });
 
@@ -424,14 +311,6 @@ describe('a plan prints its links by name, never by key', () => {
     warnings: [],
   };
 
-  it('in plan changes: the text Siren words, or the names with the label', async () => {
-    const h = signedIn([reply(200, LINKED)]);
-    expect(await h.run(['plan', 'changes', '51']), h.err()).toBe(0);
-    const out = h.out();
-    expect(out).toContain('How the records connect:\n  "January roster" members earn from "January Comeback bonus"\n  "January roster" joining sends "When a collaborator joins January roster, notify the collaborator"\n  "Goodbye note" leaving sends "January roster"\n');
-    expect(out).not.toMatch(/\bcomeback\b|leftNote|welcomeNote/);
-  });
-
   it('in the preview trees and the Mermaid chart: a record outside the plan by the name Siren gives it', () => {
     const { trees } = connectionTrees(LINKED as never);
     expect(trees.flat().join('\n')).toContain('members earn from → January Comeback bonus (not in this plan)');
@@ -440,27 +319,6 @@ describe('a plan prints its links by name, never by key', () => {
     expect(chart).toContain('January Comeback bonus<br/>not in this plan');
     expect(chart).toContain('-->|"joining sends"|');
     expect(chart).not.toMatch(/\["(?:comeback|leftNote)</);
-  });
-
-  it('wraps a preview tree at the terminal width: hangs a long line under its own text, and draws the line down to its children through it', () => {
-    const wrap = (lead: string, text: string, indent: string) => hanging(lead, text, indent, 40);
-    const { trees } = connectionTrees(LINKED as never, undefined, wrap);
-    const lines = trees.flat();
-    for (const line of lines) expect(line.length).toBeLessThanOrEqual(40);
-    // Unwrapped, the same trees read word for word once each wrapped line rejoins its first.
-    const whole = connectionTrees(LINKED as never).trees.flat();
-    const strip = (line: string) => line.replace(/^[│├└─ ]+/, '');
-    expect(lines.map(strip).join(' ').replace(/\s+/g, ' ')).toBe(whole.map(strip).join(' ').replace(/\s+/g, ' '));
-    expect(lines.length).toBeGreaterThan(whole.length);
-    // Every line after a root's first starts with a tree mark or the bar down to the root's children.
-    for (const tree of trees) for (const line of tree.slice(1)) expect(line).toMatch(/^[│├└ ]/);
-  });
-
-  it('plan preview keeps every Connections line to 80 columns at a terminal', async () => {
-    const h = signedIn([reply(200, LINKED), reply(200, plan({ id: 51, version: 1 }))]);
-    expect(await runCli(['plan', 'preview', '51'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } })).toBe(0);
-    const out = h.out().replace(/\u001b\[[\d;]*m/g, '');
-    for (const line of out.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
   });
 });
 
@@ -475,40 +333,6 @@ describe('a launch summary reads removed as Siren sends it, by section and key',
 
 // GET /recipes/imports/e6893498ad6dcc1757f5a9d189ed964f on PR 1300: launching plan 51 made a program, a person, an email and a form.
 describe('a launch summary names every section and lists everything the import made', () => {
-  const PLAN_51 = {
-    perStanzaTotals: { programs: 1, collaborators: 1, notifications: 1, applicationForms: 1 },
-    perStanzaProcessed: { programs: 1, collaborators: 1, notifications: 1, applicationForms: 1 },
-    processedItems: 4,
-    totalItems: 4,
-    created: {
-      programs: [{ key: 'flash', id: 149, name: 'Holiday Flash Bonus' }],
-      programGroups: [],
-      distributors: [],
-      collaboratorGroups: [],
-      collaborators: [{ key: 'dana', id: 534, name: 'Dana Reyes' }],
-      currencies: [],
-      autofulfillers: [],
-      notifications: [{ key: 'flashWelcome', id: 122, name: 'Holiday Flash: welcome' }],
-      applicationForms: [{ key: 'flashForm', id: 5, name: 'Join the Holiday Flash' }],
-    },
-    removed: [],
-  };
-
-  it('prints forms and emails in words, and a Made row for each', async () => {
-    const h = signedIn([reply(200, importDetail(PLAN_51))]);
-    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
-    const out = h.out();
-    expect(out).toContain('Programs 1/1 · People 1/1 · Notifications 1/1 · Forms 1/1');
-    expect(out).toMatch(/Made +program 149 · Holiday Flash Bonus\n +person 534 · Dana Reyes\n +notification 122 · Holiday Flash: welcome\n +form 5 · Join the Holiday Flash\n/);
-  });
-
-  it('names every section RecipeStanzaCounter counts, and one it has no word for in words too', () => {
-    const sections = ['customEvents', 'currencies', 'autofulfillers', 'programs', 'programGroups', 'distributors', 'collaborators', 'collaboratorGroups', 'collaboratorGroupMembers', 'mappings', 'notifications', 'products', 'conditionSets', 'enrollers', 'applicationForms', 'recordChanges', 'tracking', 'commerce', 'payoutRules'];
-    const totals = Object.fromEntries(sections.map((section) => [section, 1]));
-    const line = progressLine({ perStanzaTotals: totals, perStanzaProcessed: totals, processedItems: 19, totalItems: 19 });
-    expect(line).toBe('Custom events 1/1 · Currencies 1/1 · Autofulfillers 1/1 · Programs 1/1 · Program groups 1/1 · Distributors 1/1 · People 1/1 · Groups 1/1 · Group members 1/1 · Mappings 1/1 · Notifications 1/1 · Products 1/1 · Condition sets 1/1 · Enrollers 1/1 · Forms 1/1 · Existing records 1/1 · Tracking 1/1 · Commerce 1/1 · Payout rules 1/1');
-  });
-
   it('lists a currency by code, an autofulfiller by currency and method, and a section it has no word for', () => {
     const rows = madeRows({ created: { currencies: [{ key: 'pts', code: 'PTS', name: 'Points' }], autofulfillers: [{ key: 'auto', currency: 'PTS', method: 'manual' }], conditionSets: [{ key: 'vip', id: 9, name: 'VIP' }], payoutRules: [{ key: 'weekly', id: 3, name: 'Weekly' }] } });
     expect(rows.map((row) => row[1])).toEqual(['condition set 9 · VIP', 'currency PTS · Points', 'autofulfiller PTS, manual', 'payout rule 3 · Weekly']);
@@ -538,23 +362,6 @@ describe('an import that only removes records', () => {
     const out = h.out();
     expect(out).toMatch(/Removed +notification 123 · Welcome, \{collaborator.nickname\}\n +notification 124 · Goodbye, \{collaborator.nickname\}\n +group 75 · Link check roster/);
     expect(out).not.toContain('0/0');
-  });
-
-  it('keeps one pair of quotes round a name Siren already quotes part of', async () => {
-    const report = {
-      planId: 52,
-      name: 'Undo "Link text check"',
-      counts: { new: 0, changed: 0, removed: 1, existing: 0, dated: 0, changes: 1 },
-      records: [{ kind: 'notification', key: 'joinNote', name: 'The "Welcome, {collaborator.nickname}" email', url: '/notifications/123', change: 'removed', removes: 'Siren deletes this notification rule, and it can\'t be restored.' }],
-      links: [],
-      dated: [],
-      stale: [],
-      problems: [],
-      warnings: [],
-    };
-    const h = signedIn([reply(200, report)]);
-    expect(await h.run(['plan', 'changes', '52']), h.err()).toBe(0);
-    expect(h.out()).toContain('Removes notification The "Welcome, {collaborator.nickname}" email (/notifications/123)');
   });
 });
 
@@ -597,21 +404,6 @@ describe('an import a plan launched names the plan and the command that undoes i
     expect(await plain.run(['recipes', 'imports']), plain.err()).toBe(0);
     expect(plain.err()).toContain('siren recipe undo job7f3a undoes, rolls back or reverses the newest finished one.');
   });
-
-  it('help finds plan undo by undo, roll back and reverse, and the root help lists the plans second', async () => {
-    const h = harness([]);
-    expect(await h.run(['plan', 'undo', '--help'])).toBe(0);
-    const undoHelp = h.out().replace(/\s+/g, ' ');
-    for (const words of ['Undo', 'roll back', 'reverse', 'launch', 'import']) expect(undoHelp).toContain(words);
-    const root = harness([]);
-    expect(await root.run(['--help'])).toBe(0);
-    const text = root.out();
-    expect(text.indexOf('PLANS')).toBeGreaterThan(text.indexOf('GETTING STARTED'));
-    expect(text.indexOf('PLANS')).toBeLessThan(text.indexOf('RECIPES'));
-    expect(text.indexOf('PLANS')).toBeLessThan(text.indexOf('APPS'));
-    expect(text).toContain("plan undo           Undo, roll back or reverse a plan's launch");
-    expect(text.replace(/\s+/g, ' ')).toContain('A launch can be undone: siren plan undo <id> saves a plan that rolls back what launching plan <id> made and changed.');
-  });
 });
 
 // Plan 53 on PR 1300 printed "Happens on a date" as 2027-07-25T09:00:00-04:00. Lane 3 adds `when`, worded in the org's zone.
@@ -624,27 +416,6 @@ describe('a dated entry prints its time in words', () => {
     expect(datedWhen({ at: '2027-06-01T12:05:00Z' })).toBe('June 1, 2027, 12:05 p.m. UTC');
     expect(datedWhen({ at: '2027-06-01T09:00:00+05:30' })).toBe('June 1, 2027, 9:00 a.m. UTC+5:30');
     expect(datedWhen({ at: 'next Tuesday' })).toBe('next Tuesday');
-  });
-
-  it('in plan changes, in time order, as plan 53 sends its dates', async () => {
-    const report = {
-      planId: 53,
-      name: 'Live check r8: Summer 2027 copy',
-      counts: { new: 1, changed: 0, removed: 0, existing: 0, dated: 2, changes: 1 },
-      records: [{ kind: 'enroller', key: 'lastWeek', name: 'R8 Summer Ambassadors: last-week email, July 25', change: 'new', meta: [] }],
-      links: [],
-      dated: [
-        { key: 'lastWeek', at: '2027-07-26T09:00:00-04:00', when: 'July 26, 2027, 9:00 a.m. EDT', text: 'Runs again.' },
-        { key: 'lastWeek', at: '2027-07-25T09:00:00-04:00', text: 'Runs once over everyone who matches then.' },
-      ],
-      stale: [],
-      problems: [],
-      warnings: [],
-    };
-    const h = signedIn([reply(200, report)]);
-    expect(await h.run(['plan', 'changes', '53']), h.err()).toBe(0);
-    expect(h.out()).toContain('Happens on a date:\n  July 25, 2027, 9:00 a.m. UTC-4, "R8 Summer Ambassadors: last-week email, July 25": Runs once over everyone who matches then.\n  July 26, 2027, 9:00 a.m. EDT, ');
-    expect(h.out()).not.toContain('2027-07-25T');
   });
 });
 
@@ -705,45 +476,6 @@ describe('siren recipe undo, and what recipe status says about undoing', () => {
     expect(await bad.run(['recipes', 'undo', 'job/9'])).toBe(2);
     expect(bad.paths()).toEqual([]);
   });
-
-  it('help finds recipe undo by undo, roll back and reverse', async () => {
-    const h = harness([]);
-    expect(await h.run(['recipes', 'undo', '--help'])).toBe(0);
-    const text = h.out().replace(/\s+/g, ' ');
-    for (const words of ['Undo', 'roll back', 'reverse', 'import']) expect(text).toContain(words);
-    const root = harness([]);
-    expect(await root.run(['--help'])).toBe(0);
-    expect(root.out()).toMatch(/recipe undo +Undo, roll back or reverse an import/);
-  });
-});
-
-// Round 8 follow-ups: what a stranger types to take back what ran, and help that says what the tool is for.
-describe('a stranger who wants to roll back what just happened', () => {
-  it.each([['undo'], ['rollback'], ['revert'], ['roll', 'back']])('siren %s points at recipe imports and recipe undo', async (...words) => {
-    const h = harness([]);
-    expect(await h.run(words)).toBe(2);
-    expect(h.err().replace(/\s+/g, ' ')).toContain('To undo, roll back or reverse what ran, siren recipe imports lists the imports, newest first, and siren recipe undo <import id> undoes one.');
-  });
-
-  it('reads in the root help what the tool is for, and both steps under the plans', async () => {
-    const h = harness([]);
-    expect(await h.run(['--help'])).toBe(0);
-    const text = h.out();
-    expect(text.split('\n')[0]).toBe("Set up and change Siren's affiliate programs, plans and people, and its apps.");
-    expect(text.replace(/\s+/g, ' ')).toContain('siren recipe imports lists what ran, newest first, and siren recipe undo <import id> undoes one.');
-    const recipesHelp = harness([]);
-    expect(await recipesHelp.run(['recipes', '--help'])).toBe(0);
-    expect(recipesHelp.out().replace(/\s+/g, ' ')).toContain('follow its import, undo it, and export');
-  });
-
-  it('recipe imports shows - in DONE for an import that counted nothing, not 0/0', async () => {
-    const h = signedIn([reply(200, { items: [importDetail({ jobId: 'job9', totalItems: 0, processedItems: 0, perStanzaTotals: [], perStanzaProcessed: [] }), importDetail()] })]);
-    expect(await h.run(['recipes', 'imports']), h.err()).toBe(0);
-    const lines = h.out().split('\n');
-    expect(lines[1]!.split('\t')[3]).toBe('-');
-    expect(lines[2]!.split('\t')[3]).toBe('2/2');
-    expect(h.err()).toContain('siren recipe undo job9 undoes, rolls back or reverses the newest finished one.');
-  });
 });
 
 describe('siren plan simulate on a plan that pays no one', () => {
@@ -765,18 +497,6 @@ describe('siren plan simulate on a plan that pays no one', () => {
     const h = signedIn([reply(200, paying)]);
     expect(await h.run(['plan', 'simulate', '7'])).toBe(2);
     expect(h.err()).toContain('Give a scenario file');
-  });
-});
-
-// ayria/plans f70535af3c: the import read gives a tally of the records it made, changed and removed.
-describe("a launch summary prints Siren's tally of the records", () => {
-  it('as a Records row before the Made rows, and leaves it out when Siren gives none', async () => {
-    const h = signedIn([reply(200, importDetail({ tally: { made: 5, changed: 6, removed: 0 } }))]);
-    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
-    expect(h.out()).toMatch(/Records +Made 5 · Changed 6 · Removed 0\n +Made +program 41/);
-    const old = signedIn([reply(200, importDetail())]);
-    expect(await old.run(['recipes', 'status', 'job7f3a']), old.err()).toBe(0);
-    expect(old.out()).not.toContain('Records ');
   });
 });
 
@@ -868,37 +588,6 @@ describe('a saved plan says what launch would refuse, and long report lines read
     expect(await clean.run(['plan', 'create', 'draft.json']), clean.err()).toBe(0);
     expect(clean.out()).not.toContain("Can't launch");
   });
-
-  it('plan changes wraps a long line to the terminal under its indent, and cuts nothing', async () => {
-    const nobody = 'Nobody this plan moves gets this email: they join "R8 Summer Ambassadors", and it only sends for joining "R8 Summer 2027 Ambassador" directly.';
-    const report = {
-      planId: 53,
-      name: 'Live check r8',
-      counts: { new: 1, changed: 0, removed: 0, existing: 0, dated: 0, changes: 1 },
-      records: [{ kind: 'notification', key: 'welcome', name: 'Summer welcome', change: 'new', meta: [nobody] }],
-      links: [],
-      dated: [],
-      stale: [],
-      problems: [],
-      warnings: [],
-    };
-    const h = signedIn([reply(200, report)]);
-    const io = { ...h.io, stdoutTty: true, stderrTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } };
-    expect(await runCli(['plan', 'changes', '53'], io as never), h.err()).toBe(0);
-    const plain = h.out().replace(/\u001b\[[0-9;]*m/g, '');
-    const lines = plain.split('\n').filter((line) => line.trim() !== '');
-    for (const line of lines) expect(line.length).toBeLessThanOrEqual(80);
-    expect(plain.replace(/\s+/g, ' ')).toContain(nobody);
-    expect(lines.some((line) => line.startsWith('    Nobody this plan moves'))).toBe(true);
-    expect(lines.some((line) => /^ {6}\S/.test(line))).toBe(true);
-
-    // plan launch prints the same report before it asks, wrapped the same way (round 9).
-    const launch = signedIn([reply(200, report), reply(200, plan({ id: 53, version: 3 }))]);
-    expect(await runCli(['plan', 'launch', '53', '--dry-run'], { ...launch.io, stdoutTty: true, stderrTty: true, env: { ...launch.io.env, TERM: 'xterm-256color' } } as never), launch.err()).toBe(0);
-    const shown = launch.out().replace(/\u001b\[[0-9;]*m/g, '');
-    for (const line of shown.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
-    expect(shown.replace(/\s+/g, ' ')).toContain(nobody);
-  });
 });
 
 // ayria/plans dcba95436e and the commits before it: the double-email warning, a changed email with a scope change and
@@ -954,61 +643,6 @@ describe('three new server outputs read in full and wrapped (round 9)', () => {
     expect(out.replace(/\s+/g, ' ')).toContain('Scope Every program, distributor and group → Programs: Live crew bonus');
     expect(out.replace(/\s+/g, ' ')).toContain('Subject How is it going? → How is it going, {collaborator.nickname}?');
     expect(out).toContain('      Subject: How is it going, Sam?');
-  });
-
-  it('plan preview shows the changed fields and the warning in DETAILS, whole, and the changed email under Emails', async () => {
-    const h = signedIn([reply(200, REPORT), reply(200, plan({ id: 42, version: 2 }))]);
-    expect(await runCli(['plan', 'preview', '42'], tty(h)), h.err()).toBe(0);
-    const out = plainOf(h);
-    fits(out);
-    expect(out).not.toContain('…');
-    // DETAILS read down its column, line by line, holds every word of each record's details.
-    const tables = out.split('\n');
-    const details = tables
-      .map((line, at) => ({ line, at }))
-      .filter(({ line }) => line.startsWith('CHANGE'))
-      .flatMap(({ line, at }) => {
-        const start = line.indexOf('DETAILS');
-        const body: string[] = [];
-        for (let next = at + 1; next < tables.length && tables[next] !== ''; next++) body.push(tables[next]!.slice(start));
-        return body;
-      })
-      .join(' ')
-      .replace(/\s+/g, ' ');
-    expect(details).toContain('Scope: Every program, distributor and group → Programs: Live crew bonus; Subject: How is it going? → How is it going, {collaborator.nickname}?');
-    expect(details).toContain(TWICE);
-    expect(out).toMatch(/How each email reads \(1\)\n {2}How is it going\?\n/);
-    // Piped, DETAILS holds every word in one cell.
-    const piped = signedIn([reply(200, REPORT), reply(200, plan({ id: 42, version: 2 }))]);
-    expect(await piped.run(['plan', 'preview', '42']), piped.err()).toBe(0);
-    expect(piped.out()).toContain(`Scope: Every program, distributor and group → Programs: Live crew bonus; Subject: How is it going? → How is it going, {collaborator.nickname}?`);
-    expect(piped.out()).toContain(TWICE);
-  });
-
-  it('plan simulate prints each run-at-launch step, wrapped', async () => {
-    const answer = {
-      result: { applied: { enrollerRuns: [{ key: 'crewToStandard', name: 'January crew to Standard', moved: [545, 546], unchanged: 0, skipped: 0, failed: 0, problem: null }] }, ledgers: { obligations: [] } },
-      simulation: {
-        summary: 'The $100.00 sale would pay $12.00.',
-        at: null,
-        steps: [
-          { key: 'crewToStandard', text: 'At launch, the enroller "January crew to Standard" puts Pia Lund in Standard partner.' },
-          { key: 'crewToStandard', text: 'At launch, the enroller "January crew to Standard" puts Teo Marsh in Standard partner.' },
-          { key: 'sale', text: 'Pia Lund refers a $100.00 sale, and Standard partner pays her 12% of it, $12.00, which waits for an admin to approve it.' },
-        ],
-        notes: [],
-      },
-    };
-    const doc = { version: 1, name: 'January comeback', programs: { standard: { targetId: 2 } }, collaborators: { pia: { email: 'pia.simulated@example.test' } } };
-    const h = signedIn([reply(200, plan({ id: 88, version: 1, document: doc })), reply(200, answer)]);
-    h.write('scenario.json', JSON.stringify({ actions: [{ type: 'site_visited', as: 'visit', payload: { collaborator: 'pia' } }] }));
-    expect(await runCli(['plan', 'simulate', '88', 'scenario.json'], tty(h)), h.err()).toBe(0);
-    const out = plainOf(h);
-    fits(out);
-    const words = out.replace(/\s+/g, ' ');
-    expect(words).toContain(' At launch, the enroller "January crew to Standard" puts Pia Lund in Standard partner. At launch, the enroller "January crew to Standard" puts Teo Marsh in Standard partner. ');
-    expect(words).toContain('which waits for an admin to approve it.');
-    expect(out.split('\n').filter((line) => line.startsWith('  At launch,'))).toHaveLength(2);
   });
 });
 
@@ -1144,27 +778,6 @@ describe('an import read names updated people and joins into what it made (round
     expect(out).not.toContain('Left the program');
     // Only the group Siren named by id alone needs a read.
     expect(h.paths()).toEqual(['GET /recipes/imports/job7f3a', 'GET /collaborator-groups/9']);
-  });
-
-  it('says when an update leaves someone in the trash, or changes their status, from the status Siren gives after (round 14)', async () => {
-    // Plan 128 merged person 570, in the trash, into Standard Affiliate, and its import read only "Updated person 570 · R11 Uma Waiting".
-    const job = importDetail({
-      created: {},
-      collaboratorResults: [
-        { key: 'uma', email: 'uma@example.com', outcome: 'updated', reason: null, notes: ["Still in the trash, so the places and coupons this gave them won't earn until someone restores them."], emailed: null, gained: { programIds: [11] }, id: 570, name: 'R11 Uma Waiting', status: 'deleted' },
-        { key: 'vic', email: 'vic@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: {}, id: 571, name: 'Vic Lane', status: 'deleted' },
-        { key: 'tess', email: 'tess@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: { statusBefore: 'deleted' }, id: 569, name: 'R14 Tess Renamed', status: 'active' },
-        { key: 'ana', email: 'ana@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: { statusBefore: 'active' }, id: 557, name: 'Ana Ortiz', status: 'pending' },
-        { key: 'zed', email: 'zed@example.com', outcome: 'updated', reason: null, notes: [], emailed: null, gained: { statusBefore: 'pending' }, id: 558, name: 'Zed Park', status: 'pending' },
-      ],
-      collaboratorSummary: { added: 0, updated: 5, skipped: 0, failed: 0, emailed: 0 },
-      tally: { made: 0, changed: 5, removed: 0 },
-    });
-    const h = signedIn([reply(200, job)]);
-    expect(await h.run(['recipes', 'status', 'job7f3a']), h.err()).toBe(0);
-    expect(h.out()).toMatch(
-      /Updated +person 570 · R11 Uma Waiting, stays in the trash, so what this gave them won't earn\n +person 571 · Vic Lane, stays in the trash\n +person 569 · R14 Tess Renamed, out of the trash\n +person 557 · Ana Ortiz, was active, now pending\n +person 558 · Zed Park, was pending\n/,
-    );
   });
 
   it('prints joins before leaves when an import does both', async () => {

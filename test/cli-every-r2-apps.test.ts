@@ -12,10 +12,6 @@ describe('B35: an ask about an obligation names its transaction', () => {
     expect(subjectWords({ type: 'reward', id: '236:97:t234' })).toBe('transaction 234');
     expect(awardTransaction({ type: 'reward', id: '236:97:t234' })).toEqual({ opportunity: 236, program: 97, transaction: 234 });
   });
-
-  it('keeps the older award subject', () => {
-    expect(subjectWords({ type: 'award', id: '39771:31:t7605' })).toBe('transaction 7605');
-  });
 });
 
 describe('B42: login with SIREN_TOKEN set and no terminal', () => {

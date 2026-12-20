@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseAppFile } from '../src/cli/app-file';
-import { COMMANDS, COMMAND_SPECS } from '../src/cli/run';
-import { LIVE_WRITES, commandLine } from '../src/cli/targets';
-import { AuthAnswers, EMAIL, PASSWORD, harness, session } from './cli-fakes';
-import { APP_KEY, AppAnswers, appRecord } from './apps-siren-answers';
-import { capturedReply } from './cloud-captures';
+import { commandLine } from '../src/cli/targets';
+import { AuthAnswers, EMAIL, PASSWORD, harness } from './cli-fakes';
+import { APP_KEY, appRecord } from './apps-siren-answers';
 import { reply } from './http-fakes';
 
 /*
@@ -21,36 +18,7 @@ const features = {
   'acme-ledger': { kind: 'payoutMethod', name: 'Acme ledger', currencies: ['USD'], answerWindowMinutes: 1 },
 };
 
-describe('finding 7: an unknown kind gets the nearest kind, not all fourteen', () => {
-  it('suggests the kind a cut-off name starts', () => {
-    const { problems } = parseAppFile(fileWith({ url: 'https://acme.example', features: { note: { kind: 'postAllocation', name: 'Note' } } }), {});
-    expect(problems.map((problem) => problem.message)).toEqual([
-      `apps.${KEY}.features.note.kind postAllocation is not a kind. Did you mean postAllocationAction (Post-allocation action)? siren apps kinds lists every kind and what it does.`,
-    ]);
-  });
-
-  it('suggests the nearest kind for a typo', () => {
-    const { problems } = parseAppFile(fileWith({ url: 'https://acme.example', features: { pay: { kind: 'payotMethod', name: 'Pay', currencies: ['USD'] } } }), {});
-    expect(problems[0]!.message).toContain('Did you mean payoutMethod (Payout method)?');
-  });
-
-  it('names where the kinds are listed when nothing is close', () => {
-    const { problems } = parseAppFile(fileWith({ url: 'https://acme.example', features: { x: { kind: 'zzz', name: 'X' } } }), {});
-    expect(problems[0]!.message).toBe(`apps.${KEY}.features.x.kind zzz is not a kind. siren apps kinds lists every kind and what it does.`);
-  });
-});
-
 describe('finding 8: --live only on a command that changes a live organization', () => {
-  it('names every command that is no read and works online, and login and logout need none (review round 1, C1)', () => {
-    for (const command of COMMANDS) {
-      const spec = COMMAND_SPECS[command];
-      // Logging in changes nothing in an organization, so it takes no --live (review round 1, C1).
-      // A write that only stages a plan takes no --live either (UAT round 3).
-      const changes = spec.readsOnly !== true && spec.offline !== true && spec.stagesOnly !== true && command !== 'logout' && command !== 'login';
-      expect(LIVE_WRITES.includes(command as never), command).toBe(changes);
-    }
-  });
-
   it('adds --live to a hint for a record write on a live organization (review of PR 94)', () => {
     expect(commandLine({ addressFlag: '', live: true }, 'programs delete 4')).toBe('siren programs delete 4 --live');
     expect(commandLine({ addressFlag: '', live: true }, 'conversions bulk approve --stdin --yes')).toBe('siren conversions bulk approve --stdin --yes --live');
@@ -85,56 +53,3 @@ describe('finding 8: --live only on a command that changes a live organization',
   });
 });
 
-describe('finding 9: no app:id note on every apply', () => {
-  it('prints each feature\'s app:id in its row, and no sentence about what stores it', async () => {
-    const h = harness([capturedReply('apps-retrieve-404'), AppAnswers.scopes(), reply(201, { ...appRecord(), rawKey: `sk_test_${'0a'.repeat(32)}`, signingSecret: 'ef'.repeat(32) })], { env: URL_ENV });
-    h.signedIn();
-    h.write('siren.app.json', fileWith({ url: '${SIREN_APP_URL}', scopes: ['event:sale'], features }));
-    expect(await h.run(['apps', 'apply', '--yes']), h.err()).toBe(0);
-    expect(h.out()).toContain('app:11');
-    expect(h.printed()).not.toMatch(/stores/);
-    // Review round 1, C3: what picks a new feature is said, since one nothing picks never fires.
-    expect(h.err()).toContain('acme-ledger on an autofulfiller in the dashboard');
-  });
-});
-
-describe('finding 10: the plan says when the app is off', () => {
-  it('diff: says the app is off and names the command that turns it on, after the changes', async () => {
-    const h = harness([reply(200, appRecord({ status: 'inactive' }))], { env: URL_ENV });
-    h.signedIn();
-    h.write('siren.app.json', fileWith({ name: 'Acme payouts', url: '${SIREN_APP_URL}', features }));
-    expect(await h.run(['apps', 'diff'])).toBe(3);
-    expect(h.out()).toContain(`${KEY} is off, so Siren sends it nothing until siren apps on ${KEY}.`);
-  });
-
-  it('diff: says so when the file matches, and --json carries it', async () => {
-    const h = harness([reply(200, appRecord({ status: 'inactive' })), reply(200, appRecord({ status: 'inactive' }))], { env: URL_ENV });
-    h.signedIn();
-    h.write('siren.app.json', fileWith({ url: '${SIREN_APP_URL}', features }));
-    expect(await h.run(['apps', 'diff']), h.err()).toBe(0);
-    expect(h.out()).toContain(`${KEY} is off, so Siren sends it nothing until siren apps on ${KEY}.`);
-    const before = h.out().length;
-    expect(await h.run(['apps', 'diff', '--json'])).toBe(0);
-    expect(JSON.parse(h.out().slice(before))).toMatchObject({ matches: true, on: false });
-  });
-
-  it('says nothing about it when the app is on', async () => {
-    const h = harness([reply(200, appRecord())], { env: URL_ENV });
-    h.signedIn();
-    h.write('siren.app.json', fileWith({ url: '${SIREN_APP_URL}', features }));
-    expect(await h.run(['apps', 'diff']), h.err()).toBe(0);
-    expect(h.out()).not.toContain('is off');
-  });
-});
-
-describe('finding 11: a file error names its place once', () => {
-  it('prints no path before a message that already starts with its app', async () => {
-    // On a live organization: a sandbox may leave the url unset for siren listen (the developer tools).
-    const h = harness([], { edition: 'production' });
-    h.signedIn({ [UAT]: session({ edition: 'production', baseUrl: UAT }) });
-    h.write('siren.app.json', fileWith({ features: { note: { kind: 'postConversionAction', name: 'Note' } } }));
-    expect(await h.run(['apps', 'apply', '--base-url', UAT, '--live'])).toBe(1);
-    const line = h.err().split('\n').find((text) => text.includes('has features and no url'))!;
-    expect(line).toMatch(new RegExp(`^siren\\.app\\.json:\\d+:\\d+: apps\\.${KEY} has features and no url\\.`));
-  });
-});

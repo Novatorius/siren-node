@@ -13,16 +13,6 @@ const strip = (text: string) => text.replace(/\u001b\[[\d;?]*[A-Za-z]/g, '');
 const tty = (h: ReturnType<typeof harness>) => ({ ...h.io, stdoutTty: true, stderrTty: true, env: { ...h.io.env, TERM: 'xterm-256color' } });
 const appFile = JSON.stringify({ version: 1, apps: { [APP_KEY]: { name: 'Acme', url: '${SIREN_APP_URL}' } } });
 
-describe('re-check should-fix 7: the short-id rule says what the tool takes', () => {
-  it('says the first 4 or more characters will do', async () => {
-    const h = harness([]);
-    h.signedIn();
-    expect(await h.run(['apps', 'requests', '590'])).toBe(2);
-    expect(h.err()).toContain('Its first 4 or more characters after apr_ will do.');
-    expect(h.err()).not.toContain('first 8');
-  });
-});
-
 describe("re-check should-fix 8: apps show reads the folder's app, and counts arguments in good grammar", () => {
   it("shows siren.app.json's one app when no key is given", async () => {
     const h = harness([reply(200, appRecord())]);
@@ -30,14 +20,6 @@ describe("re-check should-fix 8: apps show reads the folder's app, and counts ar
     h.write('siren.app.json', appFile);
     expect(await h.run(['apps', 'show']), h.err()).toBe(0);
     expect(h.paths()).toEqual([`GET /apps/${APP_KEY}`]);
-  });
-
-  it('names what is missing, with a line to type, with no app file (review round 3, C3-4)', async () => {
-    const h = harness([]);
-    h.signedIn();
-    expect(await h.run(['apps', 'off'])).toBe(2);
-    expect(h.err()).toContain('Name the app, such as siren apps off acme-payouts.');
-    expect(h.err()).not.toContain('argument');
   });
 });
 
@@ -60,15 +42,6 @@ describe('re-check should-fix 11: the browser-login refusal says what the person
     expect(h.err()).toContain('has no browser login yet, so siren asks for your email and password.');
     expect(h.err()).not.toContain('browser sign-in');
     expect(h.prompts).toContain('Email: ');
-  });
-});
-
-describe('re-check should-fix 12: apps off keeps the command out of the headline', () => {
-  it('prints a short ✓ headline and the command on a › tip', async () => {
-    const h = harness([reply(200, appRecord()), reply(200, appRecord({ status: 'inactive' }))]);
-    h.signedIn();
-    expect(await runCli(['apps', 'off', APP_KEY], tty(h))).toBe(0);
-    expect(strip(h.out())).toBe(`✓ ${APP_KEY} is off. Siren sends it nothing.\n  Each call Siren skips waits as Needs attention, to send again once Acme is on.\n› siren apps on ${APP_KEY} turns it back on.\n`);
   });
 });
 

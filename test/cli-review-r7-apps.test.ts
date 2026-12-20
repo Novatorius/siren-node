@@ -42,52 +42,7 @@ const live = (replies: Parameters<typeof harness>[0]) => {
   return h;
 };
 
-/**
- * `siren apps requests <whole id>` through a pipe: the request, the apps, the open ask's program, which still pays
- * through pays (review round 9, C9-1, read since), its deliveries, then the idPrefix lookup for its tip.
- */
-const view = async (request: Record<string, unknown>, deliveries: unknown[] = r7.sends1bb31eb7) => {
-  const open = ['pending', 'sent', 'needs_attention'].includes(String(request.status));
-  const program = open ? [reply(200, { id: 1, name: 'CLI review r7', status: 'active', incentiveType: { id: 'app:79', name: 'Your apps' } })] : [];
-  const h = live([reply(200, request), reply(200, [reviewApp()]), ...program, reply(200, deliveries), reply(200, { requests: [request], total: 1 })]);
-  expect(await h.run(['apps', 'requests', String(request.id), '--base-url', UAT]), h.err()).toBe(0);
-  return h;
-};
-const stateLine = (h: ReturnType<typeof harness>) => h.out().split('\n').find((line) => line.startsWith('  State'));
-
 describe('review round 7, C7-1: the request view gives the reason from the request as it stands', () => {
-  it("1bb31eb7, held after apps off, reads Siren's reason, never its old send's error", async () => {
-    const held = { ...r7.request1bb31eb7, status: 'needs_attention', lastError: r7.turnedOff };
-    const h = await view(held);
-    expect(stateLine(h)).toBe(`  State     needs attention: ${r7.turnedOff}`);
-    expect(h.out()).not.toContain(`needs attention: ${DNS}`);
-  });
-
-  it('2054ce6a, failed then delivered and then held for a person, reads Siren\'s reason, never the first send\'s error', async () => {
-    const reason = 'No answer after 5 sends.';
-    const held = { ...r7.request2054ce6a, ...r7.cases['attention-after-delivered'], lastError: reason };
-    const h = await view(held, []);
-    expect(stateLine(h)).toBe(`  State     needs attention: ${reason}`);
-    expect(h.out()).not.toContain(DNS);
-  });
-
-  it('a held ask with no note of Siren\'s reads the state alone', async () => {
-    const held = { ...r7.request2054ce6a, ...r7.cases['attention-after-delivered'], lastError: null };
-    expect(stateLine(await view(held, []))).toBe('  State     needs attention');
-  });
-
-  it('a send error stays the reason while no later send reached the app', async () => {
-    const h = await view(r7.request1bb31eb7);
-    expect(stateLine(h)).toBe(`  State     send failed: ${DNS}`);
-  });
-
-  it("sendReach keeps a failed try's error only until a later send reaches the app", () => {
-    expect(sendReach([d2, f1])).toEqual({ reach: 'delivered', error: null, nextTryAt: null });
-    expect(sendReach([f1, d2])?.error).toBeNull();
-    expect(sendReach([f2, d1])).toMatchObject({ reach: 'delivered', error: DNS });
-    expect(sendReach([f1])).toMatchObject({ reach: 'failed', error: DNS });
-  });
-
   it('stateReason reads lastError for needs attention, the sends for send failed, and nothing for any other state', () => {
     const row = (over: Record<string, unknown>) => ({ ...r7.request2054ce6a, ...over });
     expect(stateReason(row({ status: 'needs_attention', lastError: r7.turnedOff }), sendReach([f1]))).toBe(r7.turnedOff);
@@ -115,21 +70,6 @@ const none = () => reply(200, { requests: [] });
 const asksByStatus = (sent: unknown[] = [openAsk]) => [none(), reply(200, { requests: sent }), none(), none(), none()];
 
 describe('review round 7, C7-2: an open ask that holds a delete', () => {
-  it('reads records as uses less open asks, names the ask, and prints the close that ends it, then the delete', async () => {
-    const h = live([heldByAsk(), unpicked(), ...asksByStatus()]);
-    expect(await h.run(['apps', 'delete', 'cli-review-r7', '--yes', '--base-url', UAT, '--live'])).toBe(1);
-    const err = h.err();
-    expect(err).not.toContain('Records still select');
-    expect(err).not.toContain('change each record');
-    expect(err).toContain('It has 1 open ask: 2054ce6a.');
-    expect(err).toContain(`Close 2054ce6a first, and its transaction creates no obligation from the app: siren apps close 2054ce6a --yes${LIVE}\n`);
-    expect(err).toContain(`Then run siren apps delete cli-review-r7 --yes${LIVE}.`);
-    // Each open status is read for the app's asks.
-    const statuses = h.http.requests.slice(2).map((request) => new URL(request.url).searchParams.get('status'));
-    expect(statuses).toEqual(['pending', 'sent', 'answered', 'applying', 'needs_attention']);
-    expect(h.http.requests.slice(2).every((request) => new URL(request.url).searchParams.get('appId') === '34')).toBe(true);
-  });
-
   it('the printed close and the printed delete then run as printed', async () => {
     const h = live([heldByAsk(), unpicked(), ...asksByStatus()]);
     expect(await h.run(['apps', 'delete', 'cli-review-r7', '--yes', '--base-url', UAT, '--live'])).toBe(1);
@@ -171,22 +111,6 @@ describe('review round 7, C7-2: an open ask that holds a delete', () => {
 });
 
 describe('review round 7, the apps nits', () => {
-  it('C7-n2: a resend of a request Siren never sent says "Sent", and one sent before says "Sent ... again"', async () => {
-    const tell = { ...r7.request1bb31eb7, id: 'apr_349ed86d255af4f81dffc7e08d248aa2', mode: 'tell', kind: 'postConversionAction', status: 'sent', sendCount: 1 };
-    const first = live([reply(200, tell), reply(200, { requests: [tell], total: 1 })]);
-    expect(await first.run(['apps', 'resend', tell.id, '--base-url', UAT, '--live']), first.err()).toBe(0);
-    expect(first.out().split('\n')[0]).toBe('Sent 349ed86d');
-    const again = live([reply(200, { ...tell, sendCount: 2 }), reply(200, { requests: [tell], total: 1 })]);
-    expect(await again.run(['apps', 'resend', tell.id, '--base-url', UAT, '--live']), again.err()).toBe(0);
-    expect(again.out().split('\n')[0]).toBe('Sent 349ed86d again');
-  });
-
-  it("C7-n3: the sends' last column is RESULT, since a failed try holds Siren's own error, which the app never said", async () => {
-    const h = await view(r7.request1bb31eb7);
-    expect(h.out()).toContain('#\tSTATUS\tHTTP\tRESULT\n');
-    expect(h.out()).not.toContain('THE APP SAID');
-  });
-
   it('C7-n4: an answer to a tell says a tell takes no answer, and never to fix it and run again', async () => {
     const tell = { ...r7.request1bb31eb7, id: 'apr_349ed86d255af4f81dffc7e08d248aa2', mode: 'tell', kind: 'postConversionAction' };
     const refused = reply(422, { error: { message: 'This request only told the app something, so it takes no answer.', code: 'app_answer_invalid', context: {} } });

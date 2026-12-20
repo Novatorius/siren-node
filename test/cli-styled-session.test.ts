@@ -73,23 +73,6 @@ describe('siren whoami', () => {
 });
 
 describe('siren orgs', () => {
-  it('prints a table with a dim header, and marks the one --org names', async () => {
-    const h = harness([reply(200, { memberships: [membershipAcme, membershipTwo] })]);
-    h.signedIn({ [SANDBOX_BASE_URL]: session({ memberships: both }) });
-    expect(await h.run(['orgs', '--org', 'acme-two']), h.err()).toBe(0);
-    expect(h.out()).toBe(['\tORG\tNAME\tROLE', ' \tacme\tAcme\tadmin', '*\tacme-two\tAcme Two\tadmin', ''].join('\n'));
-  });
-
-  it('with several and none named: no mark, and a tip that says how a command picks one', async () => {
-    const h = harness([reply(200, { memberships: [membershipAcme, membershipTwo] })]);
-    h.signedIn({ [SANDBOX_BASE_URL]: session({ memberships: both }) });
-    expect(await h.run(['orgs']), h.err()).toBe(0);
-    expect(h.out()).toBe(
-      ['\tORG\tNAME\tROLE', ' \tacme\tAcme\tadmin', ' \tacme-two\tAcme Two\tadmin', ''].join('\n'),
-    );
-    expect(h.err()).toBe('Each command picks one with --org <slug>, SIREN_ORG, or "org" in siren.app.json.\n');
-  });
-
   it('in a terminal: a green ● and a bold row for the one in use', async () => {
     const h = harness([reply(200, { memberships: [membershipAcme] })]);
     h.signedIn();

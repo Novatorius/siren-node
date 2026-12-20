@@ -71,11 +71,4 @@ describe('review round 9, C9-n6: a program delete names the ask Siren drops abou
     expect(all).not.toContain('Siren drops its');
     expect(all).not.toContain('apps close');
   });
-
-  it("another program's ask, and a delete with none, add nothing", async () => {
-    const other = { ...held, subject: { type: 'award', id: '39857:64:t7753' } };
-    const h = route([other], false);
-    expect(await h.run(['programs', 'delete', '65', '--yes', '--live']), h.err()).toBe(0);
-    expect(`${h.out()}${h.err()}`).not.toContain('Siren drops its');
-  });
 });

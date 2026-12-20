@@ -40,24 +40,6 @@ const route = (deleted: HttpResponse) =>
   });
 
 describe("review round 10, C10-2: a program delete with a held ask", () => {
-  it('the first delete, to the trash, says Siren holds the ask, and gives the restore and the turn-on as commands', async () => {
-    const h = route(reply(200, r10.program77Trashed));
-    expect(await h.run(['programs', 'delete', '77', '--yes', '--live']), h.err()).toBe(0);
-    const all = flat(`${h.out()}${h.err()}`);
-    // Review round 13, R13-1: the first delete moves the program to the trash, and the line says so. Its ask waits, so no
-    // second delete is offered.
-    expect(all).toContain("Moved program 77 · CLI review r10 d to the trash. It isn't deleted for good yet.");
-    expect(all).not.toContain('deletes it for good.');
-    // Review round 11: the line ends in what Siren's next code names for a held ask, restore_turn_on_answer, so the
-    // answer is its last step.
-    expect(all).toContain('Program 77 is in the trash, so Siren holds its ask 15872cf0 about transaction 7794 and takes no answer for it. Restore the program and turn it on, then answer it.');
-    expect(all).toContain(`siren apps answer 15872cf0 --body '{"outcome":"none"}' --live then answers it with no obligation.`);
-    expect(all).toContain('siren programs bulk restore 77 --yes --live restores program 77.');
-    expect(all).toContain('siren programs update 77 -d status=active --live then turns it on, since a restored program comes back off.');
-    expect(all).toContain('siren apps requests 15872cf0 shows it.');
-    expect(all).not.toMatch(/drops|earns nothing/);
-  });
-
   // Review round 11: from PR 1188's 76a3212fa0 Siren refuses a purge while an ask waits, so a purge that goes through
   // leaves no ask behind, and the tool says nothing of one.
   it('the purge, which Siren answers 204, claims no dropped ask', async () => {

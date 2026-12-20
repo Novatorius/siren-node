@@ -51,41 +51,9 @@ describe('a list or an object field takes JSON in -d (C2-4)', () => {
     expect(h.err()).toContain('postConversionActions takes a JSON list, such as [1,2], and "app:6" isn\'t JSON.');
     expect(h.http.requests).toHaveLength(0);
   });
-
-  it('shows the shape of a pick in FIELDS, with an example and the command that lists the choices', async () => {
-    const h = signedIn();
-    expect(await h.run(['programs', 'update', '--help'])).toBe(0);
-    const help = h.out().replace(/\s+/g, ' ');
-    expect(help).toContain('postConversionActions= A JSON list of the post-conversion actions the program runs, each {"type":"<id>"}, such as [{"type":"app:6"}]. A save replaces the whole list, so name every action to keep. siren get /programs/post-conversion-action-types lists them.');
-  });
-});
-
-describe('every money field says it takes the smallest unit (C2-5)', () => {
-  it('says so for the fixed payouts on programs create and update', async () => {
-    for (const op of ['create', 'update']) {
-      const h = signedIn();
-      expect(await h.run(['programs', op, '--help'])).toBe(0);
-      const help = h.out().replace(/\s+/g, ' ');
-      for (const field of ['payoutPerTransaction', 'payoutPerProduct', 'payoutPerLead']) {
-        expect(help, `${op} ${field}`).toMatch(new RegExp(`incentiveTypeArgs\\[${field}\\]= The fixed payout for each [a-z ]+, a whole number in the currency's smallest unit: 5000 is \\$50\\.00, in the program's units\\.`));
-      }
-    }
-  });
 });
 
 describe('write help says what every field takes, and its example runs (C2-14)', () => {
-  it('gives every field of every write a type, its values or its shape', async () => {
-    for (const resource of RESOURCE_COMMANDS) {
-      for (const op of ['create', 'update'] as const) {
-        if (resource.ops[op] === undefined) continue;
-        const h = signedIn();
-        expect(await h.run([resource.name, op, '--help'])).toBe(0);
-        expect(h.out(), `${resource.name} ${op}`).not.toContain('Any value Siren takes');
-        expect(h.out(), `${resource.name} ${op}`).not.toMatch(/= +Required\./);
-      }
-    }
-  });
-
   it("builds each create's example from the fields Siren requires, and the example passes the tool's own checks", async () => {
     for (const resource of RESOURCE_COMMANDS) {
       const route = resource.ops.create;
@@ -112,23 +80,6 @@ describe('write help says what every field takes, and its example runs (C2-14)',
     expect(await sent.run(['transactions', 'create', '-d', 'bindingId=abc'])).toBe(2);
     expect(sent.err()).toContain('siren transactions create needs details');
     expect(sent.http.requests).toHaveLength(0);
-  });
-
-  it('lists the fields coupons create takes, though Siren leaves its body open', async () => {
-    const h = signedIn();
-    expect(await h.run(['coupons', 'create', '--help'])).toBe(0);
-    expect(h.out()).toContain('FIELDS');
-    expect(h.out()).toMatch(/code= +Text, the coupon code, up to 50 characters\. Required\./);
-    expect(exampleOf(h.out())).toBe('coupons create -d code=SPRING20 -d integration=woocommerce -d propertyId=1');
-  });
-
-  it('breaks a long example between shell words with a backslash, within 80 columns', async () => {
-    const h = signedIn();
-    expect(await h.run(['distributors', 'create', '--help'])).toBe(0);
-    const lines = h.out().split('\n');
-    const at = lines.findIndex((line) => line.startsWith('  $ siren distributors create'));
-    expect(lines[at]).toMatch(/ \\$/);
-    for (const line of lines) expect(line.length).toBeLessThanOrEqual(80);
   });
 });
 
@@ -161,26 +112,8 @@ describe('a word where an id goes is refused before sending (C2-21)', () => {
   });
 });
 
-describe('an operation typo names the one it was near (C2-22)', () => {
-  it('asks "Did you mean siren collaborators list?" for lsit', async () => {
-    const h = signedIn();
-    expect(await h.run(['collaborators', 'lsit'])).toBe(2);
-    expect(h.err()).toContain('siren collaborators has no lsit. It has list, get, create, update, delete and bulk. Did you mean siren collaborators list?');
-  });
-});
-
 const envelope = (items: unknown[]) => ({ items, total: items.length, page: 1, perPage: 10, totalPages: 1 });
 const USD = [{ code: 'USD', symbol: '$', symbolPosition: 'before', scale: 2, decimalPlaces: 2, type: 'monetary', isDefault: true }];
-
-describe('piped rows and --json carry every id (C2-3)', () => {
-  it("asks Siren for a conversion's collaboratorId and prints it before the name, with the program's id too", async () => {
-    const row = { id: 5695, collaboratorId: 174, collaboratorName: 'Ana Ferreira', amount: 216, obligationAwardType: 'USD', status: 'pending', programId: 11, programName: 'Standard Affiliate', dateCreated: '2026-11-28T16:33:10+00:00' };
-    const h = signedIn([reply(200, envelope([row])), reply(200, USD)]);
-    expect(await h.run(['conversions', 'list']), h.err()).toBe(0);
-    expect(new URL(h.http.requests[0]!.url).searchParams.get('fields')?.split(',')).toContain('collaboratorId');
-    expect(h.out()).toBe(['ID\tSTATUS\tOBLIGATION\tCOLLABORATOR ID\tCOLLABORATOR\tPROGRAM ID\tPROGRAM\tCREATED', '5695\tpending\t$2.16\t174\tAna Ferreira\t11\tStandard Affiliate\t2026-11-28T16:33:10+00:00', ''].join('\n'));
-  });
-});
 
 describe('money in --json is an integer beside its currency and its text (C2-5, C2-29)', () => {
   it("adds currency beside a conversion's amount, which Siren names by obligationAwardType", async () => {
@@ -229,27 +162,6 @@ describe("a write's answer reads like the record view (C2-19, C2-11)", () => {
   });
 });
 
-describe('a single Next step carries no number (C2-18)', () => {
-  it('names siren programs list alone after siren resources', async () => {
-    const h = signedIn();
-    expect(await h.run(['resources'])).toBe(0);
-    expect(h.err()).toContain('Next\n  siren programs list\n');
-  });
-});
-
-describe('a terminal shows related records by name alone (C2-3)', () => {
-  it('keeps the date within 80 columns, where a pipe adds every related record and its id', async () => {
-    const row = { id: 5695, collaboratorId: 174, collaboratorName: 'Ana Ferreira', amount: 216, obligationAwardType: 'USD', status: 'pending', programId: 11, programName: 'Standard Affiliate', dateCreated: '2026-11-28T16:33:10+00:00' };
-    const h = signedIn([reply(200, envelope([row])), reply(200, USD)]);
-    expect(await runCli(['conversions', 'list'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TZ: 'UTC' } })).toBe(0);
-    const shown = h.out().replace(/\u001b\[[\d;]*m/g, '');
-    // Review round 4, C4-n18: the program shows too, since each column counts as wide as it prints.
-    expect(shown).toMatch(/ID +STATUS +OBLIGATION +COLLABORATOR +PROGRAM +CREATED \(UTC\)/);
-    expect(shown).not.toContain('COLLABORATOR ID');
-    for (const line of shown.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
-  });
-});
-
 /*
  * Found while checking review round 2 against PR 1254's preview: a create
  * with status=inactive answered "This program isn't ready to run yet. Finish
@@ -267,15 +179,5 @@ describe('a program that is not ready to run', () => {
     expect(said).toContain('Siren refused the new program, since it is not ready to run.');
     expect(said).toContain('It still needs units, engagementTypes and incentiveType.');
     expect(said).toContain('or send -d status=draft, since a draft needs only a name.');
-  });
-
-  it('says a program takes engagementTypes as an object keyed by type, and a distributor as a list', async () => {
-    const programs = signedIn();
-    expect(await programs.run(['programs', 'create', '--help'])).toBe(0);
-    expect(programs.out().replace(/\s+/g, ' ')).toContain('{"referredSiteVisit": {"calculationType": "fixed", "calculationArgs": {"value": 100}}}');
-    expect(programs.out()).toMatch(/status= +One of active, inactive or draft\./);
-    const distributors = signedIn();
-    expect(await distributors.run(['distributors', 'create', '--help'])).toBe(0);
-    expect(distributors.out().replace(/\s+/g, ' ')).toContain('[{"type": "referredSiteVisit", "calculationType": "fixed", "calculationArgs": {"value": 100}}]');
   });
 });

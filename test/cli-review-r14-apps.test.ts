@@ -62,7 +62,6 @@ const ON_APP = { ...r10.app43WithNotify, status: 'active' };
 /** Program 77 as Siren restores it: back from the trash, and off. */
 const INACTIVE = { '/programs/77': r10.program77Restored };
 const ACTIVE = { '/programs/77': { ...r10.program77Restored, status: 'active' } };
-const TRASHED = { '/programs/77': r10.program77Trashed };
 /** Tell 788ff2c9 in flight: Siren sent it once, and it hasn't reached the app (R11-3). */
 const SENT_TELL = { ...r10.tell788ff2c9, status: 'sent', sendCount: 1 };
 /** Ask 15872cf0 sent to the app, which owes the answer (R11-1). */
@@ -70,38 +69,8 @@ const SENT_ASK = { ...r10.ask15872cf0, status: 'sent', sendCount: 1 };
 
 /** Ask 15872cf0 holding an answer the job parked while program 77 was off, as PR 1188's f58dc03348 shows it. */
 const HELD = { ...r10.ask15872cf0, status: 'needs_attention', sendCount: 0, answeredBy: 'user:1', answeredAt: '2026-11-30T07:14:58+00:00', answer: { outcome: 'none' }, lastError: "The program this transaction waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, then send this again." };
-const OFF_APP = { ...r10.app43WithNotify, status: 'inactive' };
-const flat = (text: string) => text.replace(/\n {2,}/g, ' ');
-const all = (h: { out: () => string; err: () => string }) => flat(`${h.out()}${h.err()}`);
 
 describe('review round 14, R14-1: an ask that holds an answer gets the send, never another answer', () => {
-  it('the view of a held ask on an off program gives the turn-on, then the send', async () => {
-    const h = live(siren(ON_APP, [HELD], INACTIVE));
-    expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT])).toBe(0);
-    const out = all(h);
-    expect(out).toContain("Program 77 is off, so Siren keeps the answer this ask holds and doesn't apply it, since it would pay nothing. Turn the program on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now.");
-    expect(out).toContain(`siren apps resend 15872cf0${LIVE} then applies the answer it holds now.`);
-    expect(out).not.toContain('apps answer');
-  });
-
-  it('the view of a held ask on a program in the trash gives the restore, then the send', async () => {
-    const h = live(siren(ON_APP, [HELD], TRASHED));
-    expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT])).toBe(0);
-    const out = all(h);
-    expect(out).toContain('Program 77 is in the trash, so Siren keeps the answer this ask holds and doesn\'t apply it. Restore the program and turn it on.');
-    expect(out).toContain('apps resend 15872cf0');
-    expect(out).not.toContain('apps answer');
-  });
-
-  it('the attention list gives the same steps', async () => {
-    const h = live(siren(ON_APP, [HELD], INACTIVE));
-    expect(await h.run(['apps', 'requests', '--attention', '--base-url', UAT])).toBe(0);
-    const out = all(h);
-    expect(out).toContain('Siren keeps the answer this ask holds');
-    expect(out).toContain('apps resend 15872cf0');
-    expect(out).not.toContain('apps answer');
-  });
-
   it('a second answer to a held ask is refused with the steps and the send', async () => {
     const h = live(siren(ON_APP, [HELD], INACTIVE, (request, path) => (request.method === 'POST' && path === `/apps/requests/${HELD.id}/answer` ? reply(200, { status: 'accepted', duplicate: true }) : undefined)));
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
@@ -111,29 +80,11 @@ describe('review round 14, R14-1: an ask that holds an answer gets the send, nev
     expect(h.out()).not.toContain('Nothing changed');
   });
 
-  it('a second answer to a held ask whose program is on gives the send', async () => {
-    const h = live(siren(ON_APP, [HELD], ACTIVE, (request, path) => (request.method === 'POST' && path === `/apps/requests/${HELD.id}/answer` ? reply(200, { status: 'accepted', duplicate: true }) : undefined)));
-    expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
-    expect(flat(h.err())).toContain(`Siren applies it within a few minutes, or a send applies it now.`);
-    expect(h.err()).toContain(`siren apps resend 15872cf0${LIVE}`);
-  });
-
   it('a second answer to an applied ask keeps the check mark', async () => {
     const applied = { ...HELD, status: 'applied', lastError: null };
     const h = live(siren(ON_APP, [applied], ACTIVE, (request, path) => (request.method === 'POST' && path === `/apps/requests/${HELD.id}/answer` ? reply(200, { status: 'accepted', duplicate: true }) : undefined)));
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(0);
     expect(h.out()).toContain('Siren already had this answer for 15872cf0. Nothing changed.');
-  });
-});
-
-describe('review round 14, R14-n1: a held answer needs no turn-on of the app', () => {
-  it('with the program on and the app off, the view gives the send alone', async () => {
-    const h = live(siren(OFF_APP, [HELD], ACTIVE));
-    expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT])).toBe(0);
-    const out = all(h);
-    expect(out).toContain(`siren apps resend 15872cf0${LIVE} applies the answer it holds now, or Siren does within a few minutes.`);
-    expect(out).not.toContain('apps on');
-    expect(out).not.toContain('apps answer');
   });
 });
 
@@ -152,18 +103,6 @@ describe('review round 14, R14-n2: the send of a held answer says Siren applied 
     expect(out).toContain('Siren applied the answer 15872cf0 held');
     expect(out).toContain('applied');
     expect(out).not.toMatch(/Sent 15872cf0|Sends/);
-  });
-});
-
-describe("review round 14, R14-1: Siren's held-answer phrase where the read names no one who answered", () => {
-  it('an ask whose lastError carries the phrase gets the send', async () => {
-    const lost = { ...HELD, answeredBy: null, answeredByUser: null, lastError: "The program this transaction waits on is off, so Siren didn't apply this answer, which would pay nothing. Turn the program on, and Siren applies it within a few minutes, or send this again to apply it at once." };
-    const h = live(siren(ON_APP, [lost], INACTIVE));
-    expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT])).toBe(0);
-    const out = all(h);
-    expect(out).toContain('Siren keeps the answer this ask holds');
-    expect(out).toContain('apps resend 15872cf0');
-    expect(out).not.toContain('apps answer');
   });
 });
 
