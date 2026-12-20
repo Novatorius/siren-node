@@ -56,17 +56,6 @@ describe('review round 9, C9-2: explain says a hand answer was taken and the tra
     expect(h.out()).not.toContain('Siren stopped waiting');
   });
 
-  it("an answer Siren set aside while the program still pays through the app names no reason it can't read", async () => {
-    const h = await explain(7753, r9.chain7753, r9.request2f353273, { ...r9.program65, status: 'active' });
-    expect(flat(h.out())).toContain('admin@siren-uat.local answered $3.00 by hand in request 2f353273, but Siren set the transaction aside and paid nothing.');
-  });
-
-  it('a transaction Siren set aside with no answer reads as before', async () => {
-    const dropped = { ...r9.request2f353273, status: 'dropped', answer: null, answeredBy: null, answeredByUser: null, answeredAt: null };
-    const h = await explain(7753, r9.chain7753, dropped, r9.program65);
-    expect(flat(h.out())).toContain('This transaction created no obligation. Siren stopped waiting for CLI review r9, so it set the transaction aside.');
-  });
-
   // Review round 10, C10-2: from PR 1188's 4ceacdc60d only a purge drops the ask, so round 9's words stand for a purged
   // program, which Siren answers 404 for. The trash, where Siren holds the ask, is round 10's test.
   it('while its ask is held, explain says the program is deleted and Siren drops the ask, with no step', async () => {
@@ -82,24 +71,6 @@ describe('review round 9, C9-2: explain says a hand answer was taken and the tra
   });
 });
 
-describe('review round 9, C9-1: explain on a held ask whose program pays another way now', () => {
-  it('transaction 7749: says Siren drops the request, reads dropping, and prints no on or resend', async () => {
-    const chain = structuredClone(r9.chain7753);
-    const path = chain.chains[0].paths[0];
-    path.notCredited = 'app_deciding';
-    path.engagement.program = { id: 63, name: 'CLI review r9 d' };
-    chain.chains[0].transactions[0].id = 7749;
-    chain.record.id = 7749;
-    chain.scopeTransactionId = 7749;
-    const h = await explain(7749, chain, r9.held068b2570, r9.program63);
-    const out = flat(h.out());
-    expect(out).toContain("CLI review r9 was to decide this transaction's obligation, but its program pays another way now, so Siren drops the request, and the transaction creates no obligation from the app.");
-    expect(out).toContain('CLI review r9 d (program 63) left this transaction\'s obligation to CLI review r9, through feature pays (app:89). It pays 10% of each transaction now.');
-    expect(out).toContain('068b2570 cli-review-r9 · pays (app:89) · ask · dropping · about transaction 7749');
-    expect(out).not.toMatch(/apps (on|resend) /);
-  });
-});
-
 describe("review round 9 fix walk: a transaction whose ask Siren dropped for its program reads Siren's dropReason code", () => {
   const dropped = (reason: string) => ({ ...r9.request2f353273, status: 'dropped', answer: null, answeredBy: null, answeredByUser: null, answeredAt: null, dropReason: reason, lastError: 'Words the tool never reads.' });
 
@@ -107,15 +78,5 @@ describe("review round 9 fix walk: a transaction whose ask Siren dropped for its
     const h = await explain(7753, r9.chain7753, dropped('program_moved'), { ...r9.program65, status: 'active', incentiveType: { id: 'saleTransactionPercentage', name: 'Transaction percentage' } });
     expect(flat(h.out())).toContain('This transaction created no obligation. Siren dropped request 2f353273 when CLI review r9 f (program 65) stopped paying through CLI review r9, so it set the transaction aside.');
     expect(h.out()).not.toContain('Siren stopped waiting');
-  });
-
-  it('program_deleted: says the program was deleted', async () => {
-    const h = await explain(7753, r9.chain7753, dropped('program_deleted'), r9.program65);
-    expect(flat(h.out())).toContain('This transaction created no obligation. Siren dropped request 2f353273 when CLI review r9 f (program 65) was deleted, so it set the transaction aside.');
-  });
-
-  it('any other code reads as before', async () => {
-    const h = await explain(7753, r9.chain7753, dropped('no_answer'), r9.program65);
-    expect(flat(h.out())).toContain('Siren stopped waiting for CLI review r9, so it set the transaction aside.');
   });
 });

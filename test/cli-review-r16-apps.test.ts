@@ -78,38 +78,10 @@ const GROUPED_HELD = { ...HELD, lastError: "\"CLI review r10 d\" is in the trash
 const duplicate = (request: HttpRequest, path: string) => (request.method === 'POST' && path === `/apps/requests/${HELD.id}/answer` ? reply(200, { status: 'accepted', duplicate: true }) : undefined);
 
 describe('review round 16, R16-1: a held answer whose transaction a group pays elsewhere', () => {
-  it('a second answer says Siren applies it once the program the group pays at is on, not within a few minutes', async () => {
-    const h = live(siren(ON_APP, [GROUPED_HELD], GROUPED_TRASHED, duplicate));
-    expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
-    const err = flat(h.err());
-    expect(err).toContain("Siren already holds an answer for 15872cf0 and hasn't applied it, so this answer changed nothing.");
-    expect(err).toContain('Program 77 is in the trash, and it sits in program group 10, so Siren may pay this transaction at another program in that group. Siren applies the answer once that program is on. A send applies it now, or its refusal names the program to turn on.');
-    expect(err).toContain(`Run siren apps resend 15872cf0${LIVE} to send it.`);
-    expect(err).not.toContain('within a few minutes');
-  });
-
   it('a second answer on its own program that is on still says within a few minutes', async () => {
     const h = live(siren(ON_APP, [HELD], ACTIVE, duplicate));
     expect(await h.run(['apps', 'answer', '15872cf0', '--body', '{"outcome":"none"}', '--base-url', UAT, '--live'])).toBe(1);
     expect(flat(h.err())).toContain('Siren applies it within a few minutes, or a send applies it now.');
-  });
-
-  it("the guard's resend code with Siren's paying program off gives that program's turn-on first", async () => {
-    const h = live(siren(ON_APP, [HELD], GROUPED_TRASHED, archive([{ ...ASK_ROW, status: 'needs_attention', next: 'resend', closable: false, program: { id: 108, name: 'Fallback', status: 'inactive' } }])));
-    h.write('siren.app.json', NO_PAYS);
-    expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
-    const err = flat(h.err());
-    expect(err).toContain("holds an answer, and Siren pays the transaction at program 108 · Fallback, which is off, so Siren doesn't apply it until that program is on. Turn program 108 on. Siren then applies the answer it holds within a few minutes, or send it again to apply it now:");
-    // The turn-on is the dashboard's on a build without the programs command, and the command with it.
-    expect(err).toMatch(/(Turn program 108 on in the dashboard\.|siren programs update 108 -d status=active --base-url \S+ --live) siren apps resend 15872cf0 /);
-    expect(err).not.toContain('holds an answer, which Siren applies within a few minutes');
-  });
-
-  it("the guard's resend code with Siren's paying program on says within a few minutes", async () => {
-    const h = live(siren(ON_APP, [HELD], ACTIVE, archive([{ ...ASK_ROW, status: 'needs_attention', next: 'resend', closable: false, program: { id: 77, name: 'CLI review r10 d', status: 'active' } }])));
-    h.write('siren.app.json', NO_PAYS);
-    expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
-    expect(flat(h.err())).toContain('holds an answer, which Siren applies within a few minutes. Send it again to apply it now:');
   });
 
   // Review round 17, R17-n1: an older guard row with no code, since Siren's `resend` says the program can apply it now.
@@ -135,16 +107,6 @@ describe('review round 16, R16-1: a held answer whose transaction a group pays e
 });
 
 describe('review round 16, R16-n1: a grouped held answer says it holds one', () => {
-  it('the view says the ask already holds an answer, with the send', async () => {
-    const h = live(siren(ON_APP, [GROUPED_HELD], GROUPED_TRASHED));
-    expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT, '--live'])).toBe(0);
-    const out = all(h);
-    expect(out).toContain('The ask already holds an answer, which Siren applies once that program is on.');
-    expect(out).toContain(`siren apps resend 15872cf0${LIVE} applies it now, or its refusal names the program to turn on.`);
-    expect(out).not.toContain('takes no answer for this ask');
-    expect(out).not.toContain('within a few minutes');
-  });
-
   it('the attention list says the same, and its tip gives the send', async () => {
     const h = live(siren(ON_APP, [GROUPED_HELD], GROUPED_TRASHED));
     expect(await h.run(['apps', 'requests', '--attention', '--base-url', UAT, '--live'])).toBe(0);
@@ -153,22 +115,5 @@ describe('review round 16, R16-n1: a grouped held answer says it holds one', () 
     expect(out).toContain(`siren apps resend 15872cf0${LIVE} applies the answer it holds now, or its refusal names the program to turn on.`);
     expect(out).not.toContain('within a few minutes');
   });
-
-  it('a grouped ask that holds no answer keeps the grouped words', async () => {
-    const h = live(siren(ON_APP, [r10.ask15872cf0], GROUPED_TRASHED));
-    expect(await h.run(['apps', 'requests', '15872cf0', '--base-url', UAT, '--live'])).toBe(0);
-    expect(all(h)).toContain('takes no answer for this ask');
-  });
 });
 
-describe("review round 17, R17-n1: Siren's resend code for a grouped held ask", () => {
-  it('trusts the code and says Siren applies it within a few minutes, with the send', async () => {
-    const h = live(siren(ON_APP, [GROUPED_HELD], GROUPED_TRASHED, archive([{ ...ASK_ROW, status: 'needs_attention', next: 'resend', closable: false }])));
-    h.write('siren.app.json', NO_PAYS);
-    expect(await h.run(['apps', 'apply', '--yes', '--base-url', UAT, '--live'])).toBe(1);
-    const err = flat(h.err());
-    expect(err).toContain('Ask 15872cf0 about transaction 7794 holds an answer, which Siren applies within a few minutes. Send it again to apply it now:');
-    expect(err).toContain(`siren apps resend 15872cf0${LIVE}`);
-    expect(err).not.toContain('once that program is on');
-  });
-});

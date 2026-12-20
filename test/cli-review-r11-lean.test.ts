@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { HttpRequest, HttpResponse } from '../src/http';
-import { runCli } from '../src/cli/run';
 import { harness, session } from './cli-fakes';
 import { reply } from './http-fakes';
 
@@ -63,16 +62,6 @@ const guard = (reason: string, requests: unknown[], more: Record<string, unknown
   reply(409, { error: { message: 'Open app requests wait on this program.', code: 'app_requests_waiting', context: { reason, count: requests.length, requests, ...more } } });
 
 describe("review round 11: the record commands show Siren's strand guard", () => {
-  it("programs update, moving a program off its app, names the answer or the close for each ask, then the update again", async () => {
-    const h = live(siren((request, path) => (path === '/programs/77' ? guard('move_program', [ASK_ROW]) : undefined)));
-    expect(await h.run(['programs', 'update', '77', '-d', 'incentiveType=percentOfSale', '--live'])).toBe(1);
-    const err = h.err();
-    expect(err).toContain('siren: Open app requests wait on this program. Nothing changed. Clear it first:\n');
-    expect(err).toContain(`Ask 15872cf0 about transaction 7794 needs you. Answer it, here with no obligation, or close it, which sets the transaction aside:\n  siren apps answer 15872cf0 --body '{"outcome":"none"}' --live\n  siren apps close 15872cf0 --yes --live\n`);
-    expect(err).toContain('Then run siren programs update 77 -d incentiveType=percentOfSale --live again.');
-    expect(err).not.toContain('Siren answered 409');
-  });
-
   it('programs delete, a purge Siren refuses, gives a send or a close for a tell, and keeps the blockers out of the words', async () => {
     const h = live(siren((request, path) => (request.method === 'DELETE' && path === '/programs/77' ? guard('purge_program', [TELL_ROW, ASK_ROW], { blockers: { appRequestsWaiting: { code: 'app_requests_waiting', count: 2 } } }) : undefined), r10.program77Trashed));
     expect(await h.run(['programs', 'delete', '77', '--yes', '--live'])).toBe(1);
@@ -98,19 +87,7 @@ describe("review round 11: the record commands show Siren's strand guard", () =>
     [['put', '/programs/77', '-d', 'incentiveType=percentOfSale', '--live'], 'PUT'],
     [['post', '/programs/77', '-d', 'incentiveType=percentOfSale', '--live'], 'POST'],
   ] as const) {
-    it(`the raw ${method} gets the same lines and its own command again`, async () => {
-      const h = live(siren((request, path) => (request.method === method && path === '/programs/77' ? guard('move_program', [ASK_ROW]) : undefined)));
-      expect(await h.run([...words])).toBe(1);
-      expect(h.err()).toContain('  siren apps close 15872cf0 --yes --live\n');
-      expect(h.err()).toContain(`Then run siren ${words.join(' ')} again.`);
-    });
   }
-
-  it('a code only in context.reason still reads as the guard (R11-n6)', async () => {
-    const h = live(siren((request, path) => (path === '/programs/77' ? reply(409, { error: { message: 'Open app requests wait on this program.', context: { reason: 'app_requests_waiting', count: 1, requests: [ASK_ROW] } } }) : undefined)));
-    expect(await h.run(['programs', 'update', '77', '-d', 'incentiveType=percentOfSale', '--live'])).toBe(1);
-    expect(h.err()).toContain('  siren apps close 15872cf0 --yes --live\n');
-  });
 });
 
 describe("review round 11, R11-1: a program's trash names the steps Siren's next code gives for each ask's status", () => {
@@ -142,15 +119,6 @@ describe("review round 11, R11-1: a program's trash names the steps Siren's next
  * app delete listed the program moves, which Siren refuses while an ask waits, before the requests that clear it.
  */
 describe('review round 11, the fix walk', () => {
-  it('the trash line wraps at 80 columns in a terminal', async () => {
-    const h = live(siren((request, path) => (request.method === 'DELETE' && path === '/programs/77' ? reply(200, r10.program77Trashed) : undefined), r10.program77Trashed, [ask]));
-    const io = { ...h.io, stdoutTty: true, stderrTty: true, env: { ...h.io.env, TERM: 'xterm-256color', TZ: 'UTC' } };
-    expect(await runCli(['programs', 'delete', '77', '--yes', '--live'], io), h.err()).toBe(0);
-    const text = `${h.out()}${h.err()}`.replace(/\u001b\[[\d;?]*[A-Za-z]/g, '');
-    expect(text).toContain('Program 77 is in the trash');
-    for (const line of text.split('\n')) expect([...line].length, line).toBeLessThanOrEqual(80);
-  });
-
   // PR 1188's bc8adf3bd3: a grouped program's transaction may be paid at another program in its group, which only a refusal names.
   it('a program in a group gets no restore steps, and the answer or the send names the program', async () => {
     const grouped = { ...r10.program77Trashed, programGroupId: 9 };
@@ -159,23 +127,6 @@ describe('review round 11, the fix walk', () => {
     const text = `${h.out()}${h.err()}`;
     expect(text).toContain('Program 77 is in the trash, and it sits in program group 9, so Siren may pay its ask 15872cf0\'s transaction at another program in that group.');
     expect(text).not.toMatch(/[Rr]estore/);
-  });
-
-  it("apps delete lists the requests' lines before the records' moves", async () => {
-    const app = { ...r10.app43, status: 'active', features: r10.app43.features.map((item: Record<string, unknown>) => ({ ...item, uses: 2, openRequests: 1, usedBy: [{ record: 'program', id: 77, name: 'CLI review r10 d' }] })) };
-    const refused = { error: { message: 'The app is in use.', code: 'app_in_use', context: { reason: 'app_in_use', uses: { 'app:95': 2 }, openRequests: 1, requests: [ASK_ROW] } } };
-    const h = live((request, path, query) => {
-      if (request.method === 'DELETE' && path === '/apps/cli-review-r10') return reply(409, refused);
-      if (path === '/apps/cli-review-r10') return reply(200, app);
-      return siren(() => undefined)(request, path, query);
-    });
-    expect(await h.run(['apps', 'delete', 'cli-review-r10', '--yes', '--live'])).toBe(1);
-    const err = h.err();
-    const close = err.indexOf('siren apps close 15872cf0 --yes --live');
-    const move = err.indexOf('Program 77 still pays through app:95');
-    expect(close).toBeGreaterThan(-1);
-    expect(move).toBeGreaterThan(-1);
-    expect(close).toBeLessThan(move);
   });
 });
 

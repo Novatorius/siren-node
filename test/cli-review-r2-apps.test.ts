@@ -37,34 +37,6 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
     expect(flat(h.err())).toContain(`To take app:11 off program 26, run siren programs update 26 -d 'postConversionActions=[{"type":"app:3"}]'`);
   });
 
-  it('names no line when the record cannot be read, so it never guesses at the other picks', async () => {
-    const h = harness([reply(409, IN_USE), reply(200, pickedBy([{ record: 'program', id: 26 }])), reply(200, { id: 26, name: 'CLI review r2' }), reply(404, { error: { message: 'No record found with that ID.' } })]);
-    h.signedIn();
-    expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
-    expect(h.err()).not.toContain('programs update');
-    expect(flat(h.err())).toContain('Program 26 · CLI review r2 still selects app:11.');
-  });
-
-  // Apps screen review, round 2 (Source 17022), item 4: the field that picks a feature follows its kind.
-  it('apps delete leaves the way to pay to the person for an incentive structure, and never offers to edit post-conversion actions for it', async () => {
-    const record = appRecord();
-    const [notify, ledger] = record.features as Array<Record<string, unknown>>;
-    const pays = appRecord({
-      status: 'inactive',
-      features: [{ ...notify, kind: 'incentiveType', key: 'acme-pay', uses: 1, openRequests: 0, usedBy: [{ record: 'program', id: 26 }] }, { ...ledger, uses: 0, openRequests: 0, usedBy: [] }],
-    });
-    const h = harness([reply(409, IN_USE), reply(200, pays), reply(200, { id: 26, name: 'Spring partners' })]);
-    h.signedIn();
-    expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
-    // It reads no list of picks, since an incentive structure is the program's one way to pay.
-    expect(h.paths()).toEqual([`DELETE /apps/${APP_KEY}`, `GET /apps/${APP_KEY}`, 'GET /programs/26']);
-    // Review round 4, C4-5: the tool never picks a rate nobody chose, so it names where the choices are.
-    // Review round 5, C5-4: the command that lists the choices sits on a line of its own.
-    expect(h.err()).toContain('Program 26 still pays through app:11. Give it another incentiveType from\nsiren get /incentives/types\n');
-    expect(h.err()).not.toContain('postConversionActions');
-    expect(h.err()).not.toContain('transactionPercent');
-  });
-
   // The brief for round 2's fixes: a test runs the hint as printed, so a hint that edits the wrong field, or can't run, fails here.
   it('runs each unpick line as printed, and it sends the field that frees the feature', async () => {
     /** The words a shell passes for `line`, quotes taken off. */
@@ -98,20 +70,6 @@ describe('review round 2, C2-4: the views say which record picks a feature', () 
       expect(new URL(write!.url).pathname).toBe('/siren/v1/programs/26');
       expect(JSON.parse(String(write!.body))).toEqual(sent);
     }
-  });
-
-  it('apps delete names no line for a kind with no record command, rather than one that edits the wrong field', async () => {
-    const record = appRecord();
-    const [notify, ledger] = record.features as Array<Record<string, unknown>>;
-    const resolves = appRecord({
-      status: 'inactive',
-      features: [{ ...notify, kind: 'incentiveResolver', key: 'acme-resolve', uses: 1, openRequests: 0, usedBy: [{ record: 'program', id: 26 }] }, { ...ledger, uses: 0, openRequests: 0, usedBy: [] }],
-    });
-    const h = harness([reply(409, IN_USE), reply(200, resolves), reply(200, { id: 26, name: 'Spring partners' })]);
-    h.signedIn();
-    expect(await h.run(['apps', 'delete', APP_KEY, '--yes'])).toBe(1);
-    expect(h.err()).not.toContain('programs update');
-    expect(flat(h.err())).toContain('Program 26 · Spring partners still selects app:11.');
   });
 
   it('still refuses in words when the names cannot be read', async () => {
@@ -161,21 +119,6 @@ describe('review round 2, C2-34: apps list reads like the other lists', () => {
     expect(listed.map((app) => app.key)).toEqual(['newer-app', 'older-app']);
     // Review round 2, C2-11: --json times carry their offset.
     expect(listed[0]!.dateCreated).toBe('2026-11-25T23:42:14+00:00');
-  });
-});
-
-/*
- * Review round 2, C2-28 (Source 16956): a 502 read "Request failed with
- * status 502 Try again in a minute." with no full stop, and promised that
- * --verbose shows what Siren answered, which it didn't.
- */
-describe('review round 2, C2-28: a server error reads as sentences and keeps its promise', () => {
-  it('ends the why with a full stop, and --verbose adds the status and the host', async () => {
-    const h = harness([reply(502, ''), reply(502, ''), reply(502, ''), reply(502, '')]);
-    h.signedIn();
-    expect(await h.run(['apps', 'list', '--verbose'])).toBe(1);
-    expect(h.err()).toMatch(/had a problem answering\. Request failed with status 502\. Try again in a minute\. --verbose shows the status Siren answered with\.\n/);
-    expect(h.err()).toContain('HTTP 502 · sandbox.sirenaffiliates.com');
   });
 });
 

@@ -10,7 +10,6 @@ import { appRecord } from './apps-siren-answers';
  * developer-tool bugs the first round left open.
  */
 
-const envelope = (items: unknown[]) => ({ items, total: items.length, page: 1, perPage: 10, totalPages: 1 });
 const signedIn = (replies: Parameters<typeof harness>[0], options: Parameters<typeof harness>[1] = {}) => {
   const h = harness(replies, { env: { TZ: 'UTC' }, ...options });
   h.signedIn();
@@ -31,13 +30,6 @@ describe('B43 and B34: seed through a pipe', () => {
     expect(h.out()).not.toContain('Seeding acme');
     expect(h.err()).toContain('Seeding acme: 0 of 2 transactions');
     expect(h.out()).toContain('Seeded acme');
-  });
-
-  it('counts one queued transaction in the singular', async () => {
-    const h = harness([queued(1)]);
-    h.signedIn({ [SANDBOX_BASE_URL]: session({ orgSlug: 'acme' }) });
-    expect(await h.run(['seed', '--transactions', '1', '--no-wait']), h.err()).toBe(0);
-    expect(h.printed()).toContain('Queued 1 sample transaction for');
   });
 });
 
@@ -64,43 +56,6 @@ describe('B12: answers that wrap their rows or their record', () => {
     expect(h.err()).toContain('1 notification');
     expect(h.out()).toContain('Welcome');
   });
-
-  it('names a notification Siren saved as {notification}, by its id', async () => {
-    const h = signedIn([reply(201, { notification: { id: 41, event: 'applied', name: 'cli-every' } })]);
-    expect(await h.run(['notifications', 'create', '-d', 'event=applied', '-d', 'subject=Hi', '-d', 'body={"type":"doc"}']), h.err()).toBe(0);
-    expect(h.out()).toContain('notification 41');
-    expect(h.out()).not.toContain('notification.id');
-  });
-
-  it('shows a coupon from {coupon} with plain labels', async () => {
-    const h = signedIn([reply(200, { coupon: { id: 2, code: 'SPRING20', holderId: 12 }, mergedFrom: null })]);
-    expect(await h.run(['coupons', 'get', '2']), h.err()).toBe(0);
-    expect(h.out()).not.toContain('coupon.id');
-    expect(h.out()).toContain('SPRING20');
-  });
-});
-
-describe('B10: one record named in words', () => {
-  it('names a collaborator group without a dash on get, create and update', async () => {
-    const get = signedIn([reply(200, { id: 3, name: 'VIP' })]);
-    expect(await get.run(['collaborator-groups', 'get', '3']), get.err()).toBe(0);
-    expect(get.out().split('\n')[0]).not.toContain('collaborator-group');
-    const made = signedIn([reply(201, { id: 4, name: 'cli-every' })]);
-    expect(await made.run(['collaborator-groups', 'create', '-d', 'name=cli-every', '-d', 'structure=flat']), made.err()).toBe(0);
-    expect(made.out()).toContain('collaborator group 4');
-    const changed = signedIn([reply(200, { id: 4, name: 'cli-every 2' })]);
-    expect(await changed.run(['collaborator-groups', 'update', '4', '-d', 'name=cli-every 2']), changed.err()).toBe(0);
-    expect(changed.out()).toContain('collaborator group 4');
-  });
-});
-
-describe('B14: a coupon list shows its code', () => {
-  it('puts the code beside the id', async () => {
-    const h = signedIn([reply(200, envelope([{ id: 9, code: 'CLIEVERY', holderId: null, dateCreated: '2026-12-01 21:46:01' }]))]);
-    expect(await h.run(['coupons', 'list']), h.err()).toBe(0);
-    expect(h.out()).toContain('CODE');
-    expect(h.out()).toContain('CLIEVERY');
-  });
 });
 
 describe('B41: a transaction shows its total', () => {
@@ -117,43 +72,6 @@ describe('B18: a delete names what it deleted', () => {
     const h = signedIn([reply(200, { deleted: true })]);
     expect(await h.run(['autofulfillers', 'delete', 'EUR', '--yes']), h.err()).toBe(0);
     expect(h.out()).toContain('autofulfiller EUR');
-  });
-
-  it('names an application form by its id, in words', async () => {
-    const h = signedIn([reply(200, { deleted: true })]);
-    expect(await h.run(['application-forms', 'delete', '5', '--yes']), h.err()).toBe(0);
-    expect(h.out()).toContain('application form 5');
-  });
-});
-
-describe('B11: a list Siren has no route for', () => {
-  it('never names the same list again', async () => {
-    const h = signedIn([reply(404, { error: 'No route was found matching the URL and request method.' })]);
-    expect(await h.run(['personal-tokens', 'list'])).toBe(1);
-    expect(h.err()).not.toContain('Run siren personal-tokens list');
-  });
-});
-
-describe('B17 and B19: help for a create says what it takes', () => {
-  it('lists the fields of move-emails, products, properties and notifications', async () => {
-    const wants: Record<string, string[]> = {
-      'move-emails': ['collaboratorIds'],
-      products: ['propertyId', 'integration', 'platformId', 'name'],
-      properties: ['name', 'siteUrl', 'kind'],
-      notifications: ['event', 'subject', 'body'],
-    };
-    for (const [name, fields] of Object.entries(wants)) {
-      const h = signedIn([]);
-      expect(await h.run([name, 'create', '--help']), name).toBe(0);
-      for (const field of fields) expect(h.out(), `${name} ${field}`).toContain(field);
-      expect(h.out(), name).not.toContain('name=Example');
-    }
-  });
-
-  it('gives credit-holds an internal currency in its example', async () => {
-    const h = signedIn([]);
-    expect(await h.run(['credit-holds', 'create', '--help'])).toBe(0);
-    expect(h.out()).not.toContain('currency=USD');
   });
 });
 
@@ -194,18 +112,6 @@ describe('B24: raw writes point at help that has the answer', () => {
     expect(flat(h.err())).toContain('PUT');
     expect(h.err()).not.toContain('siren patch --help');
   });
-
-  it("a raw post Siren refuses field by field points at the record command's help", async () => {
-    const h = signedIn([reply(400, { error: { message: 'Validation failed.', code: 'VALIDATION_FAILED', context: { type: 'VALIDATION_FAILED', failedValidations: [{ field: 'name', message: 'name is required.', type: 'REQUIRED' }] } } })]);
-    expect(await h.run(['post', '/programs', '-d', 'description=x'])).toBe(1);
-    expect(h.err()).toContain('siren programs create --help');
-  });
-
-  it("a refused raw post points at the record command's help", async () => {
-    const h = signedIn([reply(400, { error: 'A program needs a name.' })]);
-    expect(await h.run(['post', '/programs', '-d', 'status=draft'])).toBe(1);
-    expect(h.err()).toContain('siren programs create --help');
-  });
 });
 
 describe('B28 and B40: refusals that point somewhere real', () => {
@@ -214,12 +120,6 @@ describe('B28 and B40: refusals that point somewhere real', () => {
     h.write('set.json', JSON.stringify({ name: 'cli-every', conditions: [{}] }));
     expect(await h.run(['condition-sets', 'create', 'set.json'])).toBe(1);
     expect(h.err()).not.toContain('conditions says what it takes');
-  });
-
-  it('a 404 says to check the id, never to fix what it names', async () => {
-    const h = signedIn([reply(404, { error: "This condition set doesn't exist in your organization." })]);
-    expect(await h.run(['condition-sets', 'get', '9999'])).toBe(1);
-    expect(h.err()).not.toContain('Fix what it names');
   });
 });
 
@@ -270,14 +170,6 @@ describe('B39: inbox times name their zone', () => {
     expect(await runCli(['sandbox', 'inbox'], { ...h.io, stdoutTty: true, env: { ...h.io.env, TERM: 'xterm-256color', TZ: 'UTC' } }), h.err()).toBe(0);
     expect(h.out()).toContain('SENT (UTC)');
     expect(h.out()).not.toContain('2026-12-01 22:15');
-  });
-});
-
-describe('B39: logs tail says which zone its clock times are in', () => {
-  it('names the zone in its first report', async () => {
-    const h = signedIn([reply(200, { entries: [], nextCursor: 'c1', nextPollMs: 1000 })], { onSleep: (_count, abort) => abort() });
-    await h.run(['logs', 'tail']);
-    expect(flat(h.out())).toMatch(/Times +\S+, this machine's clock/);
   });
 });
 

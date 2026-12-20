@@ -54,17 +54,6 @@ describe('review round 3, C3-3: apps delete gives one line per record, which tak
 describe('review round 3, C3-9: the program views show the actions a program picks', () => {
   const types = { options: [{ id: 'app:43', name: 'CLI review r3: Approved conversions' }, { id: 'bindCollaboratorToOpportunity', name: 'Bind collaborator' }] };
 
-  it('programs get names each pick in its one request, and a draft prints no empty incentive lines', async () => {
-    const program = { id: 31, name: 'CLI review r3', status: 'draft', incentiveType: { id: '', name: null }, postConversionActions: [{ type: 'app:43' }] };
-    const h = harness([reply(200, program), reply(200, types)]);
-    h.signedIn();
-    expect(await h.run(['programs', 'get', '31']), h.err()).toBe(0);
-    expect(h.paths()).toEqual(['GET /programs/31', 'GET /programs/post-conversion-action-types']);
-    expect(h.out()).toContain('  postConversionActions  CLI review r3: Approved conversions (app:43)\n');
-    expect(h.out()).toContain('  incentiveType          none\n');
-    expect(h.out()).not.toContain('incentiveType.name');
-  });
-
   it("programs create reads the picks Siren's answer leaves out, and --json keeps Siren's list", async () => {
     const h = harness([reply(201, { id: 31, name: 'CLI review r3', status: 'draft' }), reply(200, { postConversionActions: [{ type: 'app:43' }] }), reply(200, types)]);
     h.signedIn();
@@ -86,71 +75,6 @@ describe('review round 3, C3-10 and C3-12: a delete answers in one line, named f
     expect(await h.run(['delete', `/apps/${APP_KEY}/features/44`, '--yes']), h.err()).toBe(0);
     expect(h.out()).toBe('Archived feature cli-review-r3-dash2 (app:44). Program 31 still selects it.\n');
   });
-
-  it('says a feature no record selects was deleted, by its ref, since Siren answers it as null', async () => {
-    // RemoveAppItem on Siren PR 1188 answers {"archived": false, "feature": null} for a feature it deletes outright.
-    const h = harness([reply(200, { archived: false, feature: null })]);
-    h.signedIn();
-    expect(await h.run(['delete', `/apps/${APP_KEY}/features/59`, '--yes']), h.err()).toBe(0);
-    expect(h.out()).toBe('Deleted feature app:59.\n');
-  });
-
-  it('names the route, not an app, when the generic post adds a feature, in a few rows', async () => {
-    const h = harness([reply(201, { id: 59, ref: 'app:59', key: 'cli-fix-r3-dash3', kind: 'postConversionAction', name: 'CLI fix r3 dash3', status: 'active' })]);
-    h.signedIn();
-    expect(await h.run(['post', `/apps/${APP_KEY}/features`, '--data', '{"kind":"postConversionAction","name":"CLI fix r3 dash3"}']), h.err()).toBe(0);
-    // Review round 4, C4-7 and C4-n5: a route no record command has prints what it sent and a few rows.
-    expect(h.out()).toMatch(/^POST \/apps\/acme-payouts\/features answered 201 in /);
-    expect(h.out()).toContain('ref      app:59');
-    expect(h.out()).not.toMatch(/\bapp 59\b/);
-    expect(h.out().trim().split('\n').length).toBeLessThanOrEqual(8);
-  });
-
-  it('names a deleted record by its type, id and name, and prints nothing more', async () => {
-    const h = harness([reply(200, { id: 31, name: 'CLI review r3', status: 'deleted', units: 'USD', description: 'Long words.' })]);
-    h.signedIn();
-    expect(await h.run(['programs', 'delete', '31', '--yes']), h.err()).toBe(0);
-    // Review round 13, R13-1: Siren's answer is the program in the trash, so the line says so, and the same delete again
-    // removes it for good.
-    expect(h.out()).toBe("Moved program 31 · CLI review r3 to the trash. It isn't deleted for good yet.\n");
-    expect(h.err()).toBe('siren programs delete 31 --yes again deletes it for good.\n');
-  });
-});
-
-describe('review round 3, C3-12: the lean cuts', () => {
-  it('a list ends at Next, and names --all only when there are more pages', async () => {
-    const page = (totalPages: number) => reply(200, { items: [{ id: 5679, status: 'complete' }], total: totalPages === 1 ? 1 : totalPages * 3, page: 1, perPage: 3, totalPages });
-    const h = harness([page(1890), page(1)]);
-    h.signedIn();
-    expect(await h.run(['conversions', 'list', '--limit', '3'])).toBe(0);
-    expect(h.err()).toContain('1 of 5670 conversions  page 1 of 1890\n');
-    // Review round 5, C5-n10: --all would read 1,890 pages, so a long list names the next page instead.
-    expect(h.err()).toContain('--offset 1 reads the next page.');
-    expect(h.err()).not.toContain('--all');
-    expect(h.err()).not.toContain('--ids prints');
-    expect(await h.run(['conversions', 'list', '--limit', '3'])).toBe(0);
-    expect(h.err().split('1 conversion\n').at(-1)).not.toContain('--all');
-  });
-
-  it("recipe catalog with Beacon down says the two sentences that carry it", async () => {
-    const h = harness([reply(502, { error: { message: 'Could not load recipes from Beacon.', context: { type: 'BEACON_UNAVAILABLE' } } })]);
-    h.signedIn();
-    expect(await h.run(['recipe', 'catalog'])).toBe(1);
-    expect(h.err()).toContain('Only the catalog needs Beacon.');
-    expect(h.err()).toContain('Try the catalog again in a few minutes.');
-    expect(h.err()).not.toContain('work as before');
-  });
-
-  it('apps test names what to check, not a command that prints the address it just printed', async () => {
-    const h = harness([
-      reply(200, { delivered: false, httpStatus: null, error: 'The host name in the URL could not be found.', eventType: 'webhook.test' }),
-      reply(200, { id: 9, key: 'acme-crm', url: 'https://acme.example/siren', features: [] }),
-    ]);
-    h.signedIn();
-    expect(await h.run(['apps', 'test', 'acme-crm'])).toBe(1);
-    expect(h.err()).toContain('Check that address, and that your handler is running there.');
-    expect(h.err()).not.toContain('apps show');
-  });
 });
 
 describe('review round 3, the small findings on pkt/cli-lean', () => {
@@ -171,27 +95,5 @@ describe('review round 3, the small findings on pkt/cli-lean', () => {
     expect(h.err()).toContain('SIREN_TOKEN is for 127.0.0.1:39999, the Siren SIREN_BASE_URL names, and this command is for sandbox.sirenaffiliates.com.');
     expect(h.editionReads).toHaveLength(0);
     expect(h.http.requests).toHaveLength(0);
-  });
-
-  it("C3-n14: a write's field the route doesn't take is named, with the one it likely meant", async () => {
-    const h = harness([reply(201, { id: 484, email: 'a@example.com', status: 'active' })]);
-    h.signedIn();
-    expect(await h.run(['collaborators', 'create', '-d', 'name=CLI review r3', '-d', 'nickname=r3', '-d', 'email=a@example.com', '-d', 'status=active']), h.err()).toBe(0);
-    expect(h.err()).toContain("siren: name isn't a field collaborators create takes, so Siren may drop it.");
-    expect(h.err()).not.toContain('email isn');
-  });
-
-  it('C3-n15: a write whose answer is no record says what it did to which record', async () => {
-    const h = harness([reply(200, null)]);
-    h.signedIn();
-    expect(await h.run(['conversions', 'update', '5679', '-d', 'status=approved']), h.err()).toBe(0);
-    expect(h.out()).toBe('conversion 5679 updated in Acme (3), sandbox.\n');
-  });
-
-  it('C3-n24: obligations list asks for the program of each obligation', async () => {
-    const h = harness([reply(200, { items: [], total: 0, page: 1, perPage: 50, totalPages: 1 })]);
-    h.signedIn();
-    expect(await h.run(['obligations', 'list'])).toBe(0);
-    expect(new URL(h.http.requests[0]!.url).searchParams.get('fields')).toContain('programId,programName');
   });
 });

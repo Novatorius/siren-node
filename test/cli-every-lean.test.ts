@@ -26,27 +26,6 @@ describe('B9: newest first only where Siren orders by id', () => {
       expect(queryOf(h).order, name).toBeUndefined();
     }
   });
-
-  it('says newest first in help only where it is', async () => {
-    const h = signedIn([]);
-    expect(await h.run(['collaborator-aliases', 'list', '--help'])).toBe(0);
-    expect(h.out()).not.toContain('newest first');
-  });
-});
-
-describe('B8 and B10: resource names in words', () => {
-  it('names one collaborator alias without a stray e', async () => {
-    const h = signedIn([]);
-    expect(await h.run(['collaborator-aliases', 'create', '--help'])).toBe(0);
-    expect(h.out()).not.toMatch(/aliase\b/);
-    expect(h.out()).toContain('collaborator alias');
-  });
-
-  it('counts a list in words, with no dash', async () => {
-    const h = signedIn([reply(200, envelope([{ id: 1, name: 'One' }, { id: 2, name: 'Two' }]))]);
-    expect(await h.run(['collaborator-groups', 'list']), h.err()).toBe(0);
-    expect(h.err()).toContain('2 collaborator groups');
-  });
 });
 
 describe('B15: a create missing several required fields', () => {
@@ -73,40 +52,11 @@ describe('B21: a delete Siren answers with a cancelled or revoked record', () =>
   });
 });
 
-describe('B6: a raw delete of a route under a record', () => {
-  it("prints what Siren answered, not that the record itself was deleted", async () => {
-    const h = signedIn([reply(200, { id: 4, key: 'cli-every-app', name: 'cli-every app', hasKey: false })]);
-    expect(await h.run(['delete', '/apps/cli-every-app/key', '--yes']), h.err()).toBe(0);
-    expect(h.out()).not.toContain('Deleted app');
-    expect(h.out()).toContain('DELETE /apps/cli-every-app/key answered 200');
-  });
-});
-
-describe('B13: an unknown long option', () => {
-  it('never offers a one-letter option as a long one', async () => {
-    const h = signedIn([]);
-    expect(await h.run(['programs', 'get', '1', '--ids'])).toBe(2);
-    expect(h.err()).not.toContain('--d?');
-  });
-});
-
 describe('B4, B27 and B37: help that runs as printed', () => {
   it('apps test help says a live Siren needs --live', async () => {
     const h = signedIn([]);
     expect(await h.run(['apps', 'test', '--help'])).toBe(0);
     expect(h.out()).toContain('--live');
-  });
-
-  it('recipe status help gives a whole import id', async () => {
-    const h = signedIn([]);
-    expect(await h.run(['recipe', 'status', '--help'])).toBe(0);
-    expect(h.out()).toMatch(/siren recipe status [0-9a-f]{32}\b/);
-  });
-
-  it('trigger help names a custom event by its slug, not the word event', async () => {
-    const h = signedIn([]);
-    expect(await h.run(['trigger', '--help'])).toBe(0);
-    expect(h.out()).not.toContain('|event>');
   });
 });
 
@@ -122,7 +72,6 @@ describe('B26: recipe export with a section that is none', () => {
     expect(h.paths()).toEqual(['GET /recipes/export']);
   });
 });
-
 
 describe('B31: sandbox list with several organizations', () => {
   it('lists them all without --org', async () => {

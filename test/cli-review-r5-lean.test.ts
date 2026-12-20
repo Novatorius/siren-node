@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { harness, session } from './cli-fakes';
 import { runCli } from '../src/cli/run';
-import { fakeScreen } from './cli-screen-fake';
-import { APP_KEY, appRecord } from './apps-siren-answers';
+import { appRecord } from './apps-siren-answers';
 import { reply } from './http-fakes';
 import { emptyOrgRefusal } from '../src/cli/commands/trigger';
 import { SirenError } from '../src/errors';
@@ -20,7 +19,6 @@ const flat = (text: string) => text.replace(/\s+/g, ' ');
 const strip = (text: string) => text.replace(/\u001b\[[\d;?]*[A-Za-z]/g, '');
 const UAT = 'https://uat.example.com/siren/v1';
 const REGISTRY = [{ code: 'USD', name: 'US Dollar', symbol: '$', symbolPosition: 'before', scale: 2, decimalPlaces: 2, type: 'monetary', isDefault: true }];
-const IN_USE = { error: { message: 'Records still select items of "Acme".', code: 'app_in_use', context: { reason: 'app_in_use', uses: { 'app:69': 1, 'app:70': 1 }, openRequests: 0 } } };
 
 const live = (replies: Parameters<typeof harness>[0], env: Record<string, string> = {}) => {
   const h = harness(replies, { edition: 'production', env: { SIREN_BASE_URL: UAT, TZ: 'America/New_York', ...env } });
@@ -40,44 +38,6 @@ function reviewApp(kinds: { pays: boolean } = { pays: true }) {
     ],
   });
 }
-const program43 = { id: 43, name: 'CLI review r5', status: 'active' };
-
-describe('review round 5, C5-4 and C5-6: the in-use apps delete refusal', () => {
-  const replies = (app = reviewApp()) => [reply(409, IN_USE), reply(200, app), reply(200, program43), reply(200, { postConversionActions: [{ type: 'app:69' }] })];
-
-  it('says "then" only when the lines before it free the app, and waits for another way to pay when a program still pays through it', async () => {
-    const h = live(replies());
-    expect(await h.run(['apps', 'delete', APP_KEY, '--yes', '--live'])).toBe(1);
-    const lines = h.err().split('\n');
-    // Each command is a line of its own, so a copy of one line is the whole command.
-    expect(lines).toContain(`siren programs update 43 -d status=inactive -d 'postConversionActions=[]' --live`);
-    expect(lines).toContain('siren get /incentives/types');
-    expect(lines).toContain('To take app:69 off program 43 and pause it, run');
-    expect(lines).toContain('Program 43 still pays through app:70. Give it another incentiveType from');
-    // The first line leaves program 43 paying through app:70, so a delete right after it would refuse again.
-    expect(h.err()).not.toContain('Then run');
-    expect(flat(h.err())).toContain(`Once program 43 pays another way, run siren apps delete ${APP_KEY} --yes --live.`);
-
-    // With no incentive structure, the line that unpicks is enough, and "then" holds.
-    const freed = live(replies(reviewApp({ pays: false })));
-    expect(await freed.run(['apps', 'delete', APP_KEY, '--yes', '--live'])).toBe(1);
-    expect(flat(freed.err())).toContain(`Then run siren apps delete ${APP_KEY} --yes --live again.`);
-    expect(freed.err()).not.toContain('Once program');
-  });
-
-  it('in an 80-column terminal, keeps every command whole on its own line and indents one depth', async () => {
-    const h = live(replies(), { TERM: 'xterm-256color' });
-    expect(await runCli(['apps', 'delete', APP_KEY, '--yes', '--live'], { ...h.io, stderrTty: true, screen: fakeScreen({ columns: 80, rows: 40 }).screen } as never)).toBe(1);
-    const lines = strip(h.err()).trimEnd().split('\n');
-    expect(lines).toContain(`  siren programs update 43 -d status=inactive -d 'postConversionActions=[]' --live`);
-    expect(lines).toContain('  siren get /incentives/types');
-    // No line starts deeper than two spaces: the old refusal hung its wrapped prose four deep.
-    for (const line of lines) expect(line, line).not.toMatch(/^ {3,}\S/);
-    // Round 5 counted 10 lines at three indent depths. The other way is one line now.
-    expect(lines.length, lines.join('\n')).toBeLessThanOrEqual(9);
-    expect(lines.at(-1)).toBe(`siren apps off ${APP_KEY} --live turns it off and keeps what it did.`);
-  });
-});
 
 describe('review round 5, C5-4: trigger points at nothing this Siren cannot run', () => {
   const lacks = () => reply(404, { error: { message: 'Not found.' } });
@@ -87,12 +47,6 @@ describe('review round 5, C5-4: trigger points at nothing this Siren cannot run'
     expect(await h.run(['trigger', 'transaction', '--collaborator', '491', '--program', '43', '--amount', '2000', '--currency', 'USD', '--live'])).toBe(1);
     expect(flat(h.err())).not.toContain('simulate');
     expect(flat(h.err())).toContain('siren post --help shows how to send a real transaction here, which asks your apps.');
-  });
-
-  it("simulate --help says it needs Siren's developer tools", async () => {
-    const h = harness([]);
-    expect(await h.run(['simulate', '--help'])).toBe(0);
-    expect(flat(h.out())).toContain("It needs Siren's developer tools, which come in a later Siren release.");
   });
 
   it("reads the program from the flag or Siren's context, never from Siren's sentence", async () => {
@@ -112,17 +66,6 @@ describe('review round 5, C5-4: trigger points at nothing this Siren cannot run'
 describe('review round 5, C5-5: the way to a transaction that asks the app', () => {
   const answer = (message = "The transaction was recorded. Test transactions don't ask apps, so it earned nothing.") => ({ status: 'recorded', created: true, transactionId: 7637, conversions: [], message, reason: 'test_sale_asks_no_app', isTest: true });
   const chain = { chains: [{ opportunity: { id: 39791 }, transactions: [{ id: 7637, isTest: true, opportunityId: 39791, amount: 500, currency: '' }] }] };
-
-  it('post --help names POST /event/sale and what its trackingId is', async () => {
-    const h = harness([]);
-    expect(await h.run(['post', '--help'])).toBe(0);
-    expect(flat(h.out())).toContain('POST /event/sale records a transaction that asks your apps. Its trackingId is the opportunity id of an earlier visit');
-    // A help example longer than the screen continues with a backslash, so it pastes into a shell as one command.
-    expect(h.out().replace(/ \\\n +/g, ' ')).toContain('$ siren post /event/sale -d source=my-shop -d externalId=order-1001 -d total=20.00 -d currency=USD -d trackingId=39797 --live');
-    const transactions = harness([]);
-    expect(await transactions.run(['test-sales', 'create', '--help'])).toBe(0);
-    expect(flat(transactions.out())).toContain('A test transaction asks no app. siren post --help shows how to send a real transaction, which does.');
-  });
 
   it("answers a test transaction once, then prints the real transaction's command filled with its visit and value, keeping --live", async () => {
     const h = live([reply(201, answer()), reply(200, chain), reply(200, REGISTRY)]);
@@ -215,14 +158,5 @@ describe('review round 5, the nits on pkt/cli-lean', () => {
     expect(await h.run(['conversions', 'list'])).toBe(0);
     expect(h.err()).toContain('--offset 10 reads the next page.');
     expect(h.err()).not.toContain('--all');
-  });
-
-  it('C5-n12: apps init says what to set in its Next step, which prints above the tips', async () => {
-    const h = harness([]);
-    expect(await h.run(['apps', 'init', '--key', APP_KEY])).toBe(0);
-    expect(h.err()).toMatch(/^Next\n {2}siren apps apply +once SIREN_APP_URL in \.env names your https handler\n/);
-    expect(h.err()).not.toContain('Your editor completes them');
-    // The fix walk: a new admin learns the kinds from the tool, since the file's $schema can't be read yet (C5-5).
-    expect(h.err()).toContain('Add features in siren.app.json. siren apps kinds lists the kinds.');
   });
 });

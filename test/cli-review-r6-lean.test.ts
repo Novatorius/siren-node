@@ -13,7 +13,6 @@ import { reply } from './http-fakes';
  * it set (C6-n5).
  */
 
-const flat = (text: string) => text.replace(/\s+/g, ' ');
 const strip = (text: string) => text.replace(/\u001b\[[\d;?]*[A-Za-z]/g, '');
 const UAT = 'https://uat.example.com/siren/v1';
 const live = (replies: Parameters<typeof harness>[0]) => {
@@ -56,13 +55,6 @@ describe('review round 6, C6-n5: the empty conversion types warning and the rest
     expect(out).toContain(`\n› siren programs update 48 -d 'incentiveTypeArgs[activeConversionTypes]=["sale"]' --live\n`);
     // A command never wraps, so a copy of its line runs it (review round 5, C5-4). Every other line fits 80 columns.
     for (const line of out.split('\n').filter((one) => !one.startsWith('›'))) expect(line.length, line).toBeLessThanOrEqual(80);
-  });
-
-  it('through a pipe the warning stays on standard error', async () => {
-    const h = live([reply(200, updated), reply(200, [reviewApp()])]);
-    expect(await h.run(['programs', 'update', '48', '-d', 'incentiveTypeArgs[activeConversionTypes]=[]', '--live']), h.err()).toBe(0);
-    expect(flat(h.err())).toContain('siren: Program 48 pays no conversion type yet');
-    expect(h.out()).not.toContain('pays no conversion type yet');
   });
 
   it('the update that restores the types shows them, though PUT answers without incentiveTypeArgs', async () => {

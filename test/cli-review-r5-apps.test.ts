@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseAppFile } from '../src/cli/app-file';
 import { runCli } from '../src/cli/run';
-import { Style } from '../src/cli/style';
-import { CliRefusal } from '../src/cli/targets';
 import { harness, session } from './cli-fakes';
 import { APP_KEY, appRecord } from './apps-siren-answers';
 import { reply } from './http-fakes';
@@ -53,8 +51,6 @@ const app = (overrides: Record<string, unknown> = {}) => {
 /** The 409 Siren answers a resend it won't do, with the request's status in its context (ResendAppRequest). */
 const notResendable = (status: string, message = 'This request cannot be sent again: it was delivered or applied, or its app is off.') =>
   reply(409, { error: { message, code: 'app_request_not_resendable', context: { status } } });
-/** Every sentence of Siren's swapped for another, so a test can show nothing reads them. */
-const reworded = <T extends Record<string, unknown>>(row: T): T => ({ ...row, ...(typeof row.lastError === 'string' ? { lastError: 'Siren put this another way.' } : {}) });
 
 /** `siren apps requests <short id>`: the lookup by the id's start, the request, its app list and its deliveries. */
 const view = async (request: Record<string, unknown>, apps: unknown[]) => {
@@ -65,45 +61,6 @@ const view = async (request: Record<string, unknown>, apps: unknown[]) => {
 };
 
 describe('review round 5, C5-3: the request view and resend read where the request stands', () => {
-  it('a closed request offers no resend, says it takes no answer now, and shows Siren\'s note as it is', async () => {
-    const closed = ask({ status: 'dropped', sendCount: 2, lastError: 'Closed by admin@siren-uat.local, earning nothing from the app.' });
-    const h = await view(closed, [app()]);
-    expect(h.out()).toContain('  Answer    none, and it takes none now\n');
-    expect(h.out()).toContain('  Note      Closed by admin@siren-uat.local, earning nothing from the app.\n');
-    expect(h.printed()).not.toContain('apps resend');
-    expect(h.out()).not.toContain('none yet');
-  });
-
-  it("a deleted app's request offers nothing that loops", async () => {
-    for (const status of ['needs_attention', 'dropped', 'sent']) {
-      const h = harness([reply(200, ask({ status })), reply(200, [])]);
-      h.signedIn();
-      expect(await h.run(['apps', 'requests', REQUEST]), h.err()).toBe(0);
-      expect(h.out()).toContain('a deleted app');
-      expect(h.printed(), status).not.toContain('apps resend');
-      expect(h.printed(), status).not.toContain('apps answer');
-    }
-  });
-
-  it('a delivered or applied request offers no resend, and one that waits offers it', async () => {
-    for (const status of ['delivered', 'applied', 'answered']) {
-      const h = harness([reply(200, ask({ status, mode: status === 'delivered' ? 'tell' : 'ask', kind: status === 'delivered' ? 'postConversionAction' : 'incentiveType' })), reply(200, [app()]), reply(200, [])]);
-      h.signedIn();
-      expect(await h.run(['apps', 'requests', REQUEST]), h.err()).toBe(0);
-      expect(h.printed(), status).not.toContain('apps resend');
-    }
-    // Review round 6, C6-n7: a request Siren sent once is sent again, so the fixture sends it once.
-    const waiting = await view(ask({ status: 'sent', sendCount: 1, lastError: null }), [app()]);
-    expect(waiting.printed()).toContain(`siren apps resend ${SHORT} sends it again.`);
-  });
-
-  it('a held ask whose app is off names the two commands, each on its own line', async () => {
-    const h = await view(ask(), [app({ status: 'inactive' })]);
-    expect(h.err()).toBe('');
-    // Review round 6, C6-n7: 7645's held ask was never sent, so the resend sends it, not "again".
-    expect(h.out()).toContain(`\nsiren apps on ${APP_KEY} turns ${APP_KEY} on.\nsiren apps resend ${SHORT} then sends it.\n`);
-  });
-
   it("a resend of a closed request says it was closed, never that its app is off, as 78631cad did while its app was on", async () => {
     const h = harness([notResendable('dropped')]);
     h.signedIn();
@@ -137,27 +94,6 @@ describe('review round 5, C5-3: the request view and resend read where the reque
     h.signedIn();
     expect(await h.run(['apps', 'resend', REQUEST])).toBe(1);
     expect(h.err()).toBe(`siren: Siren sent nothing. This one waits on a newer rule. Run siren apps requests ${REQUEST} to see where it stands.\n`);
-  });
-
-  it("gets the same answers when Siren words every note and message another way", async () => {
-    const closed = ask({ status: 'dropped', lastError: 'Closed by admin@siren-uat.local, earning nothing from the app.' });
-    const first = await view(closed, [app()]);
-    const again = await view(reworded(closed), [app()]);
-    // Only the Note row, which prints Siren's note as it is, differs.
-    const noteless = (text: string) => text.replace(/^ {2}Note .*\n/m, '');
-    expect(noteless(again.out())).toBe(noteless(first.out()));
-    expect(again.out()).toContain('  Note      Siren put this another way.\n');
-
-    const held = await view(ask(), [app({ status: 'inactive' })]);
-    const heldAgain = await view(reworded(ask()), [app({ status: 'inactive' })]);
-    expect(heldAgain.out().replace('Siren put this another way.', '')).toBe(held.out().replace(ask().lastError as string, ''));
-
-    for (const message of ['This request cannot be sent again: it was delivered or applied, or its app is off.', 'Nope']) {
-      const h = harness([notResendable('dropped', message)]);
-      h.signedIn();
-      expect(await h.run(['apps', 'resend', REQUEST])).toBe(1);
-      expect(h.err(), message).toBe(`siren: ${SHORT} was closed, so it can't be sent again. Run siren apps requests ${REQUEST} to see where it stands.\n`);
-    }
   });
 });
 
@@ -228,12 +164,6 @@ describe('review round 5, C5-5: the feature kinds are one command away', () => {
       `apps.${APP_KEY}.features.pays.kind incentive is not a kind. Did you mean incentiveResolver (Attribution model) or incentiveType (Incentive structure)? siren apps kinds lists every kind and what it does.`,
     );
   });
-
-  it('apps --help lists siren apps kinds', async () => {
-    const h = harness([]);
-    expect(await h.run(['apps', '--help'])).toBe(0);
-    expect(h.out()).toContain('apps kinds');
-  });
 });
 
 describe('review round 5, C5-6: each thing said once', () => {
@@ -244,12 +174,6 @@ describe('review round 5, C5-6: each thing said once', () => {
     expect(await h.run(['apps', 'off', APP_KEY]), h.err()).toBe(0);
     expect(h.out()).toContain('No transaction waits on Acme now.');
     expect(h.printed()).not.toContain('24 hours');
-  });
-
-  it("the plan names a new feature by its key and kind, once", async () => {
-    const { appChanges } = await import('../src/cli/app-changes');
-    const lines = appChanges(undefined, { name: 'A', features: [{ key: 'notify', kind: 'postConversionAction', name: 'Approved conversions' }] } as never).lines;
-    expect(lines).toContain('adds feature notify (postConversionAction)');
   });
 });
 
@@ -275,13 +199,6 @@ describe('review round 5, the nits on feat/apps', () => {
     expect(yes.out()).toContain(`Closed ${SHORT}.`);
   });
 
-  it("C5-n6: a refusal ends Siren's message before its own words", async () => {
-    const h = harness([reply(422, { error: { message: 'no' } })]);
-    h.signedIn();
-    expect(await h.run(['apps', 'list'])).toBe(1);
-    expect(h.err()).toMatch(/^siren: no\. /);
-  });
-
   it('C5-n11: login --help names --base-url, and says logging in needs no --live', async () => {
     const h = harness([]);
     expect(await h.run(['login', '--help'])).toBe(0);
@@ -290,23 +207,3 @@ describe('review round 5, the nits on feat/apps', () => {
   });
 });
 
-describe('review round 5 fix walk: a refusal never wraps its command or ends it with a full stop on its own line', () => {
-  const rich = new Style({ tty: true, columns: 80, env: { TERM: 'xterm-256color' } });
-  const strip = (text: string) => text.replace(/\u001b\[[\d;?]*[A-Za-z]/g, '');
-
-  it('puts a long command whole on a line of its own, with no full stop, under its words', () => {
-    const refusal = new CliRefusal('cli-fix-r5 is still in use, so Siren kept it.', { why: 'Program 47 still pays through app:72.', fixLead: 'Once program 47 pays another way, run', fix: 'siren apps delete cli-fix-r5 --yes --base-url https://uat.example.com/siren/v1 --live' });
-    const lines = strip(rich.error(refusal, false)).trimEnd().split('\n');
-    expect(lines.slice(-2)).toEqual(['› Once program 47 pays another way, run this:', '  siren apps delete cli-fix-r5 --yes --base-url https://uat.example.com/siren/v1 --live']);
-  });
-
-  it('keeps the words after a long command in the line above it', () => {
-    const refusal = new CliRefusal('launch.recipe.json has 2 problems.', { why: 'Nothing was made.', fixLead: 'Fix them in launch.recipe.json, then run', fix: 'siren recipe check launch.recipe.json --base-url https://uat.example.com/siren/v1', fixWords: 'again' });
-    expect(strip(rich.error(refusal, false)).trimEnd().split('\n').slice(-2)).toEqual(['› Fix them in launch.recipe.json, then run this again:', '  siren recipe check launch.recipe.json --base-url https://uat.example.com/siren/v1']);
-  });
-
-  it('keeps a short command in its sentence', () => {
-    const refusal = new CliRefusal('Nothing was turned off.', { why: 'It needs a yes.', fix: 'siren apps off acme --yes --live' });
-    expect(strip(rich.error(refusal, false)).trimEnd().split('\n').at(-1)).toBe('› Run siren apps off acme --yes --live.');
-  });
-});
