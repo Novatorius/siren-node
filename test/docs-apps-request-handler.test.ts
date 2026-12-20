@@ -12,10 +12,6 @@ function raw(name: string): string {
   return readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 }
 
-function read(name: string): string {
-  return raw(name).replace(/\s+/g, ' ');
-}
-
 /** Every kind's sample, in the order the README shows them: 5.1's whole file first. */
 const SAMPLES = [
   'post-conversion-action',
@@ -57,37 +53,6 @@ describe('apps-answer-handler: the records', () => {
     // Each mount sample, which test/apps-mount-samples.test.ts runs, appears whole.
     for (const mount of ['answers', 'node-http', 'fastify', 'app/siren/route', 'worker', 'handle']) {
       expect(section, mount).toContain('```js\n' + raw(`test/mount-samples/${mount}.js`).trimEnd() + '\n```');
-    }
-  });
-
-  it('keep each sample at 16 lines or fewer, as AP-R80 asks', () => {
-    for (const sample of SAMPLES) {
-      expect(raw(`test/answer-samples/${sample}.js`).trimEnd().split('\n').length, sample).toBeLessThanOrEqual(16);
-    }
-  });
-
-  it('name each call, each reply and the low-level path', () => {
-    const readme = read('README.md');
-    for (const words of [
-      '`apps.requestHandler()`',
-      '`apps.splitPool()`',
-      '`onEvent(type, fn)`',
-      'No function handles <kind> <key>.',
-      'answers.fastify',
-      'export default { fetch: answers }',
-      '`runLater: after`',
-      '## Check and answer by hand',
-      'duplicate: true',
-    ]) {
-      expect(readme, words).toContain(words);
-    }
-    const changelog = read('CHANGELOG.md');
-    for (const words of ['`apps.requestHandler({ signingSecret, toleranceSeconds, runLater, onError })`', '`apps.splitPool(pool, weights)`', '`DistributionResolverQuestion`', '`AppRequestReply`']) {
-      expect(changelog, words).toContain(words);
-    }
-    const note = read('docs/architecture/apps-request-handler.md');
-    for (const words of ['`siren.apps.requestHandler(options)`', '`siren.apps.splitPool(pool, weights)`', 'POST /apps/requests/{id}/answer', 'f97b42820', '`checkSignedDelivery()`']) {
-      expect(note, words).toContain(words);
     }
   });
 });

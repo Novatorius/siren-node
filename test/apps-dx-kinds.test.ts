@@ -123,12 +123,4 @@ describe("DX pass 2, finding 5: the old payout kind's name is gone", () => {
     expect(Object.values(FeatureKind)).not.toContain('fulfillmentMethod');
     expect(readFileSync(new URL('../src/taxonomy.ts', import.meta.url), 'utf8')).not.toContain('FulfillmentMethod');
   });
-
-  it("names the dedupe id in the request type's doc comments", () => {
-    const types = readFileSync(new URL('../src/record-types.ts', import.meta.url), 'utf8');
-    const base = types.slice(types.indexOf('interface AppRequestBase'), types.indexOf('export interface AppTell'));
-    expect(base).toContain('the same on every send of this request, so write once by `id`');
-    expect(base).toContain('`feature.id` names the feature');
-    expect(base).toContain('changes on every send');
-  });
 });

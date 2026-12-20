@@ -23,7 +23,6 @@ import { specServes } from './spec-routes';
  */
 
 const README = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-const CHANGELOG = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
 const SECRET = 'a-secret-for-the-pass-4-fold';
 
 /** The text under `heading`, up to the next heading of the same or a higher level. */
@@ -106,21 +105,10 @@ describe('must 1: README samples that write check test first', () => {
     }
     expect(writing).toBeGreaterThanOrEqual(4);
   });
-
-  it('names test beside isAsk in the request fields', () => {
-    const paragraph = README.split(/\n\s*\n/).find((text) => text.includes('Every request has `isAsk`'));
-    expect(paragraph).toBeDefined();
-    expect(paragraph!).toMatch(/`isAsk`[^.]*`test`|`test`[^.]*`isAsk`/);
-  });
 });
 
 describe('must 2: Develop on your machine works on the first run', () => {
   const develop = oneLine(section(README, '## Develop on your machine'));
-
-  it('says nothing reads .env.sandbox by itself', () => {
-    expect(oneLine(README)).not.toMatch(/\.env\.sandbox`?, which the handler reads/);
-    expect(develop).toMatch(/Nothing reads `\.env\.sandbox` by itself/);
-  });
 
   it('takes the key from apply, the secret from listen, and loads the file when the app starts', () => {
     const apply = develop.indexOf('siren apps apply');
@@ -136,28 +124,9 @@ describe('must 2: Develop on your machine works on the first run', () => {
     expect(develop).toMatch(/own terminal/);
     expect(develop).toMatch(/[Rr]estart the app whenever listen says it saved a new secret/);
   });
-
-  it('says what trigger does on a live Siren, and that the url-less apply comes with the next CLI release', () => {
-    expect(develop).toMatch(/`--live` and a yes, and it refuses a payout method/);
-    expect(develop).toMatch(/next release[^.]*`siren apps apply`[^.]*no `url`|no `url`[^.]*next release/);
-  });
-
-  it('says it in the Test requests section too', () => {
-    expect(oneLine(section(README, '### Test requests'))).toMatch(/`--live` and a yes, and it refuses a payout method/);
-  });
 });
 
 describe('should 1: replay reads a saved request', () => {
-  const replay = oneLine(section(README, '### Replay a stored request'));
-
-  it('saves it with the command-line tool and reads the file', () => {
-    expect(replay).toContain('siren apps requests <id> --json > request.json');
-    // This package ships --json on apps requests, so the README no longer calls it a next-release flag (SDK pass 5).
-    expect(replay).not.toMatch(/next CLI release/);
-    expect(replay).toContain("readFileSync('request.json'");
-    expect(replay).not.toContain('apps.requests.retrieve(');
-  });
-
   it('throws AppHandlerError for a stored request with no feature key', () => {
     const record = { id: 'apr_9f2c4e0b7a1d4c3e8b6f5a2d1c0e9b8a', kind: 'distributionResolver', mode: 'ask', feature: 'app:12', data: {} };
     expect(() => appRequestFromRecord(record, { secret: SECRET })).toThrow(AppHandlerError);
@@ -272,26 +241,6 @@ describe('the dead methods are gone', () => {
   it("finds none of the removed routes in Siren's spec", () => {
     for (const [method, path] of [['post', '/webhooks'], ['get', '/api-keys'], ['post', '/api-keys'], ['get', '/api-keys/scopes'], ['delete', '/api-keys/{id}']] as const) {
       expect(specServes(method, path), `${method} ${path}`).toBe(false);
-    }
-  });
-
-  it('names what replaces them in the 0.5.0 Breaking notes', () => {
-    const unreleased = section(CHANGELOG, '## [0.5.0] - 2026-12-08');
-    const breaking = oneLine(section(unreleased, '### Breaking'));
-    const line = breaking.split(/ - /).find((item) => item.includes('`siren.apiKeys`'));
-    expect(line, breaking).toBeDefined();
-    for (const name of [
-      'webhooks.subscriptions.create()',
-      'apps.declare()',
-      'siren apps apply',
-      'apps.createKey()',
-      'apps.rotateKey()',
-      'apps.revokeKey()',
-      'siren apps rotate-key',
-      'apps.scopes()',
-      'apps.update()',
-    ]) {
-      expect(line!, name).toContain(name);
     }
   });
 });

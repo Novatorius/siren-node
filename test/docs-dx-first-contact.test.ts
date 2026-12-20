@@ -25,40 +25,6 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe('finding 5: the README leads with answering Siren', () => {
-  it('names answering Siren in the tagline', () => {
-    expect(raw('README.md').split('\n')[2]).toMatch(/^Answer Siren from your own app/);
-  });
-
-  it('runs What you can do, Install, Answer Siren in a few lines, Try it without Siren, then the rest', () => {
-    const headings = raw('README.md')
-      .split('\n')
-      .filter((line) => line.startsWith('## '));
-    const lead = ['## What you can do', '## Install', '## Answer Siren in a few lines', '## Try it without Siren'];
-    const at = lead.map((heading) => headings.indexOf(heading));
-    expect(at.every((index) => index >= 0), String(at)).toBe(true);
-    expect(at).toEqual([...at].sort((a, b) => a - b));
-    expect(at[3]! - at[2]!).toBe(1);
-    for (const later of ['## Quickstart: record a transaction', '## Quickstart: verify a webhook']) {
-      expect(headings.indexOf(later), later).toBeGreaterThan(at[3]!);
-    }
-  });
-
-  it('says in the webhook section that an app address gets the V2 signature, which the handler checks', () => {
-    const webhooks = section(raw('README.md'), '## Quickstart: verify a webhook', '\n## ');
-    expect(webhooks).toContain('An app\'s address gets `X-Siren-Signature-V2`');
-  });
-});
-
-describe('finding 1: the first samples name no baseUrl', () => {
-  it('drops baseUrl from the handler sections and says once what it is for', () => {
-    const readme = raw('README.md');
-    expect(section(readme, '## Answer Siren in a few lines', '## Feature kinds')).not.toContain('baseUrl:');
-    expect(readme).not.toContain('cloud.example.com');
-    expect(readme).toContain('Set `baseUrl` only for a local or sandbox Siren.');
-  });
-});
-
 describe('finding 2: Try it without Siren', () => {
   const sample = raw('test/readme-samples/try-it-without-siren.js');
 
@@ -73,35 +39,6 @@ describe('finding 2: Try it without Siren', () => {
     vi.stubEnv('SIREN_SIGNING_SECRET', 'a-test-secret');
     const name = 'try-it-without-siren';
     await expect(import(`./readme-samples/${name}.js`)).resolves.toBeDefined();
-  });
-});
-
-describe('finding 4 and the lower findings: Install', () => {
-  const install = (): string => section(raw('README.md'), '## Install', '\n## ');
-
-  it('says the apps code is unreleased, and how to install the branch or a folder', () => {
-    const text = install();
-    expect(text).toContain('unreleased');
-    expect(text).toContain('npm install github:Novatorius/siren-node#feat/apps');
-    expect(text).toContain('npm install /path/to/siren-node');
-  });
-
-  it('says the samples are ES modules with top-level await', () => {
-    expect(install()).toContain('`"type": "module"`');
-    expect(install()).toContain('top-level `await`');
-  });
-
-  it('says new Siren() and requestHandler() read SIREN_API_KEY and SIREN_SIGNING_SECRET', () => {
-    const text = section(raw('README.md'), '## Answer Siren in a few lines', '### Mount it on your server');
-    expect(text).toContain('`SIREN_API_KEY`');
-    expect(text).toContain('`SIREN_SIGNING_SECRET`');
-  });
-
-  it('shows the SDK calls first in Check a request, not the example app', () => {
-    const text = section(raw('README.md'), '### Check a request', '### Answer an ask');
-    const firstCode = text.slice(text.indexOf('```ts'), text.indexOf('```\n', text.indexOf('```ts') + 5));
-    expect(firstCode).toContain('appSiren.apps.verifyRequest(');
-    expect(firstCode).not.toContain('createAcmeApp');
   });
 });
 

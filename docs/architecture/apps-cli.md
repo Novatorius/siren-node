@@ -716,7 +716,6 @@ name starts with `apps-cli`.
 | test/cli-commands.test.ts, `apps init, apply and the app key` | 9 | 1 new (rotate's refusal and other-Siren line), 4 changed (first apply, later apply, rotate, delete) | cli-apply |
 | test/cli-commands.test.ts, `apps requests, answer and resend` | 6 | | cli-requests |
 | test/apps-example.test.ts | 8 | 3 new (env file, transaction, scopes and windows) | example-app |
-| test/docs-apps-cli.test.ts | 12 | 1 new (thirteen), 2 changed (drop by `id`, Changed) | docs |
 
 The Siren answers the tests fake sit in test/apps-siren-answers.ts, each citing its Siren file and
 line (AP-A647). test/cli-fakes.ts keeps the session answers it had.

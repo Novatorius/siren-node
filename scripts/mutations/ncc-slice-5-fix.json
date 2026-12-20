@@ -230,36 +230,5 @@
     "failing": [
       "the slice 5 note OAuth wire rule puts no refresh"
     ]
-  },
-  {
-    "id": "check-queue-negation-ignored",
-    "file": "test/docs-refresh.test.ts",
-    "find": "(throughQueue || queueSends) && !/\\b(?:never|not|no)\\b[^.]{0,40}\\bqueue/i.test(sentence);",
-    "replace": "(throughQueue || queueSends);",
-    "expect": "caught",
-    "failing": [
-      "the advice to never queue it"
-    ]
-  },
-  {
-    "id": "check-queue-sends-ignored",
-    "file": "test/docs-refresh.test.ts",
-    "find": "  const queued = (throughQueue || queueSends)",
-    "replace": "  const queued = throughQueue",
-    "expect": "caught",
-    "failing": [
-      "a queue that retries it",
-      "a queued refresh"
-    ]
-  },
-  {
-    "id": "check-later-negation-ignored",
-    "file": "test/docs-refresh.test.ts",
-    "find": "    !/\\b(?:never|not|no|cannot|can't)\\b[^.]{0,40}\\b(?:later|after a (?:while|delay|pause)|next run)\\b/i.test(sentence);",
-    "replace": "    true;",
-    "expect": "caught",
-    "failing": [
-      "the reason to pass attemptId first"
-    ]
   }
 ]

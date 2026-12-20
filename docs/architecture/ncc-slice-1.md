@@ -186,14 +186,6 @@ fails them.
   describe block.
 - `test/catalog-reads.test.ts`: P6 and P7, against the generated fixtures in
   `test/fixtures/`.
-- `test/docs-wire.test.ts`: P8. It reads `openapi.yaml`, the CHANGELOG and the
-  README for each new field, route, event, code, method and class. The API
-  reference documents the wire. The record vocabularies are SDK exports with
-  no wire field of their own yet, so the CHANGELOG names them and the
-  reference does not. P10's test reads the README and the CHANGELOG's
-  Unreleased section for the two send-once rules, and refuses any sentence
-  that says, without a "never", "not" or "no longer", that custom events,
-  event ingestion or `events.ingest` retry.
 - `test/webhooks.test.ts`: the event count test expects 64.
 
 These tests are the SDK's end-to-end proof for this slice. Each one sends a

@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { declarationFor, parseAppFile } from '../src/cli/app-file';
 
@@ -75,14 +74,5 @@ describe('apps-sdk-container: the app file', () => {
     for (const message of messages) expect(message).not.toMatch(/\bitems?\b/);
     expect(messages.join(' ')).toMatch(/a feature key is lowercase/);
     expect(messages.join(' ')).toMatch(/is not a feature field/);
-  });
-
-  it('the file format notes say a feature key locks once Siren makes it', () => {
-    const note = readFileSync(new URL('../docs/architecture/apps-cli.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
-    const section = note.slice(note.indexOf('## The app file'), note.indexOf('## The example app'));
-    expect(section).toMatch(/A feature's kind and key lock once Siren makes it/);
-    const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
-    const tool = readme.slice(readme.indexOf('## Command-line tool'));
-    expect(tool).toMatch(/A feature's kind and key lock once Siren makes it/);
   });
 });

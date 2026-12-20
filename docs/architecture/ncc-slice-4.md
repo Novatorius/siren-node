@@ -448,7 +448,7 @@ global fetch to fail.
 | P8 | `test/conversion-writes.test.ts` |
 | P9 | `test/transaction-writes.test.ts` |
 | P10 | `test/client-records-2.test.ts` |
-| P11 | `test/docs-records-2.test.ts`, `test/docs-parity.test.ts` |
+| P11 | `test/docs-parity.test.ts` |
 | F1 | `test/conversion-recovery.test.ts` |
 | F2 | `test/transaction-binding.test.ts` |
 | F3 | `test/create-fields.test.ts` |

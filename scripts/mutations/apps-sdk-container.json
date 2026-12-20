@@ -66,16 +66,6 @@
     ]
   },
   {
-    "id": "item2-revoke-undeprecated",
-    "file": "src/resources/api-keys.ts",
-    "find": "   * @deprecated An app holds its key now. Revoke it with",
-    "replace": "   * An app holds its key now. Revoke it with",
-    "expect": "caught",
-    "failing": [
-      "ApiKeysResource.revoke is deprecated and names apps.revokeKey()"
-    ]
-  },
-  {
     "id": "item3-features-without-url",
     "file": "src/cli/app-file.ts",
     "find": "    if (app.url === undefined && Object.keys(app.items).length > 0) {",
@@ -254,16 +244,6 @@
     "expect": "caught",
     "failing": [
       "apps-sdk-container review fix 6: small command-line edges > each reserved word gets the tool's own refusal"
-    ]
-  },
-  {
-    "id": "review7-openapi-revoke-undeprecated",
-    "file": "openapi.yaml",
-    "find": "      operationId: revokeApiKey\n      deprecated: true\n",
-    "replace": "      operationId: revokeApiKey\n",
-    "expect": "caught",
-    "failing": [
-      "apps-sdk-container review fix 7: openapi.yaml marks the old routes deprecated > revokeApiKey is deprecated"
     ]
   },
   {

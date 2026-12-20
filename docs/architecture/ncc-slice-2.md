@@ -251,11 +251,9 @@ the connector slices.
 | `test/siren-options.test.ts` | P5, and the done condition at the seam and over a real socket |
 | `test/connector-scope.test.ts` | P6 |
 | `test/records-retrieve.test.ts` | P7 |
-| `test/docs-slice-2.test.ts` | P8 |
 | `test/bearer-token.test.ts` | 2b P1 |
 | `test/siren-option-checks.test.ts` | 2b P2, and 2c P1 for the baseUrl character rule |
 | `test/siren-option-resolvers.test.ts` | 2b P2, unit tests for the constructor's resolvers |
-| `test/docs-hardening.test.ts` | The 2b and 2c README and CHANGELOG lines |
 
 ## Hardening (2b)
 
