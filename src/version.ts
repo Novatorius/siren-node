@@ -4,3 +4,4 @@
  * init` writes all read it, and a test holds it equal to package.json.
  */
 export const SDK_VERSION = '0.6.0';
+// proof
