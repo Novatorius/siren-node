@@ -14,6 +14,9 @@ knowledgeDependencies:
       - global-integration-testing-standards-introduction
       - global-e2e-testing-standards-introduction
       - global-pattern-decidability-doctrine
+      - global-test-proof-standard
+      - global-test-pipeline
+      - global-test-suite-integrity
 
 autoMerge:
   enabled: true
