@@ -43,7 +43,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
-          cache: npm
+          # Our runners keep npm's packages between jobs, so GitHub's copy only costs time there.
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
 
       - name: Install dependencies
         if: steps.change.outputs.docs-only != 'true'
