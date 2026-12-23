@@ -12,6 +12,7 @@ export default defineConfig({
     ],
   },
   test: {
+    globalSetup: ['test/setup/temporary-folder.ts'],
     setupFiles: ['test/setup/no-network.ts'],
   },
 });
